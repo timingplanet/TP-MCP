@@ -1,0 +1,113 @@
+using System;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEditor.Compilation;
+
+namespace TimingPlanet.ProjectBridge
+{
+    [InitializeOnLoad]
+    internal static class ScriptImports
+    {
+        private const string Key = "TimingPlanet.ProjectBridge.ScriptImports.v1";
+        private static readonly string Domain = Guid.NewGuid().ToString("N");
+        private static JObject records;
+        private static bool pending;
+        private static double nextAssetCheck;
+        static ScriptImports() { pending = Load().Properties().Any(p => new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state"))); EditorApplication.update += Pump; }
+        private static JObject Load() { if (records != null) return records; try { return records = JObject.Parse(SessionState.GetString(Key, "{}")); } catch { return records = new JObject(); } }
+        private static void Save(JObject jobs) => SessionState.SetString(Key, jobs.ToString(Newtonsoft.Json.Formatting.None));
+        private static string Stamp() => DateTime.UtcNow.ToString("o");
+        internal static JObject List()=>new JObject{["jobs"]=new JArray(Load().Properties().Select(p=>Status(p.Name)))};
+        internal static JObject Enqueue(string path)
+        {
+            var full = UdonTools.Resolve(path, true);
+            if (!File.Exists(full) || new FileInfo(full).Length > 524288) throw new ArgumentException("Missing or oversized script");
+            var jobs = Load();
+            // Keep queued entries; prune only completed historical records.
+            if (jobs[path] == null && jobs.Count >= 100)
+            {
+                var old = jobs.Properties().Where(p => p.Value.Value<string>("state") != "queued" && p.Value.Value<string>("state") != "importing" && p.Value.Value<string>("state") != "awaiting_asset").OrderBy(p => p.Value.Value<string>("requested_utc")).FirstOrDefault();
+                if (old == null) throw new InvalidOperationException("Script import queue full; inspect pending scripts before retrying");
+                old.Remove();
+            }
+            if (jobs[path] is JObject prior && new[]{"queued","importing","awaiting_asset"}.Contains(prior.Value<string>("state")) && prior.Value<string>("sha256") == UdonTools.Hash(File.ReadAllBytes(full)) && !(prior.Value<string>("state") == "importing" && prior.Value<string>("domain") != Domain)) return Status(path);
+            jobs[path] = new JObject { ["job_id"] = Guid.NewGuid().ToString("N"), ["state"] = "queued", ["requested_utc"] = Stamp(), ["domain"] = Domain, ["sha256"] = UdonTools.Hash(File.ReadAllBytes(full)) };
+            Save(jobs); pending = true; EditorApplication.QueuePlayerLoopUpdate();
+            return Status(path);
+        }
+        internal static bool HasPending => Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload"}.Contains(Status(p.Name).Value<string>("status")));
+        private static void Pump()
+        {
+            if (!pending || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var jobs = Load();
+            var waiting = jobs.Properties().FirstOrDefault(p => p.Value.Value<string>("state") == "awaiting_asset");
+            if (waiting != null)
+            {
+                if (EditorApplication.timeSinceStartup < nextAssetCheck) return;
+                nextAssetCheck = EditorApplication.timeSinceStartup + 0.5;
+                var waitingJob = (JObject)waiting.Value;
+                try
+                {
+                    if (!BridgeServer.AllowWrites || !BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Source edits disabled before compilation");
+                    string full = UdonTools.Resolve(waiting.Name, true);
+                    if (!File.Exists(full) || new FileInfo(full).Length > 524288 || UdonTools.Hash(File.ReadAllBytes(full)) != waitingJob.Value<string>("sha256")) throw new InvalidOperationException("Source changed while waiting for import");
+                    if (AssetDatabase.LoadAssetAtPath<MonoScript>(waiting.Name) != null) RequestCompile(jobs, waitingJob, waiting.Name);
+                    else if (!DateTime.TryParse(waitingJob.Value<string>("asset_wait_utc"), out var since) || (DateTime.UtcNow - since.ToUniversalTime()).TotalSeconds >= 15) throw new InvalidOperationException("Targeted import did not produce a MonoScript after waiting; inspect Unity import restrictions and script folder.");
+                }
+                catch (Exception e) { waitingJob["state"] = "failed"; waitingJob["error"] = e.GetBaseException().Message; Save(jobs); }
+                return;
+            }
+            var entry = jobs.Properties().FirstOrDefault(p => p.Value.Value<string>("state") == "queued");
+            if (entry == null) { pending = false; return; }
+            var job = (JObject)entry.Value; string path = entry.Name;
+            // Give the source-write RPC response time to leave the editor before importing.
+            if (DateTime.TryParse(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
+            job["state"] = "importing"; job["dispatch_utc"] = Stamp(); Save(jobs);
+            try
+            {
+                if (!BridgeServer.AllowWrites || !BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Source edits disabled before import");
+                var full = UdonTools.Resolve(path, true);
+                if (!File.Exists(full) || new FileInfo(full).Length > 524288 || UdonTools.Hash(File.ReadAllBytes(full)) != job.Value<string>("sha256")) throw new InvalidOperationException("Source changed after scheduling; inspect and reimport explicitly");
+                // Refresh discovers newly created folders, then target the exact script. Do not force synchronous C# compilation.
+                BridgeLogs.MarkRequested();
+                AssetDatabase.Refresh();
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                job["guid_after_import"] = AssetDatabase.AssetPathToGUID(path);
+                job["monoscript_after_import"] = AssetDatabase.LoadAssetAtPath<MonoScript>(path) != null;
+                if(!job.Value<bool>("monoscript_after_import")) { job["state"]="awaiting_asset"; job["asset_wait_utc"]=Stamp(); Save(jobs); return; }
+                RequestCompile(jobs, job, path);
+            }
+            catch (Exception e) { job["state"] = "failed"; job["error"] = e.GetBaseException().Message; Save(jobs); }
+        }
+        private static void RequestCompile(JObject jobs, JObject job, string path)
+        {
+            job["guid_after_import"] = AssetDatabase.AssetPathToGUID(path);
+            job["monoscript_after_import"] = true;
+            job["state"] = "compile_requested"; job["compile_requested_utc"] = Stamp(); job["domain"] = Domain;
+            Save(jobs);
+            // If Refresh already initiated a compilation, don't erase its diagnostics or queue another compilation.
+            if (!EditorApplication.isCompiling) CompilationPipeline.RequestScriptCompilation();
+        }
+        internal static JObject Status(string path)
+        {
+            string full = UdonTools.Resolve(path, false); bool exists = File.Exists(full);
+            var job = Load()[path] as JObject;
+            var script = AssetDatabase.LoadAssetAtPath<MonoScript>(path);
+            var type = script == null ? null : script.GetClass();
+            var udon = VrchatTools.FindType("UdonSharp.UdonSharpBehaviour");
+            bool concrete = type != null && udon != null && type != udon && !type.IsAbstract && udon.IsAssignableFrom(type);
+            string hash = exists && new FileInfo(full).Length <= 524288 ? UdonTools.Hash(File.ReadAllBytes(full)) : null;
+            string state = job?.Value<string>("state") ?? "not_tracked";
+            bool same = job != null && hash != null && hash == job.Value<string>("sha256");
+            bool reload = job != null && job.Value<string>("domain") != Domain;
+            bool busy = EditorApplication.isCompiling || EditorApplication.isUpdating;
+            var compilation=BridgeLogs.Compilation();
+            bool observedAfterRequest = DateTime.TryParse(job?.Value<string>("dispatch_utc"),out var dispatch) && DateTime.TryParse(compilation.Value<string>("observed_utc"),out var observed) && observed.ToUniversalTime()>=dispatch.ToUniversalTime() && compilation.Value<string>("state")=="finished";
+            bool compilerErrors=(compilation.Value<int?>("error_count") ?? 0) > 0 || (compilation["diagnostics"] as JArray??new JArray()).Any(d=>d.Value<string>("type")=="Error");
+            string status = !exists ? "file_missing" : state == "queued" ? "import_queued" : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
+            return new JObject { ["path"] = path, ["status"] = status, ["file_exists"] = exists, ["sha256"] = hash, ["asset_guid"] = AssetDatabase.AssetPathToGUID(path), ["monoscript_present"] = script != null, ["class_name"] = type?.FullName, ["concrete_udonsharp"] = concrete, ["job"] = job == null ? JValue.CreateNull() : (JToken)job.DeepClone(), ["job_hash_matches"] = same, ["domain_reload_since_request"] = reload, ["editor_busy"] = busy, ["compilation"] = compilation, ["compilation_finished_after_dispatch"] = observedAfterRequest, ["note"] = "Compiled type availability does not prove the latest source revision or Udon program compiled. If not imported after editor settles, use reimport once; inspect job and compiler diagnostics before retrying." };
+        }
+    }
+}

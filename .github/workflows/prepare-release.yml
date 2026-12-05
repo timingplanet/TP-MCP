@@ -1,0 +1,49 @@
+name: Prepare TP-MCP release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag (must match package.json, e.g. v0.14.0)'
+        required: true
+        type: string
+      prepare_listing:
+        description: 'Prepare candidate VCC index (requires VPM_AUTHOR_EMAIL repository variable)'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run source and packaging checks
+        run: |
+          python tests/validate_source.py
+          python -m unittest discover -s tests -p 'test_*.py'
+      - name: Prepare package and optional listing proposal
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          MAKE_LISTING: ${{ inputs.prepare_listing }}
+          AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--tag "$RELEASE_TAG" --output release-staging)
+          if [[ "$MAKE_LISTING" == "true" ]]; then
+            : "${AUTHOR_EMAIL:?Set VPM_AUTHOR_EMAIL first}"
+            args+=(--author-email "$AUTHOR_EMAIL")
+            if [[ -f docs/index.json ]]; then
+              args+=(--previous-listing docs/index.json)
+            fi
+          fi
+          python tools/prepare_release.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tp-mcp-release-candidate
+          path: release-staging/
+          if-no-files-found: error

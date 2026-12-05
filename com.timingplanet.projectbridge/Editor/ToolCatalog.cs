@@ -1,0 +1,402 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace TimingPlanet.ProjectBridge
+{
+    internal static class ToolCatalog
+    {
+        private static JObject Prop(string type, string description) { var prop=new JObject { ["type"] = type, ["description"] = description }; if(type=="array")prop["items"]=new JObject();return prop; }
+        private static JObject Action(params string[] values) => new JObject { ["type"] = "string", ["enum"] = new JArray(values) };
+        private static JObject Tool(string name, string desc, JObject props, params string[] required) => new JObject { ["name"] = name, ["description"] = desc, ["inputSchema"] = new JObject { ["type"] = "object", ["properties"] = props, ["required"] = new JArray(required), ["additionalProperties"] = false } };
+        private static JObject Id => Prop("integer", "Live Unity instance ID, valid in this editor session only.");
+        private static JObject Vec => new JObject { ["type"] = "array", ["items"] = new JObject { ["type"] = "number" }, ["minItems"] = 3, ["maxItems"] = 3 };
+        private static readonly JArray Tools = new JArray(
+            Tool("environment", "Inspect or explicitly configure active scene RenderSettings, skybox, ambient, fog and sun. Mutations require confirm and expected_scene. Not Undoable. Tracked native bake jobs with progress and completion-event evidence; not an Undoable operation. Use disposable scenes or backups; detach_bake_data only clears a verified newly added lighting-data reference. Single clean saved normal scene and OnDemand bake mode required; Unity-classified previews are excluded. Not allowed in batch.", new JObject { ["action"] = Action("inspect","configure","start_bake","cancel_bake","bake_status","detach_bake_data"), ["allow_lighting_changes"] = Prop("boolean","Explicit acknowledgment that baking changes scene and assets"), ["allow_existing_lighting"] = Prop("boolean","Explicit opt-in to potentially overwrite prior lighting data; back it up first"), ["job_id"] = Prop("string","Exact terminal bake job ID for detach"), ["expected_guid"] = Prop("string","Exact current lighting data GUID for detach"), ["confirm"] = Prop("boolean","Confirm non-Undoable change"), ["expected_scene"] = Prop("string","Exact saved active scene path"), ["skybox_path"] = Prop("string","Built-in Skybox shader material Assets path"), ["clear_skybox"] = Prop("boolean","Clear skybox"), ["sun_id"] = Id, ["clear_sun"] = Prop("boolean","Clear sun"), ["ambient_mode"] = Action("Skybox","Trilight","Flat","Custom"), ["ambient_light"] = Prop("array","RGB/RGBA flat ambient"), ["ambient_sky"] = Prop("array","RGB/RGBA sky ambient"), ["ambient_equator"] = Prop("array","RGB/RGBA equator"), ["ambient_ground"] = Prop("array","RGB/RGBA ground"), ["ambient_intensity"] = Prop("number","0–8"), ["reflection_intensity"] = Prop("number","0–1"), ["fog"] = Prop("boolean","Enable fog"), ["fog_mode"] = Action("Linear","Exponential","ExponentialSquared"), ["fog_color"] = Prop("array","RGB/RGBA fog"), ["fog_density"] = Prop("number","0–1"), ["fog_start"] = Prop("number","Linear fog start"), ["fog_end"] = Prop("number","Linear fog end") }, "action"),
+            Tool("model_materials", "Inspect imported model renderer slots; create built-in Standard PBR materials with metallic/smoothness map packing and create new prefab variants with explicit slot overrides. Confirm writes; exact model GUID, renderer indices/paths and slots required for variant. Existing assets not overwritten. Normal maps must be imported as NormalMap, scalar maps linear. Not Undoable, not allowed in batch.", new JObject { ["action"] = Action("inspect_model","create_pbr","create_model_prefab"), ["path"] = Prop("string","New .mat or .prefab Assets path"), ["model_path"] = Prop("string","Imported model Assets path"), ["expected_guid"] = Prop("string","Exact observed model GUID"), ["assignments"] = new JObject{["type"]="array",["description"]="Both renderer index and exact renderer_path from inspect_model are required as an identity check; empty path identifies model root.",["minItems"]=1,["maxItems"]=256,["items"]=new JObject{["type"]="object",["properties"]=new JObject{["renderer"]=Prop("integer","Renderer index"),["renderer_path"]=Prop("string","Exact relative renderer path"),["slot"]=Prop("integer","Material slot index"),["material_path"]=Prop("string","Existing Assets material")},["required"]=new JArray("renderer","renderer_path","slot","material_path"),["additionalProperties"]=false}}, ["diffuse_path"] = Prop("string","Diffuse texture"), ["normal_path"] = Prop("string","Normal texture"), ["occlusion_path"] = Prop("string","Linear AO texture"), ["roughness_path"] = Prop("string","Linear roughness texture"), ["metallic_path"] = Prop("string","Linear metallic texture"), ["metallic"] = Prop("number","Fallback metallic 0–1"), ["smoothness"] = Prop("number","Fallback smoothness 0–1"), ["confirm"] = Prop("boolean","Confirm new assets") }, "action"),
+            Tool("vrchat_preflight", "Read-only local heuristic scene checks for missing scripts, descriptors, spawn references, compiler errors, material slots and basic Udon/physics references. NOT authoritative SDK validation; never builds, uploads or changes anything.", new JObject { ["kind"] = Action("world","avatar"), ["offset"] = Prop("integer","Issue page offset"), ["limit"] = Prop("integer","Issue page size") }),
+            Tool("sketchfab", "Models provided by Sketchfab. Optional public or personal-token authenticated model discovery and license/creator metadata. Search and info return asynchronous domain-local jobs; poll job. User must enable network access locally. Configure credentials only in the local dashboard; auth_test verifies the Data API, not download access. No model downloads or imports. Not allowed in batch.", new JObject { ["action"] = Action("status","search","info","job","jobs","auth_test"), ["downloadable"] = Prop("boolean","Only downloadable models (default true); false includes other models"), ["query"] = Prop("string","Search query"), ["uid"] = Prop("string","32 character model UID"), ["cursor"] = Prop("string","Opaque next_cursor from recent search in same domain; identical query, limit and downloadable filter required"), ["job_id"] = Prop("string","Job ID"), ["limit"] = Prop("integer","Page size 1–24") }, "action"),
+            Tool("integrations", "Optional installed VRChat package inventory, package prefab discovery and confirmed scene placement, and append-only Modular Avatar Merge Animator authoring. Does not install packages or invoke build hooks. ma_merge_animator requires avatar object ID and existing controller path, confirm=true; refuses existing merge component. VRCFury/NDMF inspection only except native package prefab placement. Not allowed in batch.", new JObject { ["action"] = Action("status","components","prefabs","place_prefab","ma_merge_animator"), ["integration"] = Action("modular_avatar","vrcfury","audiolink","ndmf"), ["id"] = Id, ["path"] = Prop("string","Exact package prefab path or Assets animator controller path"), ["parent_id"] = Id, ["name"] = Prop("string","Instance name"), ["unique_name"] = Prop("boolean","Unique sibling name"), ["position"] = Vec, ["rotation"] = Vec, ["scale"] = Vec, ["space"] = Action("local","world"), ["layer"] = Action("Base","Additive","Gesture","Action","FX"), ["path_mode"] = Action("Relative","Absolute"), ["confirm"] = Prop("boolean","Confirm creation"), ["limit"] = Prop("integer","Page size"), ["offset"] = Prop("integer","Page offset") }, "action"),
+            Tool("lighting", "Inspect scene lighting and environment settings; configure an existing Light with Undo. This tool does not bake; tracked lightmap baking is environment.start_bake/bake_status/cancel_bake.", new JObject { ["action"] = Action("list","environment","inspect","configure"), ["id"] = Id, ["type"] = Prop("string","Unity LightType name"), ["color"] = Prop("array","RGB or RGBA"), ["intensity"] = Prop("number","intensity"), ["range"] = Prop("number","range"), ["spot_angle"] = Prop("number","spot angle"), ["shadows"] = Prop("string","None, Hard, Soft"), ["shadow_strength"] = Prop("number","shadow strength"), ["bake_type"] = Prop("string","Realtime, Mixed, Baked"), ["enabled"] = Prop("boolean","enabled"), ["culling_mask"] = Prop("integer","culling mask"), ["offset"] = Prop("integer","offset"), ["limit"] = Prop("integer","limit") }, "action"),
+            Tool("audio", "Inspect audio sources and clips; configure existing AudioSource with Undo. Does not generate audio.", new JObject { ["action"] = Action("list","inspect","clip_info","configure"), ["id"] = Id, ["path"] = Prop("string","AudioClip Assets path"), ["clip_path"] = Prop("string","clip path"), ["clear_clip"] = Prop("boolean","clear clip"), ["volume"] = Prop("number","volume"), ["pitch"] = Prop("number","pitch"), ["spatial_blend"] = Prop("number","spatial blend"), ["min_distance"] = Prop("number","min distance"), ["max_distance"] = Prop("number","max distance"), ["rolloff"] = Prop("string","rolloff"), ["priority"] = Prop("integer","priority"), ["enabled"] = Prop("boolean","enabled"), ["loop"] = Prop("boolean","loop"), ["mute"] = Prop("boolean","mute"), ["play_on_awake"] = Prop("boolean","play on awake"), ["offset"] = Prop("integer","offset"), ["limit"] = Prop("integer","limit") }, "action"),
+            Tool("terrain", "Create TerrainData asset, place terrain, inspect or read/edit bounded height patches. Heights normalized 0–1; rows are Z. Writing shared TerrainData affects all references; confirm and exact GUID required. Asset creation is not Undoable.", new JObject { ["action"] = Action("list","create_data","place","inspect","read_heights","set_heights"), ["path"] = Prop("string","TerrainData Assets path"), ["name"] = Prop("string","name"), ["unique_name"] = Prop("boolean","unique name"), ["size"] = Vec, ["position"] = Vec, ["resolution"] = Prop("integer","resolution"), ["x"] = Prop("integer","x"), ["y"] = Prop("integer","y"), ["width"] = Prop("integer","width"), ["height"] = Prop("integer","height"), ["heights"] = Prop("array","Rows of normalized height values"), ["expected_guid"] = Prop("string","expected guid"), ["confirm"] = Prop("boolean","confirm"), ["offset"] = Prop("integer","offset"), ["limit"] = Prop("integer","limit") }, "action"),
+            Tool("asset_importer", "Inspect or configure texture, model and audio import settings in Assets only. Configure requires confirmation and exact GUID; reimport is not Undoable. Settings keys are returned by inspect; platform overrides not edited. Not allowed in batch.", new JObject { ["action"] = Action("inspect","configure"), ["path"] = Prop("string","path"), ["settings"] = Prop("object","Texture: texture_type, srgb, max_size, mipmaps, readable, compression. Model: global_scale, readable, import_animation, import_cameras, import_lights. Audio: load_type, compression_format, quality, force_mono."), ["expected_guid"] = Prop("string","expected guid"), ["confirm"] = Prop("boolean","confirm") }, "action"),
+            Tool("mesh", "Read-only mesh inventory, submesh topology and local vertex pages. Specify scene object ID or Assets path; use mesh_name for unique imported mesh. Vertex reads require a readable mesh.", new JObject { ["action"] = Action("list","inspect","vertices"), ["id"] = Id, ["path"] = Prop("string","path"), ["mesh_name"] = Prop("string","mesh name"), ["offset"] = Prop("integer","offset"), ["limit"] = Prop("integer","limit") }, "action"),
+            Tool("polyhaven", "Powered by Poly Haven. Discover CC0 materials, HDRIs and FBX models. Enable network access locally. Search/info/plan/download return domain-local asynchronous jobs; poll job or jobs. Review plan then download with confirm=true; queue import of the ready download job with confirm=true in idle Edit Mode, then poll job. No overwrite or scene placement. One staged download, 96 MiB maximum, 1k/2k only. Metadata-only status works offline. Not allowed in batch.", new JObject { ["action"] = Action("status","search","info","plan","download","job","jobs","import","discard"), ["asset_type"] = Action("textures","hdris","models"), ["query"] = Prop("string","Case-insensitive keyword search"), ["asset_id"] = Prop("string","Poly Haven asset slug"), ["resolution"] = Action("1k","2k"), ["job_id"] = Prop("string","Job ID returned by queued request"), ["confirm"] = Prop("boolean","Confirm reviewed download or import"), ["limit"] = Prop("integer","Search page size, max 100"), ["offset"] = Prop("integer","Search page offset") }, "action"),
+            Tool("probuilder", "Optional native ProBuilder 5.2 geometry authoring. status works without the package. Create editable shapes and confirmed create_room with interior size, thickness, optional door_wall and ceiling; inspect paged faces/vertices, and edit geometry using expected_revision from inspection. All face and vertex indices are zero-based and may change after edits. Creation uses a supported default material if none supplied. Shape dimensions are local mesh dimensions. Arch uses radius/angle for XY and size.z for depth; radial cylinder/cone/pipe use radius and size.y; icosphere uses radius; plane uses size.x/z. Other axes ignored. Revision covers topology, positions, face metadata, readable mesh colors/UV0 and material assignments, not all editor state. Placement uses local/world transform convention. Edits require write permission and Edit Mode. Persistent/shared meshes and prefab instances are not edited.", new JObject { ["action"] = Action("status","list","create","inspect","faces","vertices","extrude","delete_faces","reverse_faces","triangulate","detach_faces","set_face_material","set_face_color","set_smoothing","auto_uv","move_vertices","select_faces","select_vertices","clear_selection","rebuild","mesh_collider","edges","bevel_edges","bridge_edges","connect_edges","connect_faces","select_edges","create_room"), ["door_wall"] = Action("none","north","south","east","west"), ["door_width"] = Prop("number","Room doorway width"), ["door_height"] = Prop("number","Room doorway height"), ["floor_material_path"] = Prop("string","Optional room floor material"), ["ceiling"] = Prop("boolean","Add ceiling"), ["colliders"] = Prop("boolean","Room collision (default true)"), ["id"] = Id, ["parent_id"] = Id, ["name"] = Prop("string","Object name"), ["unique_name"] = Prop("boolean","Unique sibling name (default true)"), ["shape"] = Action("cube","prism","stairs","plane","cylinder","cone","pipe","arch","icosphere"), ["size"] = Vec, ["position"] = Vec, ["rotation"] = Vec, ["scale"] = Vec, ["space"] = Action("local","world"), ["radius"] = Prop("number","Radius for radial shapes"), ["thickness"] = Prop("number","Pipe thickness or arch width"), ["angle"] = Prop("number","Arch angle in degrees"), ["segments"] = Prop("integer","Radial divisions or stair count"), ["cuts"] = Prop("integer","Plane/cylinder/pipe cuts or icosphere subdivisions"), ["material_path"] = Prop("string","Existing Assets material"), ["face_indices"] = Prop("array","Zero-based face indices from faces"), ["vertex_indices"] = Prop("array","Zero-based vertex indices; move expands shared vertices"), ["edge_indices"] = Prop("array","Zero-based shared edge indices from edges, same revision; bridge selects two nondegenerate boundary edges on distinct faces facing a gap"), ["expected_revision"] = Prop("string","Required mesh revision from inspect/faces/vertices for edits"), ["distance"] = Prop("number","Face-normal extrusion distance in mesh-local units"), ["delta"] = Vec, ["color"] = Prop("array","RGB or RGBA vertex color"), ["smoothing_group"] = Prop("integer","Smoothing group, 0 for hard faces"), ["convex"] = Prop("boolean","MeshCollider convex flag, default false"), ["confirm"] = Prop("boolean","Required for deleting faces and new topology edits"), ["limit"] = Prop("integer","Page size"), ["offset"] = Prop("integer","Page offset") }, "action"),
+            Tool("project", "Inspect Unity and VRChat SDK/project readiness and permissions; start/stop Play Mode, or request compilation. Play/stop return a transition job; poll project.status or runtime_test.status for completion. health is an off-thread cached snapshot available while the editor queue is blocked. schema returns the live catalog or a named definition, including enabled extensions. extension_call is a confirmed fallback for a registered extension if client discovery is stale. compile_status tracks the latest explicit compile request. Changes return before reload.", new JObject { ["action"] = Action("status", "play", "stop", "compile", "health", "schema", "extension_call", "compile_status"), ["tool"] = Prop("string","Exact tool name for schema or extension_call; omit for full catalog"), ["arguments"] = Prop("object","Extension arguments only"), ["confirm"] = Prop("boolean","Confirm trusted extension invocation"), ["job_id"] = Prop("string","Optional exact latest compile job ID") }, "action"),
+            Tool("scene", "Inspect active scene hierarchy, find objects by name/path, inspect editor selection, or explicitly save the scene. save_as saves a new path, create_isolated creates an empty saved scene, open switches to an existing scene. status inventories the loaded scene setup and blockers. save_as can save one selected normal scene by handle; switching requires all normal scenes saved and clean, exact expected_scene and confirmation. For multiple scenes, supply every expected_scene_handles value from status. restore_setup reopens an explicitly supplied saved scene setup. No scene switch in batch.", new JObject { ["action"] = Action("list", "save", "find", "selection", "status", "save_as", "create_isolated", "open", "restore_setup"), ["path"] = Prop("string","Assets-relative .unity path; new for save_as/create_isolated, existing for open"), ["expected_scene"] = Prop("string","Exact active or selected save_as scene path; empty string for untitled"), ["scene_handle"] = Prop("integer","Optional normal loaded scene handle for save or save_as; targeted save requires confirmation and exact path"), ["expected_scene_handles"] = new JObject{["type"]="array",["items"]=Prop("integer","Exact scene handle from status"),["description"]="Required for switching a multi-scene setup; include all normal scene handles"}, ["setup"] = new JObject{["type"]="array",["description"]="Saved setup for restore_setup: explicit path, loaded and active fields; one loaded active scene",["items"]=new JObject{["type"]="object",["properties"]=new JObject{["path"]=Prop("string","Existing Assets-relative scene path"),["loaded"]=Prop("boolean","Load scene contents"),["active"]=Prop("boolean","Make active scene")},["required"]=new JArray("path","loaded","active"),["additionalProperties"]=false}}, ["confirm"] = Prop("boolean","Confirm scene save-as or switch"), ["query"] = Prop("string", "Case-insensitive object name or exact hierarchy path"), ["limit"] = Prop("integer", "Maximum objects, default 200, max 1000") }, "action"),
+            Tool("gameobject", "Create, inspect, transform, rename, activate, reparent or delete a scene object. All mutations use Undo. Specify parent_id=0 for root. Position, rotation and scale default to parent-local; space=world selects world coordinates and nonnegative world axis lengths for scale. Creation defaults to zero position/rotation and unit scale in the selected space. Updates preserve omitted fields (reparenting preserves world pose before explicit edits).", new JObject { ["action"] = Action("inspect", "create", "update", "delete"), ["id"] = Id, ["parent_id"] = Id, ["name"] = Prop("string", "Object name"), ["primitive"] = Action("empty", "cube", "sphere", "plane", "quad", "capsule", "cylinder"), ["position"] = Vec, ["space"] = Action("local","world"), ["rotation"] = Vec, ["scale"] = Vec, ["active"] = Prop("boolean", "Active state") }, "action"),
+            Tool("component", "Inspect serialized fields, add standard Unity components, or set a serialized scalar, vector or object reference. Udon behaviours are not added via this tool.", new JObject { ["action"] = Action("inspect", "add", "set"), ["id"] = Id, ["type"] = Prop("string", "Exact fully qualified Unity component type for add"), ["property"] = Prop("string", "Serialized property path"), ["value"] = new JObject { ["description"] = "Scalar, 3-number vector, object instance ID, asset path, or null for a reference" } }, "action", "id"),
+            Tool("assets", "Search or inspect project assets. Search uses Unity AssetDatabase filters such as t:Material or t:AnimatorController. Use dirty to list unsaved assets; trash_preview checks individual materials, prefabs, animation clips, Animator controllers, VRChat expression assets, TerrainData and physically empty folders; then trash with exact GUID and explicit confirmation. Optional allow_unrelated_dirty permits scoped cleanup only when bounded live dependency checks find no relation; dirty targets, unverified objects, dirty scenes and saved references still block. There is no delete action. Trash is not Undoable.", new JObject { ["action"] = Action("find", "inspect", "create_folder", "save", "trash_preview", "trash", "dirty"), ["query"] = Prop("string", "AssetDatabase filter"), ["path"] = Prop("string", "Asset path"), ["limit"] = Prop("integer", "Maximum matches"), ["expected_guid"] = Prop("string","Exact GUID returned by preview or inspect"), ["allow_unrelated_dirty"] = Prop("boolean","Explicit opt-in to scoped dirty asset dependency scan; default false"), ["confirm"] = Prop("boolean","Explicitly move the asset to OS trash") }, "action"),
+            Tool("console", "Read recent Unity log messages captured since bridge load. Last compilation diagnostics persist across domain reload.", new JObject { ["limit"] = Prop("integer", "Maximum recent entries, default 50") }),
+            Tool("vrchat_world", "Inspect VRChat scene descriptors, mirrors, pickups and Udon behaviours; create a spawn point or mirror in the active scene. Position, rotation and mirror scale default to parent-local; space=world selects world coordinates and nonnegative world axis lengths. Spawn scale is fixed to unit local scale. New names are unique among siblings by default. Does not upload worlds.", new JObject { ["action"] = Action("inspect", "add_spawn", "create_mirror"), ["id"] = Id, ["name"] = Prop("string", "New object name"), ["unique_name"] = Prop("boolean","Choose unused sibling name (default true); false permits duplicates. Does not deduplicate requests"), ["position"] = Vec, ["space"] = Action("local","world"), ["rotation"] = Vec, ["parent_id"] = Id, ["scale"] = Vec, ["material_path"] = Prop("string","Existing VRChat mirror material asset (Assets or Packages)") }, "action"),
+            Tool("world_network", "Audit pickups, Object Sync and Udon program links; configure pickup physics and networking, or explicitly replace the world spawn list. Static checks only.", new JObject { ["action"] = Action("audit","inspect_pickup","configure_pickup","set_spawns"), ["id"] = Id, ["networked"] = Prop("boolean","Ensure Object Sync (default true); false does not remove existing sync"), ["mass"] = Prop("number","Positive Rigidbody mass"), ["gravity"] = Prop("boolean","Rigidbody gravity"), ["kinematic"] = Prop("boolean","Rigidbody kinematic state"), ["spawn_ids"] = Prop("array","Ordered spawn GameObject IDs"), ["replace"] = Prop("boolean","Explicitly replace existing spawn list"), ["limit"] = Prop("integer","Audit page size"), ["offset"] = Prop("integer","Audit page offset") }, "action"),
+            Tool("vrchat_avatar", "Inspect avatars, inventory renderer/material/blendshape targets, audit setup, set blendshape weights, or assign a playable layer. playable_controllers inspects current descriptor controller assets and parameter/layer inventories, including generated references when present. Use descriptor component ID for focused actions.", new JObject { ["action"] = Action("inspect","inventory","blendshapes","audit","set_blendshape","assign_layer","playable_controllers"), ["id"] = Id, ["target_id"] = Prop("integer","SkinnedMeshRenderer ID or GameObject with exactly one SkinnedMeshRenderer"), ["name"] = Prop("string","Blendshape name; optional with index"), ["index"] = Prop("integer","Blendshape index from inventory; if name supplied both must match"), ["parameter"] = Prop("string","Exact optional filter for playable_controllers"), ["value"] = Prop("number","Blendshape weight 0-100"), ["layer"] = Prop("string","Exact playable layer name from inventory"), ["path"] = Prop("string","AnimatorController asset"), ["replace"] = Prop("boolean","Allow replacement of existing playable controller"), ["limit"] = Prop("integer","Renderer or blendshape page size"), ["offset"] = Prop("integer","Renderer or blendshape page offset") }, "action"),
+            Tool("material", "Inspect/create/assign materials and edit shader properties, including custom VRChat shaders. inspect_slot accepts a renderer or unambiguous owning GameObject ID and slot, including built-in and package materials.", new JObject { ["action"] = Action("inspect","create","assign","set","inspect_slot"), ["path"] = Prop("string","Assets material path; not needed for inspect_slot"), ["shader"] = Prop("string","Shader name"), ["id"] = Id, ["slot"] = Prop("integer","Renderer material slot"), ["property"] = Prop("string","Shader property name"), ["value"] = new JObject() }, "action"),
+            Tool("prefab", "Inspect, instantiate or save a scene object as a new prefab. Preserves prefab local rotation, scale and position unless overridden. Position, rotation and explicit scale default to parent-local; space=world selects world coordinates and nonnegative world axis lengths for explicit scale. Omitted prefab fields preserve authored local values.", new JObject { ["action"] = Action("inspect","instantiate","save"), ["path"] = Prop("string","Assets prefab path"), ["id"] = Id, ["parent_id"] = Id, ["position"] = Vec, ["space"] = Action("local","world"), ["rotation"] = Vec, ["scale"] = Vec }, "action","path"),
+            Tool("editor_code", "Trusted editor-only C# escape hatch. Explicit local Permissions opt-in required for compile/execute/discard. Compile complete source defining public static string BridgeSnippet.Run(), poll status, then execute once using job ID, expected source SHA256 and confirm=true. Not sandboxed; no automatic rollback or timeout cancellation. Prefer dedicated tools. Never retry unknown effects.", new JObject { ["action"] = Action("list","status","compile","execute","discard"), ["source"] = Prop("string","Complete C# source; max 65536 UTF-8 bytes"), ["job_id"] = Prop("string","Job ID returned by compile"), ["expected_sha256"] = Prop("string","Exact source_sha256 returned by status"), ["confirm"] = Prop("boolean","Explicit execute acknowledgement") }, "action"),
+            Tool("runtime_test", "Inspect Play Mode and ClientSim; mark and read bounded console logs; pause, resume, step, invoke a UI button, or assert a runtime observation. Paused button invocation requires allow_paused=true. animator_info inventories the live initialized Animator; set_animator_bool directly changes a Bool only in Play Mode with confirmation. playable_graph inspects public Animator graph nodes; set_playable_bool requires a current graph_token, node_path, parameter and confirmation. Does not simulate VR input or real multiplayer.", new JObject { ["action"] = Action("status","mark_logs","logs_since","pause","resume","step","click_button","observe","animator_info","set_animator_bool","playable_graph","set_playable_bool"), ["id"] = Id, ["kind"] = Action("active","light_enabled","renderer_enabled","animator_bool","material_slot","animator_state"), ["parameter"] = Prop("string","Animator Bool name"), ["bool_value"] = Prop("boolean","Direct runtime Bool value"), ["graph_token"] = Prop("string","Latest playable_graph snapshot token"), ["node_path"] = Prop("string","Exact controller node path from playable_graph"), ["confirm"] = Prop("boolean","Confirm Play Mode Animator mutation"), ["offset"] = Prop("integer","Animator parameter page offset"), ["allow_paused"] = Prop("boolean","Explicitly invoke button listeners while paused; does not advance frames"), ["slot"] = Prop("integer","Material slot index"), ["layer"] = Prop("integer","Animator layer index"), ["expected"] = new JObject{["description"]="Expected boolean, material asset path (string), or Animator state full path hash (integer) or state name (string)"}, ["generation"] = Prop("string","Log marker generation"), ["sequence"] = Prop("integer","Log marker sequence"), ["limit"] = Prop("integer","Log result limit") }, "action"),
+            Tool("performance", "Read-only geometry, renderer, material and texture inventory of the active scene or subtree; inspect Android texture import settings. Not SDK ranking or measured device performance.", new JObject { ["action"] = Action("audit","texture"), ["id"] = Id, ["active_only"] = Prop("boolean","Only active objects and enabled renderers/lights; mirrors require an enabled renderer when present"), ["limit"] = Prop("integer","Top results per category, max 100"), ["path"] = Prop("string","Texture asset path") }, "action"),
+            Tool("diagnostics", "Estimate active scene geometry, renderers, materials, lights and missing scripts. Not VRChat SDK validation.", new JObject()),
+            Tool("vrchat_component", "List or attach common VRChat SDK world/avatar components. Pickup can add Object Sync.", new JObject { ["action"] = Action("list","add"), ["kind"] = Action("world_descriptor","pickup","object_sync","station","mirror","portal","avatar_descriptor","physbone","physbone_collider","contact_sender","contact_receiver","ui_shape"), ["id"] = Id, ["networked"] = Prop("boolean","Add Object Sync to new pickup") }, "action","kind"),
+            Tool("expressions", "Create, inspect, assign and edit VRChat avatar expression menus and parameter assets. Assignment reports unresolved menu references as advisory warnings because build-time packages can inject parameters. Puppet controls use sub_parameters; inspect estimated sync budget.", new JObject { ["action"] = Action("inspect","create_menu","create_parameters","upsert_control","upsert_parameter","remove","assign"), ["path"] = Prop("string","Expression asset path"), ["id"] = Id, ["name"] = Prop("string","Entry name"), ["kind"] = Prop("string","Toggle/Button/SubMenu/RadialPuppet/TwoAxisPuppet/FourAxisPuppet or Bool/Int/Float"), ["sub_parameters"] = new JObject{["type"]="array",["items"]=Prop("string","Float axis parameter name"),["description"]="Radial: 1; TwoAxis: horizontal, vertical; FourAxis: up, right, down, left"}, ["icon_path"] = Prop("string","Optional Assets texture icon"), ["parameter"] = Prop("string","Control parameter"), ["value"] = Prop("number","Default or control value"), ["saved"] = Prop("boolean","Persist parameter"), ["synced"] = Prop("boolean","Network sync"), ["menu_path"] = Prop("string","Menu or submenu asset"), ["parameters_path"] = Prop("string","Parameters asset") }, "action"),
+            Tool("animation", "Create and inspect clips/controllers; author target-based active, blendshape, material or renderer curves; edit parameters, states and Bool transitions; assign controllers.", new JObject { ["action"] = Action("inspect","create_controller","create_clip","set_curve","assign","assign_avatar_fx","add_parameter","add_layer","add_state","add_transition","set_target_curve","set_parameter_default"), ["path"] = Prop("string","Animator controller or clip asset path"), ["id"] = Id, ["name"] = Prop("string","Layer/parameter/state name"), ["type"] = Prop("string","Parameter type or full animation binding type"), ["property"] = Prop("string","Animation property"), ["relative_path"] = Prop("string","Path below Animator root"), ["keys"] = Prop("array","[time,value] pairs; material target curves take asset paths as values"), ["constant"] = Prop("boolean","Step curve"), ["layer"] = Prop("integer","Layer index"), ["weight"] = Prop("number","New animator layer weight"), ["clip_path"] = Prop("string","AnimationClip asset"), ["write_defaults"] = Prop("boolean","State write defaults"), ["default_state"] = Prop("boolean","Make default state"), ["destination"] = Prop("string","Target state"), ["parameter"] = Prop("string","Parameter name for transition or set_parameter_default (name remains an alias)"), ["when"] = Prop("boolean","Condition value"), ["root_id"] = Id, ["target_id"] = Prop("integer","GameObject ID for active; renderer component ID or GameObject with one eligible renderer for other kinds"), ["replace"] = Prop("boolean","Allow replacing an existing FX controller"), ["kind"] = Action("active","blendshape","material","renderer_enabled"), ["slot"] = Prop("integer","Material slot"), ["value"] = new JObject{["description"]="Parameter default (boolean or number)"} }, "action","path"),
+            Tool("batch", "Execute up to 25 grouped calls in order; stops at first failure, prior changes remain. No nested batch, capture, project, runtime test, Udon or editor_code calls.", new JObject { ["calls"] = Prop("array","List of objects with tool and arguments") }, "calls"),
+            Tool("capture", "Render a camera or the last Scene view to a JPEG MCP image. Not an actual VRChat client screenshot.", new JObject { ["id"] = Id, ["width"] = Prop("integer","128 to 1600"), ["height"] = Prop("integer","128 to 1200") }),
+            Tool("world_ui", "Create world-space canvases, TMP text, images and buttons. Canvas position, rotation and uniform scale default to local; space=world opts into world coordinates and world axis lengths. Child UI positions are anchored offsets. Inspect and wire accept button component or owning GameObject IDs. Use inspect for persistent button listeners and ensure_interaction to add UI Shape and raycaster to an existing world canvas.", new JObject { ["action"] = Action("canvas","text","image","button","wire_button","inspect","ensure_interaction"), ["rotation"] = Vec, ["interactive"] = Prop("boolean","For canvas: add raycaster and VRChat UI Shape in same operation"), ["name"] = Prop("string","Object name"), ["parent_id"] = Id, ["position"] = Vec, ["space"] = Action("local","world"), ["size"] = Prop("array","Width and height"), ["scale"] = Prop("number","Canvas scale in selected space"), ["text"] = Prop("string","Text content"), ["font_size"] = Prop("number","TMP font size"), ["id"] = Id, ["target_id"] = Id, ["event"] = Prop("string","Exported Udon event name"), ["color"] = Prop("array","RGB or RGBA") }, "action"),
+            Tool("udon_behaviour", "Prepare Udon program asset, attach with SDK undo API, inspect proxy or wire serialized fields. If program_created, wait for editor compile and retry attach.", new JObject { ["action"] = Action("prepare","attach","inspect","set_fields","compile","send_event"), ["path"] = Prop("string","Compiled UdonSharp .cs asset"), ["id"] = Id, ["fields"] = Prop("object","Field names to values; references use component/object IDs"), ["event"] = Prop("string","Public Udon event name for Play Mode") }, "action"),
+            Tool("udonsharp", "Find UdonSharp source and scene behaviours, read source, or create/update a script under Assets/ProjectBridge (or broader Assets with explicit permission). Writes existing files only with matching SHA256; compilation is asynchronous. Use jobs to list import records and status to inspect disk/import/class/reload evidence; reimport schedules an existing script without overwriting it. Does not attach or invoke programs.", new JObject { ["action"] = Action("inspect", "read", "create", "update", "status", "reimport", "jobs", "templates"), ["path"] = Prop("string", "Assets-relative .cs path"), ["class_name"] = Prop("string", "Class name for default template"), ["template"] = Action("interact","local_toggle","synced_toggle","teleport","light_toggle","synced_light","synced_animator","local_group_toggle","pickup_reset"), ["source"] = Prop("string", "Complete C# source"), ["expected_sha256"] = Prop("string", "Required SHA256 for update") }, "action")
+        );
+        internal static JArray Describe() { var tools=(JArray)Tools.DeepClone(); foreach(var t in tools.OfType<JObject>()){string name=t.Value<string>("name");if(new[]{"console","diagnostics","performance","vrchat_preflight"}.Contains(name)||name=="mesh")t["annotations"]=new JObject{["readOnlyHint"]=true,["destructiveHint"]=false,["idempotentHint"]=true,["openWorldHint"]=false};}foreach(var ext in BridgeExtensions.Describe())tools.Add(ext);return tools; }
+        internal static bool IsBuiltIn(string name) => Tools.Any(t => t.Value<string>("name") == name);
+        internal static bool Exists(string name) => IsBuiltIn(name) || BridgeExtensions.Exists(name);
+        internal static JToken Call(string name, JObject a)
+        {
+            if (!IsBuiltIn(name)) return BridgeExtensions.Call(name, a);
+            var schema = (JObject)Tools.First(t => t.Value<string>("name") == name)["inputSchema"];
+            foreach (var key in ((JArray)schema["required"]).Values<string>()) if (a[key] == null || a[key].Type == JTokenType.Null) throw new ArgumentException("Missing argument: " + key);
+            foreach (var field in a.Properties())
+            {
+                var spec = schema["properties"][field.Name] as JObject;
+                if (spec == null) throw new ArgumentException("Unknown argument: " + field.Name);
+                ValidateArgument(field.Value, spec, field.Name);
+            }
+            string action = a.Value<string>("action");
+            var choices = schema["properties"]["action"]?["enum"] as JArray;
+            if (choices != null && !choices.Values<string>().Contains(action)) throw new ArgumentException("Invalid action: " + action);
+            switch (name)
+            {
+                case "environment": return EnvironmentOps.Run(action,a);
+                case "model_materials": return MaterialReconstruction.Run(action,a);
+                case "vrchat_preflight": return PreflightOps.Run(a);
+                case "sketchfab": return SketchfabOps.Run(action,a);
+                case "integrations": return IntegrationOps.Run(action,a);
+                case "lighting": return AuthoringOps.Lighting(action,a);
+                case "audio": return AuthoringOps.Audio(action,a);
+                case "terrain": return AuthoringOps.TerrainTool(action,a);
+                case "asset_importer": return AuthoringOps.Importer(action,a);
+                case "mesh": return AuthoringOps.MeshTool(action,a);
+                case "project": return action=="schema"?LiveSchema(a):action=="extension_call"?ExtensionCall(a):action=="compile_status"?BridgeLogs.ExplicitStatus(a.Value<string>("job_id")):Project(action);
+                case "probuilder": return ProBuilderOps.Run(action,a);
+                case "polyhaven": return PolyHavenOps.Run(action,a);
+                case "scene": return Scene(action, a);
+                case "gameobject": return GameObjectTool(action, a);
+                case "component": return ComponentTool(action, a);
+                case "assets": return Assets(action, a);
+                case "console": return new JObject { ["logs"] = BridgeLogs.Read(Limit(a, 50, 200)), ["compilation"] = BridgeLogs.Compilation() };
+                case "vrchat_world": return VrchatTools.World(action, a);
+                case "world_network": return WorldOps.Run(action,a);
+                case "vrchat_avatar": return AvatarOps.Run(action,a);
+                case "material": return EditorOps.MaterialTool(action,a);
+                case "prefab": return EditorOps.PrefabTool(action,a);
+                case "runtime_test": return RuntimeOps.Run(action,a);
+                case "editor_code": return AdvancedCode.Run(action,a);
+                case "performance": return PerformanceOps.Run(action,a);
+                case "diagnostics": return EditorOps.Diagnostics(a);
+                case "vrchat_component": return VrcCreation.Run(action,a);
+                case "expressions": return VrcCreation.Expressions(action,a);
+                case "animation": return AnimationOps.Run(action,a);
+                case "batch": return WorkflowOps.Batch(a);
+                case "capture": return WorkflowOps.Capture(a);
+                case "world_ui": return WorkflowOps.Ui(action,a);
+                case "udon_behaviour": return UdonIntegration.Run(action,a);
+                case "udonsharp": return UdonTools.Run(action, a);
+                default: throw new ArgumentException("Unknown tool");
+            }
+        }
+        // Validate advertised JSON types before dispatch, without coercing strings to IDs or booleans.
+        internal static void ValidateArgument(JToken value, JObject spec, string name)
+        {
+            string type = spec.Value<string>("type");
+            bool valid = type == null || (type == "string" && value.Type == JTokenType.String)
+                || (type == "integer" && value.Type == JTokenType.Integer)
+                || (type == "number" && (value.Type == JTokenType.Integer || value.Type == JTokenType.Float))
+                || (type == "boolean" && value.Type == JTokenType.Boolean)
+                || (type == "object" && value is JObject) || (type == "array" && value is JArray);
+            if (!valid) throw new ArgumentException("Invalid argument type: " + name + " (expected " + type + ")");
+            if (spec["enum"] is JArray choices && !choices.Any(x => JToken.DeepEquals(x, value))) throw new ArgumentException("Invalid option: " + name);
+            if (type == "number" && (double.IsNaN(value.Value<double>()) || double.IsInfinity(value.Value<double>()))) throw new ArgumentException("Non-finite number: " + name);
+            if (value is JArray array)
+            {
+                if (array.Count < (spec.Value<int?>("minItems") ?? 0) || array.Count > (spec.Value<int?>("maxItems") ?? int.MaxValue)) throw new ArgumentException("Invalid array length: " + name);
+                if (spec["items"] is JObject item) foreach (var entry in array) ValidateArgument(entry, item, name + "[]");
+            }
+        }
+        internal static void Write(bool allowPlay = false)
+        {
+            if (!BridgeServer.AllowWrites) throw new InvalidOperationException("Writes disabled in Project Bridge window.");
+            if (!allowPlay && (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying || PlayTransitions.Pending)) throw new InvalidOperationException("Exit Play Mode before editing.");
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Editor busy.");
+        }
+        internal static int Limit(JObject a, int fallback, int max) => Mathf.Clamp(a.Value<int?>("limit") ?? fallback, 1, max);
+        internal static int RequiredId(JObject a, string field) => a.Value<int?>(field) ?? throw new ArgumentException("Missing " + field);
+        internal static string Required(JObject a, string field) => !string.IsNullOrWhiteSpace(a.Value<string>(field)) ? a.Value<string>(field) : throw new ArgumentException("Missing " + field);
+        internal static Vector3 Vector(JToken t)
+        {
+            if (!(t is JArray v) || v.Count != 3 || v.Any(x => x.Type != JTokenType.Float && x.Type != JTokenType.Integer)) throw new ArgumentException("Expected three numbers");
+            var r = new Vector3(v[0].Value<float>(), v[1].Value<float>(), v[2].Value<float>());
+            if (float.IsNaN(r.x) || float.IsInfinity(r.x) || float.IsNaN(r.y) || float.IsInfinity(r.y) || float.IsNaN(r.z) || float.IsInfinity(r.z)) throw new ArgumentException("Non-finite vector"); return r;
+        }
+        internal static JArray V(Vector3 v) => new JArray(v.x, v.y, v.z);
+        internal static GameObject FindObject(int id)
+        {
+            var go = EditorUtility.InstanceIDToObject(id) as GameObject;
+            if (go == null || EditorUtility.IsPersistent(go) || !go.scene.IsValid() || !go.scene.isLoaded) throw new ArgumentException("Scene GameObject not found: " + id); return go;
+        }
+        internal static Component FindComponent(int id)
+        {
+            var c = EditorUtility.InstanceIDToObject(id) as Component;
+            if (c == null || EditorUtility.IsPersistent(c) || !c.gameObject.scene.IsValid() || !c.gameObject.scene.isLoaded) throw new ArgumentException("Scene component not found: " + id); return c;
+        }
+        internal static IEnumerable<GameObject> Objects()
+        {
+            var scene = SceneManager.GetActiveScene();
+            if (!scene.IsValid() || !scene.isLoaded) yield break;
+            foreach (var root in scene.GetRootGameObjects()) foreach (var t in root.GetComponentsInChildren<Transform>(true)) yield return t.gameObject;
+        }
+        internal static string HierarchyPath(GameObject go) { var names=new Stack<string>(); for(var t=go.transform;t!=null;t=t.parent)names.Push(t.name);return string.Join("/",names); }
+        internal static string CreationName(string requested,Transform parent,JObject a)
+        {
+            if(a.Value<bool?>("unique_name")==false)return requested;
+            var names=new HashSet<string>(parent==null?SceneManager.GetActiveScene().GetRootGameObjects().Select(g=>g.name):Enumerable.Range(0,parent.childCount).Select(i=>parent.GetChild(i).name),StringComparer.Ordinal);
+            if(!names.Contains(requested))return requested;
+            for(int i=1;i<int.MaxValue;i++){string candidate=requested+" ("+i+")";if(!names.Contains(candidate))return candidate;}
+            throw new InvalidOperationException("Unable to allocate sibling name");
+        }
+        internal static bool WorldSpace(JObject a) => a.Value<string>("space") == "world";
+        internal static void Place(Transform t, Vector3? pos, Vector3? rot, JObject a)
+        {
+            if (WorldSpace(a)) { if(pos.HasValue)t.position=pos.Value; if(rot.HasValue)t.rotation=Quaternion.Euler(rot.Value); }
+            else { if(pos.HasValue)t.localPosition=pos.Value; if(rot.HasValue)t.localRotation=Quaternion.Euler(rot.Value); }
+        }
+        // World scale is the length of each transformed local basis axis, not a promise
+        // that an arbitrarily rotated child under nonuniform scale is shear-free.
+        internal static Vector3 WorldAxisScale(Transform t) => new Vector3(t.TransformVector(Vector3.right).magnitude,t.TransformVector(Vector3.up).magnitude,t.TransformVector(Vector3.forward).magnitude);
+        internal static void ApplyScale(Transform t, Vector3 scale, JObject a)
+        {
+            if (!WorldSpace(a)) { t.localScale=scale; return; }
+            if (scale.x<0 || scale.y<0 || scale.z<0) throw new ArgumentException("World scale uses nonnegative axis lengths; use local space for signed scale");
+            var parent=t.parent;
+            if(parent==null){t.localScale=scale;return;}
+            var r=t.localRotation;
+            var factors=new Vector3(parent.TransformVector(r*Vector3.right).magnitude,parent.TransformVector(r*Vector3.up).magnitude,parent.TransformVector(r*Vector3.forward).magnitude);
+            if(factors.x<1e-7f||factors.y<1e-7f||factors.z<1e-7f)throw new ArgumentException("Cannot set world scale under a degenerate parent axis");
+            var local=new Vector3(scale.x/factors.x,scale.y/factors.y,scale.z/factors.z);
+            if(float.IsInfinity(local.x)||float.IsInfinity(local.y)||float.IsInfinity(local.z)||float.IsNaN(local.x)||float.IsNaN(local.y)||float.IsNaN(local.z))throw new ArgumentException("World scale is not representable");
+            t.localScale=local;
+        }
+        internal static T ResolveComponent<T>(int id) where T : Component
+        {
+            var obj=EditorUtility.InstanceIDToObject(id);
+            if(obj is T c && c!=null)return (T)FindComponent(id);
+            var go=FindObject(id);var matches=go.GetComponents<T>();
+            if(matches.Length!=1)throw new ArgumentException("Provide a "+typeof(T).Name+" component ID or GameObject with exactly one matching component");
+            return matches[0];
+        }
+        internal static GameObject UiObject(int id)
+        {
+            var obj=EditorUtility.InstanceIDToObject(id);
+            if(obj is Component c && c!=null) return FindObject(c.gameObject.GetInstanceID());
+            return FindObject(id);
+        }
+        internal static Component UiButton(int id)
+        {
+            var obj=EditorUtility.InstanceIDToObject(id);
+            if(obj is Component c && c!=null && c.GetType().FullName=="UnityEngine.UI.Button")return FindComponent(id);
+            var go=FindObject(id); var buttons=go.GetComponents<Component>().Where(b=>b!=null&&b.GetType().FullName=="UnityEngine.UI.Button").ToArray();
+            if(buttons.Length!=1)throw new ArgumentException("Provide a Button component ID or its owning GameObject with exactly one Button");
+            return buttons[0];
+        }
+        internal static JObject ObjectInfo(GameObject go) => new JObject { ["id"] = go.GetInstanceID(), ["name"] = go.name, ["hierarchy_path"] = HierarchyPath(go), ["parent_id"] = go.transform.parent == null ? 0 : go.transform.parent.gameObject.GetInstanceID(), ["active"] = go.activeSelf, ["position"] = V(go.transform.localPosition), ["rotation"] = V(go.transform.localEulerAngles), ["space"] = "local", ["world_position"] = V(go.transform.position), ["world_rotation"] = V(go.transform.eulerAngles), ["anchored_position"] = go.transform is RectTransform rect ? (JToken)V(rect.anchoredPosition3D) : JValue.CreateNull(), ["scale"] = V(go.transform.localScale), ["world_scale"] = V(WorldAxisScale(go.transform)), ["world_scale_semantics"] = "local axis lengths in world units; shear may remain", ["components"] = new JArray(go.GetComponents<Component>().Select(c => c == null ? new JObject { ["type"] = "Missing script" } : new JObject { ["id"] = c.GetInstanceID(), ["type"] = c.GetType().FullName })) };
+        private static JObject LiveSchema(JObject a)
+        {
+            var tools=Describe();string name=a.Value<string>("tool");
+            var result=new JObject{["version"]=BridgeServer.Version,["catalog_sha256"]=UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(tools.ToString(Newtonsoft.Json.Formatting.None))),["built_in_count"]=Tools.Count,["extension_count"]=BridgeExtensions.Count,["note"]="Live tools/list snapshot. HTTP is stateless and cannot push catalog changes. Reconnect or re-add the client connection after upgrades or extension permission changes."};
+            if(name==null){result["tools"]=tools;return result;}
+            var schema=tools.FirstOrDefault(t=>t.Value<string>("name")==name);
+            if(schema==null)throw new ArgumentException("Unknown or disabled tool: "+name);
+            result["schema"]=schema.DeepClone();return result;
+        }
+        private static JObject ExtensionCall(JObject a)
+        {
+            string name=Required(a,"tool");
+            if(a.Value<bool?>("confirm")!=true)throw new ArgumentException("confirm=true required for trusted extension invocation");
+            if(IsBuiltIn(name)||!BridgeExtensions.Exists(name))throw new InvalidOperationException("Only an enabled registered extension can be invoked here; inspect project.schema");
+            if(!(a["arguments"] is JObject args))throw new ArgumentException("Extension arguments object required");
+            return new JObject{["extension"]=name,["result"]=BridgeExtensions.Call(name,args)};
+        }
+        internal static JObject Project(string action)
+        {
+            if(action=="health")return BridgeServer.HealthSnapshot();
+            if (action != "status")
+            {
+                Write(true);
+                if (action == "compile") { Write(); if(PlayTransitions.Pending)throw new InvalidOperationException("Wait for Play Mode transition before compiling"); return BridgeLogs.RequestExplicitCompile(); }
+                return PlayTransitions.Request(action == "play");
+            }
+            return new JObject { ["sdk_packages"] = new JArray(UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Where(p => p.name.StartsWith("com.vrchat.", StringComparison.Ordinal) || p.name.IndexOf("udonsharp", StringComparison.OrdinalIgnoreCase) >= 0).Select(p => new JObject { ["name"] = p.name, ["version"] = p.version })), ["probuilder"] = ProBuilderOps.Status(), ["polyhaven"] = PolyHavenOps.Summary(), ["sketchfab"] = SketchfabOps.Summary(), ["integrations"] = IntegrationOps.Status(), ["product_name"] = "TP-MCP", ["bridge_version"] = BridgeServer.Version, ["asset_actions"] = Tools.First(t => t.Value<string>("name") == "assets")["inputSchema"]["properties"]["action"]["enum"].DeepClone(), ["extensions_enabled"] = BridgeExtensions.Available, ["extension_tools"] = BridgeExtensions.Count, ["extension_names"] = new JArray(BridgeExtensions.Names), ["extension_issues"] = new JArray(BridgeExtensions.Issues), ["compile_job"] = BridgeLogs.ExplicitStatus(null), ["project_folder"] = BridgeServer.ProjectFolder, ["listener_port"] = BridgeServer.Port, ["unity"] = Application.unityVersion, ["project"] = Application.productName, ["scene"] = SceneManager.GetActiveScene().path, ["playing"] = EditorApplication.isPlaying, ["play_transition"] = PlayTransitions.Status(), ["compiling"] = EditorApplication.isCompiling, ["writes_enabled"] = BridgeServer.AllowWrites, ["source_writes_enabled"] = BridgeServer.AllowSourceWrites, ["wide_source_writes_enabled"] = BridgeServer.AllowExistingProjectScripts, ["editor_code"] = AdvancedCode.Summary(), ["compilation"] = BridgeLogs.Compilation(), ["auto_restart"] = BridgeServer.AutoStart, ["server_recovery"] = BridgeServer.Recovery(), ["world_sdk"] = VrchatTools.FindType("VRC.SDK3.Components.VRCSceneDescriptor", "VRC.SDKBase.VRC_SceneDescriptor") != null, ["avatar_sdk"] = VrchatTools.FindType("VRC.SDK3.Avatars.Components.VRCAvatarDescriptor") != null, ["udonsharp"] = VrchatTools.FindType("UdonSharp.UdonSharpBehaviour") != null };
+        }
+        private static JObject Scene(string action, JObject a)
+        {
+            var scene = SceneManager.GetActiveScene(); if (!scene.IsValid()) throw new InvalidOperationException("No active scene");
+            if(action=="status")return SceneStatus();
+            if(action=="save_as"||action=="create_isolated"||action=="open"||action=="restore_setup"||(action=="save"&&a["scene_handle"]!=null))return SceneLifecycle(action,a,scene);
+            if (action == "save") { Write(); if (string.IsNullOrEmpty(scene.path)) throw new InvalidOperationException("Save untitled scene manually first."); if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Scene save failed"); return new JObject { ["saved"] = scene.path }; }
+            int limit = Limit(a, 200, 1000); IEnumerable<GameObject> candidates=Objects(); if(action=="find"){string query=Required(a,"query");candidates=candidates.Where(go=>go.name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0 || string.Equals(HierarchyPath(go),query,StringComparison.Ordinal));} else if(action=="selection")candidates=Selection.gameObjects.Where(go=>go!=null && go.scene==scene && !EditorUtility.IsPersistent(go)); var objects = candidates.Take(limit + 1).ToArray(); return new JObject { ["name"] = scene.name, ["path"] = scene.path, ["dirty"] = scene.isDirty, ["truncated"] = objects.Length > limit, ["objects"] = new JArray(objects.Take(limit).Select(ObjectInfo)) };
+        }
+        internal static UnityEngine.SceneManagement.Scene[] EditorScenes()=>Enumerable.Range(0,SceneManager.sceneCount).Select(i=>SceneManager.GetSceneAt(i)).ToArray();
+        internal static JObject SceneStatus()
+        {
+            var scenes=EditorScenes();var active=SceneManager.GetActiveScene();var blockers=new JArray();
+            if(PrefabStageUtility.GetCurrentPrefabStage()!=null)blockers.Add("prefab_mode");if(Lightmapping.isRunning)blockers.Add("lighting_bake_running");if(EditorApplication.isPlayingOrWillChangePlaymode)blockers.Add("play_mode_or_transition");
+            foreach(var s in scenes){if(!s.IsValid()||EditorSceneManager.IsPreviewScene(s))blockers.Add("non_normal_scene:"+s.handle);else if(s.isDirty||string.IsNullOrEmpty(s.path))blockers.Add("dirty_or_unsaved_scene:"+s.handle);}
+            return new JObject{["active_handle"]=active.handle,["active_path"]=active.path,["scene_count"]=scenes.Length,["preview_scene_count"]=EditorSceneManager.previewSceneCount,["scenes"]=new JArray(scenes.Select(s=>new JObject{["handle"]=s.handle,["path"]=s.path,["name"]=s.name,["loaded"]=s.isLoaded,["dirty"]=s.isDirty,["valid"]=s.IsValid(),["preview"]=s.IsValid()&&EditorSceneManager.IsPreviewScene(s),["active"]=s==active})),["switch_blockers"]=blockers,["multi_scene_confirmation_required"]=scenes.Length>1,["note"]="Preview scene count is diagnostic; package previews are never explicitly closed. Save individual normal scenes or resolve listed blockers before switching."};
+        }
+        private static JObject SceneLifecycle(string action,JObject a,UnityEngine.SceneManagement.Scene scene)
+        {
+            Write();
+            var scenes=EditorScenes();var status=SceneStatus();
+            if(a["scene_handle"]!=null){if(action!="save_as"&&action!="save")throw new ArgumentException("scene_handle is only accepted for save or save_as");int handle=RequiredId(a,"scene_handle");var matches=scenes.Where(s=>s.handle==handle).ToArray();if(matches.Length!=1)throw new ArgumentException("Scene handle not found; inspect scene.status");scene=matches[0];}
+            if(a.Value<bool?>("confirm")!=true || a["expected_scene"]==null || a.Value<string>("expected_scene")!=scene.path)throw new ArgumentException("confirm=true and exact expected_scene required (empty string for untitled scene)");
+            if(PrefabStageUtility.GetCurrentPrefabStage()!=null||Lightmapping.isRunning||!scene.IsValid()||!scene.isLoaded||EditorSceneManager.IsPreviewScene(scene))throw new InvalidOperationException("Scene operation blocked: "+status.ToString(Newtonsoft.Json.Formatting.None));
+            string previous=scene.path;
+            if(action=="save"){if(string.IsNullOrEmpty(previous))throw new ArgumentException("Untitled scene requires save_as");if(!EditorSceneManager.SaveScene(scene))throw new InvalidOperationException("Scene save failed");return new JObject{["saved"]=scene.path,["scene_handle"]=scene.handle,["dirty"]=scene.isDirty};}
+            if(action=="save_as"){
+                string target=EditorOps.AssetPath(a,"path",".unity",true);
+                if(!EditorSceneManager.SaveScene(scene,target))throw new InvalidOperationException("Scene save-as failed");
+                return new JObject{["path"]=scene.path,["previous_scene"]=previous,["dirty"]=scene.isDirty,["saved"]=true};
+            }
+            if(scenes.Any(s=>!s.IsValid()||EditorSceneManager.IsPreviewScene(s)||s.isDirty||string.IsNullOrEmpty(s.path)))throw new InvalidOperationException("Save current scene explicitly before switching; all normal scenes must be saved and clean, no changes discarded. "+status.ToString(Newtonsoft.Json.Formatting.None));
+            if(scenes.Length>1||a["expected_scene_handles"]!=null){var expected=a["expected_scene_handles"] as JArray;if(expected==null||!expected.Select(x=>x.Value<int>()).OrderBy(x=>x).SequenceEqual(scenes.Select(s=>s.handle).OrderBy(x=>x)))throw new ArgumentException("Multi-scene switch requires exact expected_scene_handles from scene.status; no scene closed");}
+            var previousSetup=status["scenes"].DeepClone();
+            if(action=="restore_setup"){
+                if(!(a["setup"] is JArray requested)||requested.Count<1||requested.Count>32)throw new ArgumentException("Provide 1–32 saved scene setup entries");
+                var setup=new List<SceneSetup>();var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(var item in requested){if(!(item is JObject row)||row.Count!=3||row["path"]?.Type!=JTokenType.String||row["loaded"]?.Type!=JTokenType.Boolean||row["active"]?.Type!=JTokenType.Boolean)throw new ArgumentException("Each setup entry requires exactly path, loaded and active");string savedPath=EditorOps.AssetPath(row,"path",".unity");if(!paths.Add(savedPath)||AssetDatabase.LoadAssetAtPath<SceneAsset>(savedPath)==null)throw new ArgumentException("Duplicate or missing scene: "+savedPath);setup.Add(new SceneSetup{path=savedPath,isLoaded=row.Value<bool>("loaded"),isActive=row.Value<bool>("active")});}
+                if(setup.Count(x=>x.isActive)!=1||setup.Any(x=>x.isActive&&!x.isLoaded))throw new ArgumentException("Exactly one active loaded scene required");
+                EditorSceneManager.RestoreSceneManagerSetup(setup.ToArray());return new JObject{["previous_scene_setup"]=previousSetup,["current_setup"]=SceneStatus(),["note"]="Restored explicit saved scene setup. Reacquire instance IDs."};
+            }
+            string path=EditorOps.AssetPath(a,"path",".unity",action=="create_isolated");
+            if(action=="open"){
+                if(AssetDatabase.LoadAssetAtPath<SceneAsset>(path)==null)throw new ArgumentException("Scene asset not found: "+path);
+                scene=EditorSceneManager.OpenScene(path,OpenSceneMode.Single);
+            }else{
+                scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+                if(!EditorSceneManager.SaveScene(scene,path))throw new InvalidOperationException("New scene save failed; previous scene remains saved at "+previous+". Inspect editor before retrying.");
+            }
+            return new JObject{["path"]=scene.path,["previous_scene"]=previous,["previous_scene_setup"]=previousSetup,["dirty"]=scene.isDirty,["note"]="Original scenes were saved and not overwritten. Reacquire instance IDs after switching. Scene creation/switch is not Undoable."};
+        }
+        private static JObject GameObjectTool(string action, JObject a)
+        {
+            if (action == "inspect") return ObjectInfo(FindObject(RequiredId(a,"id")));
+            Write(); GameObject go;
+            if (action == "delete") { go = FindObject(RequiredId(a,"id")); Undo.DestroyObjectImmediate(go); return new JObject { ["deleted"] = true }; }
+            // Validate inputs before changing the hierarchy.
+            Vector3? pos = a["position"] != null ? Vector(a["position"]) : (Vector3?)null;
+            Vector3? rot = a["rotation"] != null ? Vector(a["rotation"]) : (Vector3?)null;
+            Vector3? scale = a["scale"] != null ? Vector(a["scale"]) : (Vector3?)null;
+            bool? active = a.Value<bool?>("active"); string objectName = a.Value<string>("name");
+            int? parentId = a.Value<int?>("parent_id"); var parent = parentId.HasValue && parentId.Value != 0 ? FindObject(parentId.Value).transform : null;
+            return EditorOps.Atomic("TP-MCP edit object",()=>{
+            if (action == "create")
+            {
+                string primitive = a.Value<string>("primitive") ?? "empty";
+                if (primitive == "empty") go = new GameObject("GameObject");
+                else { if (!Enum.TryParse<PrimitiveType>(primitive, true, out var kind) || !Enum.IsDefined(typeof(PrimitiveType), kind)) throw new ArgumentException("Unknown primitive"); go = GameObject.CreatePrimitive(kind); }
+                Undo.RegisterCreatedObjectUndo(go, "Bridge create object");
+            }
+            else go = FindObject(RequiredId(a,"id"));
+            if (parent == go.transform || (parent != null && parent.IsChildOf(go.transform))) throw new ArgumentException("Parent would create a cycle");
+            Undo.RecordObjects(new Object[] { go, go.transform }, "Bridge edit object");
+            if (parentId.HasValue) Undo.SetTransformParent(go.transform, parent, "Bridge reparent");
+            if (action == "create") { pos = pos ?? Vector3.zero; rot = rot ?? Vector3.zero; scale = scale ?? Vector3.one; }
+            if (objectName != null) go.name = objectName; Place(go.transform,pos,rot,a); if (scale.HasValue) ApplyScale(go.transform,scale.Value,a); if (active.HasValue) go.SetActive(active.Value);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(go); PrefabUtility.RecordPrefabInstancePropertyModifications(go.transform); EditorSceneManager.MarkSceneDirty(go.scene); return ObjectInfo(go);
+            });
+        }
+        internal static JObject ComponentInfo(Component c)
+        {
+            var so = new SerializedObject(c); var p = so.GetIterator(); var list = new JArray(); bool enter = true;
+            while (list.Count < 150 && p.NextVisible(enter)) { enter = p.hasVisibleChildren; list.Add(new JObject { ["path"] = p.propertyPath, ["type"] = p.propertyType.ToString(), ["value"] = PropertyValue(p) }); }
+            return new JObject { ["id"] = c.GetInstanceID(), ["type"] = c.GetType().FullName, ["object_id"] = c.gameObject.GetInstanceID(), ["properties"] = list };
+        }
+        private static JToken PropertyValue(SerializedProperty p)
+        {
+            switch (p.propertyType)
+            {
+                case SerializedPropertyType.Integer: return new JValue(p.longValue);
+                case SerializedPropertyType.Boolean: return new JValue(p.boolValue);
+                case SerializedPropertyType.Float: return new JValue(p.doubleValue);
+                case SerializedPropertyType.String: return new JValue(p.stringValue);
+                case SerializedPropertyType.Enum: return new JObject { ["index"] = p.enumValueIndex, ["options"] = new JArray(p.enumNames) };
+                case SerializedPropertyType.Vector3: return V(p.vector3Value);
+                case SerializedPropertyType.Color: return EditorOps.ColorJson(p.colorValue);
+                case SerializedPropertyType.Vector2: return new JArray(p.vector2Value.x,p.vector2Value.y);
+                case SerializedPropertyType.ObjectReference: return p.objectReferenceValue == null ? JValue.CreateNull() : (JToken)new JObject { ["id"] = p.objectReferenceInstanceIDValue, ["name"] = p.objectReferenceValue.name, ["asset_path"] = AssetDatabase.GetAssetPath(p.objectReferenceValue) };
+                default: return p.isArray ? (JToken)new JObject { ["size"] = p.arraySize } : JValue.CreateNull();
+            }
+        }
+        private static JObject ComponentTool(string action, JObject a)
+        {
+            int id = RequiredId(a,"id");
+            if (action == "inspect") return ComponentInfo(FindComponent(id));
+            Write();
+            if (action == "add")
+            {
+                var go = FindObject(id); var type = VrchatTools.FindType(Required(a, "type"));
+                if (type == null || type.IsAbstract || !typeof(Component).IsAssignableFrom(type) || !type.FullName.StartsWith("UnityEngine.", StringComparison.Ordinal) || typeof(Transform).IsAssignableFrom(type)) throw new ArgumentException("Only standard UnityEngine components supported by add");
+                if (type.FullName == "UnityEngine.EventSystems.EventSystem")
+                {
+                    var existing = Objects().SelectMany(g => g.GetComponents(type)).FirstOrDefault(c => c != null);
+                    if (existing != null) throw new InvalidOperationException("Active scene already contains an EventSystem on " + existing.gameObject.name + " (component ID " + existing.GetInstanceID() + "). Reuse or inspect it rather than creating another.");
+                }
+                var prior = go.GetComponent(type);
+                if (prior != null && (typeof(Rigidbody).IsAssignableFrom(type) || Attribute.IsDefined(type,typeof(DisallowMultipleComponent),true))) throw new InvalidOperationException("Component already exists: " + type.FullName + " (ID " + prior.GetInstanceID() + ")");
+                var added = Undo.AddComponent(go, type); if (added == null) throw new InvalidOperationException("Component could not be added: " + type.FullName + (prior == null ? "" : "; existing component ID " + prior.GetInstanceID())); return ComponentInfo(added);
+            }
+            var c = FindComponent(id); var so = new SerializedObject(c); string path = Required(a, "property");
+            if (path == "m_Script" || path == "m_GameObject" || path == "m_Father" || path.StartsWith("m_Children", StringComparison.Ordinal) || path.EndsWith(".Array.size", StringComparison.Ordinal)) throw new ArgumentException("Protected field");
+            var p = so.FindProperty(path); if (p == null || !p.editable || a["value"] == null) throw new ArgumentException("Missing or non-editable property/value"); var val = a["value"];
+            if (c.GetType().FullName == "VRC.Udon.UdonBehaviour" && (path == "programSource" || path == "serializedProgramAsset" || path.StartsWith("publicVariables",StringComparison.Ordinal))) throw new ArgumentException("Use UdonSharp SDK tools for backing program and fields");
+            if (UdonIntegration.IsProxy(c)) throw new ArgumentException("Use udon_behaviour.set_fields for UdonSharp proxies");
+            AssignProperty(p,val);
+            so.ApplyModifiedProperties(); PrefabUtility.RecordPrefabInstancePropertyModifications(c); EditorSceneManager.MarkSceneDirty(c.gameObject.scene); return ComponentInfo(c);
+        }
+        internal static void AssignProperty(SerializedProperty p,JToken val)
+        {
+            if(val==null)throw new ArgumentException("Missing value");
+            if(p.isArray && p.propertyType!=SerializedPropertyType.String) { if(!(val is JArray arr)||arr.Count>256)throw new ArgumentException("Expected array of up to 256 values"); p.arraySize=arr.Count; for(int i=0;i<arr.Count;i++)AssignProperty(p.GetArrayElementAtIndex(i),arr[i]); return; }
+            switch (p.propertyType)
+            {
+                case SerializedPropertyType.Integer: p.longValue = val.Value<long>(); break;
+                case SerializedPropertyType.Boolean: p.boolValue = val.Value<bool>(); break;
+                case SerializedPropertyType.Float: p.doubleValue = EditorOps.Number(val); break;
+                case SerializedPropertyType.String: p.stringValue = val.Value<string>(); break;
+                case SerializedPropertyType.Color: p.colorValue=EditorOps.ColorValue(val); break;
+                case SerializedPropertyType.Vector2: if(!(val is JArray v2)||v2.Count!=2)throw new ArgumentException("Expected two numbers"); p.vector2Value=new Vector2(EditorOps.Number(v2[0]),EditorOps.Number(v2[1])); break;
+                case SerializedPropertyType.Vector3: p.vector3Value = Vector(val); break;
+                case SerializedPropertyType.Enum: int index = val.Value<int>(); if (index < 0 || index >= p.enumNames.Length) throw new ArgumentException("Enum index out of range"); p.enumValueIndex = index; break;
+                case SerializedPropertyType.ObjectReference: var reference = val.Type == JTokenType.Null ? null : val.Type == JTokenType.String ? AssetDatabase.LoadMainAssetAtPath(val.Value<string>()) : EditorUtility.InstanceIDToObject(val.Value<int>()); if (reference == null && val.Type != JTokenType.Null) throw new ArgumentException("Reference not found"); p.objectReferenceValue = reference; if (p.objectReferenceValue != reference) throw new ArgumentException("Incompatible reference"); break;
+                default: throw new ArgumentException("Unsupported property type: " + p.propertyType);
+            }
+        }
+        private static JObject Assets(string action, JObject a)
+        {
+            if(action=="dirty")return new JObject{["dirty_assets"]=EditorOps.DirtyAssets()};
+            if(action=="trash_preview")return EditorOps.Trash(a, true);
+            if(action=="trash")return EditorOps.Trash(a);
+            if(action=="create_folder") { Write(); string path=EditorOps.AssetPath(a,"path",null); if(AssetDatabase.IsValidFolder(path))return new JObject{["path"]=path,["already_exists"]=true}; string parent=Path.GetDirectoryName(path).Replace('\\','/'); if(!AssetDatabase.IsValidFolder(parent))throw new ArgumentException("Parent folder missing: "+parent); if(File.Exists(path)||File.Exists(path+".meta"))throw new ArgumentException("Path already occupied"); var guid=AssetDatabase.CreateFolder(parent,Path.GetFileName(path)); if(string.IsNullOrEmpty(guid))throw new InvalidOperationException("Folder creation failed");return new JObject{["path"]=AssetDatabase.GUIDToAssetPath(guid)}; }
+            if(action=="save") { Write(); var obj=EditorOps.Load<Object>(a,"path"); string path=AssetDatabase.GetAssetPath(obj); AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(path)); var result=EditorOps.Info(obj); result["dirty_scope"]="asset_path_only"; result["dirty_remaining_for_path"]=new JArray(EditorOps.DirtyAssets().Where(x=>x.Value<string>("path")==path)); return result; }
+            if (action == "inspect") { string path = Required(a, "path"); var obj = AssetDatabase.LoadMainAssetAtPath(path); if (obj == null) throw new ArgumentException("Asset not found"); return new JObject { ["path"] = path, ["guid"] = AssetDatabase.AssetPathToGUID(path), ["id"] = obj.GetInstanceID(), ["type"] = obj.GetType().FullName }; }
+            int limit = Limit(a, 50, 300); var ids = AssetDatabase.FindAssets(a.Value<string>("query") ?? "", new[] { "Assets" }); return new JObject { ["total"] = ids.Length, ["paths"] = new JArray(ids.Take(limit).Select(AssetDatabase.GUIDToAssetPath)) };
+        }
+    }
+}

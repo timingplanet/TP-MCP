@@ -1,0 +1,8 @@
+/dist/
+/release-staging/
+__pycache__/
+*.pyc
+/Library/
+/Temp/
+/Logs/
+/UserSettings/

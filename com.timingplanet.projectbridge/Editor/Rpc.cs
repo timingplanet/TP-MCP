@@ -1,0 +1,43 @@
+using System;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace TimingPlanet.ProjectBridge
+{
+    internal static class Rpc
+    {
+        private static JObject Result(JToken id, JToken result) => new JObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone() ?? JValue.CreateNull(), ["result"] = result };
+        internal static JObject Error(JToken id, int code, string message) => new JObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone() ?? JValue.CreateNull(), ["error"] = new JObject { ["code"] = code, ["message"] = message } };
+        internal static JObject Health(JToken id) => Result(id, ToolResult(BridgeServer.HealthSnapshot(), false));
+        internal static JObject Handle(JObject request)
+        {
+            var id = request["id"]; var p = request["params"] as JObject ?? new JObject();
+            switch (request.Value<string>("method"))
+            {
+                case "initialize":
+                    string version = p.Value<string>("protocolVersion");
+                    if (version != "2025-03-26" && version != "2025-06-18" && version != "2025-11-25") version = "2025-11-25";
+                    return Result(id, new JObject { ["protocolVersion"] = version, ["capabilities"] = new JObject { ["tools"] = new JObject() }, ["serverInfo"] = new JObject { ["name"] = "project-bridge", ["version"] = BridgeServer.Version }, ["instructions"] = "TP-MCP (formerly Project Bridge), VRChat-first Unity editor. The legacy server identifier project-bridge is retained for compatibility. Inspect project and world/avatar before editing. Use object instance IDs from scene results. Save explicitly. Reacquire instance IDs after reload. During Unity reload the HTTP endpoint can briefly disappear. Wait for editor idle and reconnect to the same URL; do not resend mutations. If editor requests time out, project.health bypasses the editor queue and returns cached observations. project.schema returns the live catalog or a named tool schema, including enabled extensions. If the client caches extension names, project.extension_call is a confirmed fallback using the same trusted extension permission gates. This stateless HTTP server does not push tool-list notifications. For Udon source writes, poll udonsharp status; do not attach before compiled_type_available. program_created is not attachment; inspect compilation and verify actual runtime effects. Do not retry unknown mutations blindly after reload. confirm=true, expected hashes and expected GUIDs/paths guard against accidental or stale mutations; they are not human approval or authorization, and the local Permissions page is the only authorization boundary. Use the endpoint host 127.0.0.1 exactly as copied. After upgrading, reopen the MCP client to refresh tools/list. For disposable material/prefab/controller/clip cleanup use assets.dirty to identify unsaved assets, then assets.trash_preview then assets.trash with expected_guid and confirm=true; delete is not an assets action. Project status includes the live asset_actions enum. Poly Haven is optional and disabled by default. Review a plan, poll job status, confirm download, then confirm import and poll again. Never retry an unknown import or overwrite existing assets." });
+                case "ping": return Result(id, new JObject());
+                case "tools/list": return Result(id, new JObject { ["tools"] = ToolCatalog.Describe() });
+                case "tools/call":
+                    if (p["name"]?.Type != JTokenType.String) return Error(id, -32602, "Tool name must be a string");
+                    string name = p.Value<string>("name");
+                    if (!ToolCatalog.Exists(name)) return Error(id, -32602, "Unknown tool: " + name);
+                    if (p["arguments"] != null && !(p["arguments"] is JObject)) return Error(id, -32602, "arguments must be an object");
+                    var args = p["arguments"] as JObject ?? new JObject(); var watch = System.Diagnostics.Stopwatch.StartNew(); bool ok = false;
+                    try { var result=ToolCatalog.Call(name, args); bool error = name=="batch" && result["failed_index"]!=null; ok=!error; return Result(id, ToolResult(result, error)); }
+                    catch (Exception e) { return Result(id, ToolResult(new JObject { ["error"] = e.GetBaseException().Message }, true)); }
+                    finally { BridgeActivity.Record(name, args["action"]?.Type==JTokenType.String && System.Text.RegularExpressions.Regex.IsMatch(args.Value<string>("action"), "^[a-z_]{1,32}$") ? args.Value<string>("action") : null, ok, watch.ElapsedMilliseconds); }
+                default: return Error(id, -32601, "Method not found");
+            }
+        }
+        private static JObject ToolResult(JToken result, bool error)
+        {
+            var content = new JArray();
+            if(result is JObject obj && obj["image_base64"] != null) { content.Add(new JObject{["type"]="image",["data"]=obj.Value<string>("image_base64"),["mimeType"]=obj.Value<string>("mime_type")}); obj.Remove("image_base64"); }
+            content.Add(new JObject{["type"]="text",["text"]=result.ToString(Formatting.Indented)});
+            return new JObject{["content"]=content,["isError"]=error};
+        }
+    }
+}

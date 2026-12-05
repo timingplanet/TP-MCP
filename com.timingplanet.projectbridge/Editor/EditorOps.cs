@@ -1,0 +1,162 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace TimingPlanet.ProjectBridge
+{
+    internal static class EditorOps
+    {
+        internal static string AssetPath(JObject a, string key, string extension, bool create = false)
+        {
+            string path = ToolCatalog.Required(a, key);
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || path.Contains("\\") || path.Split('/').Any(s => s.Length == 0 || s == "." || s == ".." || s.IndexOfAny(new[]{':','*','?','\"','<','>','|'}) >= 0) || (extension != null && !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Use a valid Assets-relative path ending in " + extension);
+            var root = Path.GetFullPath(Application.dataPath); var full = Path.GetFullPath(Path.Combine(root,path.Substring(7)));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar,StringComparison.Ordinal)) throw new ArgumentException("Path outside Assets");
+            for (string current=full;current!=null;current=Path.GetDirectoryName(current)) { if ((File.Exists(current)||Directory.Exists(current)) && (File.GetAttributes(current)&FileAttributes.ReparsePoint)!=0) throw new ArgumentException("Linked asset paths not supported"); if(current==root)break; }
+            if (create)
+            {
+                if (AssetDatabase.LoadMainAssetAtPath(path) != null || File.Exists(path) || File.Exists(path + ".meta")) throw new ArgumentException("Asset already exists: " + path);
+                var folder = Path.GetDirectoryName(path).Replace('\\','/');
+                if (!AssetDatabase.IsValidFolder(folder)) throw new ArgumentException("Create the folder first: " + folder);
+            }
+            return path;
+        }
+        internal static T Load<T>(JObject a, string key) where T : Object
+        {
+            var path = AssetPath(a,key,null); var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (asset == null) throw new ArgumentException("Asset not found or wrong type: " + path); return asset;
+        }
+        internal static JObject Info(Object obj) => new JObject { ["id"] = obj.GetInstanceID(), ["name"] = obj.name, ["type"] = obj.GetType().FullName, ["path"] = AssetDatabase.GetAssetPath(obj) };
+        internal static JObject Atomic(string label, Func<JObject> run)
+        {
+            ToolCatalog.Write(); Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName(label);
+            try { var result = run(); Undo.CollapseUndoOperations(group); return result; }
+            catch { Undo.RevertAllDownToGroup(group); throw; }
+        }
+        internal static void Dirty(Object obj)
+        {
+            EditorUtility.SetDirty(obj);
+            if (obj is Component c) { PrefabUtility.RecordPrefabInstancePropertyModifications(c); EditorSceneManager.MarkSceneDirty(c.gameObject.scene); }
+        }
+        internal static Color ColorValue(JToken v)
+        {
+            if (!(v is JArray arr) || (arr.Count != 3 && arr.Count != 4)) throw new ArgumentException("Color requires RGB or RGBA numbers");
+            return new Color(Number(arr[0]),Number(arr[1]),Number(arr[2]),arr.Count == 4 ? Number(arr[3]) : 1f);
+        }
+        internal static float Number(JToken v)
+        {
+            if (v == null || (v.Type != JTokenType.Integer && v.Type != JTokenType.Float)) throw new ArgumentException("Expected number"); float n = v.Value<float>(); if (float.IsNaN(n) || float.IsInfinity(n)) throw new ArgumentException("Non-finite number"); return n;
+        }
+        internal static JArray ColorJson(Color c) => new JArray(c.r,c.g,c.b,c.a);
+        internal static JObject MaterialTool(string action, JObject a)
+        {
+            if(action=="inspect_slot"){var r=ClipOps.ResolveRenderer(ToolCatalog.RequiredId(a,"id"));int slot=a.Value<int?>("slot")??0;var mats=r.sharedMaterials;if(slot<0||slot>=mats.Length)throw new ArgumentException("Material slot out of range");return mats[slot]==null?new JObject{["slot"]=slot,["missing"]=true}:MaterialInfo(mats[slot]);}
+            if (action == "create")
+            {
+                ToolCatalog.Write(); string path = AssetPath(a,"path",".mat",true); var shader = Shader.Find(a.Value<string>("shader") ?? "Standard"); if (shader == null) throw new ArgumentException("Shader not found");
+                var mat = new Material(shader); AssetDatabase.CreateAsset(mat,path); return MaterialInfo(mat);
+            }
+            var m = Load<Material>(a,"path"); if (action == "inspect") return MaterialInfo(m);
+            if (action == "assign") return Atomic("Bridge assign material", () => {
+                var r = ToolCatalog.FindComponent(a.Value<int>("id")) as Renderer; if (r == null) throw new ArgumentException("Renderer component ID required");
+                var materials = r.sharedMaterials; int slot = a.Value<int?>("slot") ?? 0; if (slot < 0 || slot >= materials.Length) throw new ArgumentException("Material slot out of range");
+                Undo.RecordObject(r,"Assign material"); materials[slot] = m; r.sharedMaterials = materials; Dirty(r); return ToolCatalog.ComponentInfo(r);
+            });
+            return Atomic("Bridge edit material", () => {
+                string key = ToolCatalog.Required(a,"property"); if (!m.HasProperty(key)) throw new ArgumentException("Shader property not found");
+                var val = a["value"]; int index = m.shader.FindPropertyIndex(key); if (index < 0) throw new ArgumentException("Shader property not found");
+                Undo.RecordObject(m,"Edit material");
+                switch (m.shader.GetPropertyType(index))
+                {
+                    case UnityEngine.Rendering.ShaderPropertyType.Color: m.SetColor(key,ColorValue(val)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector: if (!(val is JArray vec) || vec.Count != 4) throw new ArgumentException("Expected 4 numbers"); m.SetVector(key,new Vector4(Number(vec[0]),Number(vec[1]),Number(vec[2]),Number(vec[3]))); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: m.SetFloat(key,Number(val)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Texture: var tex = val?.Type == JTokenType.Null ? null : AssetDatabase.LoadAssetAtPath<Texture>(val?.Value<string>() ?? ""); if (tex == null && val?.Type != JTokenType.Null) throw new ArgumentException("Texture asset not found"); m.SetTexture(key,tex); break;
+                    default: throw new ArgumentException("Unsupported shader property type");
+                }
+                Dirty(m); return MaterialInfo(m);
+            });
+        }
+        private static JObject MaterialInfo(Material m)
+        {
+            var result = Info(m); var shader=m.shader; result["shader"] = shader==null?null:shader.name; result["shader_supported"]=shader!=null&&shader.isSupported; result["shader_is_error"]=shader!=null&&shader.name=="Hidden/InternalErrorShader"; result["shader_keywords"]=new JArray(m.shaderKeywords); var props = new JArray();
+            if(shader==null){result["properties"]=props;return result;}
+            for (int i=0; i<Math.Min(m.shader.GetPropertyCount(),200); i++) { string key=m.shader.GetPropertyName(i); var type=m.shader.GetPropertyType(i); var item=new JObject{["name"]=key,["type"]=type.ToString()};
+                switch(type) { case UnityEngine.Rendering.ShaderPropertyType.Color: item["value"]=ColorJson(m.GetColor(key)); break; case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: item["value"]=m.GetFloat(key);break; case UnityEngine.Rendering.ShaderPropertyType.Vector: var v=m.GetVector(key); item["value"]=new JArray(v.x,v.y,v.z,v.w);break; case UnityEngine.Rendering.ShaderPropertyType.Texture: item["value"]=AssetDatabase.GetAssetPath(m.GetTexture(key));break; } props.Add(item); }
+            result["properties"]=props; return result;
+        }
+        internal static JObject PrefabTool(string action,JObject a)
+        {
+            if (action=="inspect") { var go=Load<GameObject>(a,"path"); return new JObject{["asset"]=Info(go),["hierarchy"]=new JArray(go.GetComponentsInChildren<Transform>(true).Take(500).Select(t=>ToolCatalog.ObjectInfo(t.gameObject)))}; }
+            if (action=="instantiate") { var asset=Load<GameObject>(a,"path"); if (!PrefabUtility.IsPartOfPrefabAsset(asset)) throw new ArgumentException("Prefab asset required"); var parent=a["parent_id"]==null?null:ToolCatalog.FindObject(a.Value<int>("parent_id")).transform; var pos=a["position"]==null?(Vector3?)null:ToolCatalog.Vector(a["position"]); var rot=a["rotation"]==null?(Vector3?)null:ToolCatalog.Vector(a["rotation"]); var scale=a["scale"]==null?(Vector3?)null:ToolCatalog.Vector(a["scale"]); return Atomic("Bridge instantiate prefab",()=>{ var go=(GameObject)PrefabUtility.InstantiatePrefab(asset,parent==null?SceneManager.GetActiveScene():parent.gameObject.scene); Undo.RegisterCreatedObjectUndo(go,"Instantiate prefab"); if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent prefab"); go.transform.localPosition=asset.transform.localPosition; go.transform.localRotation=asset.transform.localRotation; go.transform.localScale=asset.transform.localScale; ToolCatalog.Place(go.transform,pos,rot,a); if(scale.HasValue)ToolCatalog.ApplyScale(go.transform,scale.Value,a); Dirty(go.transform); return ToolCatalog.ObjectInfo(go); }); }
+            ToolCatalog.Write(); string path=AssetPath(a,"path",".prefab",true); var source=ToolCatalog.FindObject(a.Value<int>("id")); var saved=PrefabUtility.SaveAsPrefabAsset(source,path); if(saved==null)throw new InvalidOperationException("Prefab save failed"); return Info(saved);
+        }
+        static string PersistentPath(Object x) => (x is AssetImporter importer ? importer.assetPath : AssetDatabase.GetAssetPath(x)) ?? "";
+        static Object[] DirtyObjects() => Resources.FindObjectsOfTypeAll<Object>()
+            .Where(x=>x!=null && EditorUtility.IsPersistent(x) && EditorUtility.IsDirty(x) && PersistentPath(x).StartsWith("Assets/",StringComparison.Ordinal)).ToArray();
+        static JArray DescribeDirty(IEnumerable<Object> objects) => new JArray(objects.GroupBy(PersistentPath).OrderBy(g=>g.Key)
+                .Select(g=>new JObject{["path"]=g.Key,["guid"]=AssetDatabase.AssetPathToGUID(g.Key),["objects"]=new JArray(g.Select(x=>new JObject{["name"]=x.name,["type"]=x.GetType().FullName,["id"]=x.GetInstanceID()})),["save_action"]="assets.save"}));
+        internal static JArray DirtyAssets() => DescribeDirty(DirtyObjects());
+        // Inspect live native object dependencies as well as serialized references. This is a bounded,
+        // best-effort check, not a proof that dynamic references do not exist. Unknowns fail closed.
+        static string DirtyRelation(Object obj,string target)
+        {
+            if(PersistentPath(obj)==target)return "dirty_target";
+            try {
+                var dependencies=EditorUtility.CollectDependencies(new[]{obj});
+                if(dependencies==null)return "unverified";
+                if(dependencies.Any(d=>d!=null&&PersistentPath(d)==target))return "live_dependency";
+                using(var serialized=new SerializedObject(obj)){
+                    var prop=serialized.GetIterator();int count=0;
+                    while(prop.Next(true)){
+                        if(++count>100000)return "unverified";
+                        if(prop.propertyType==SerializedPropertyType.ObjectReference){var reference=prop.objectReferenceValue;if(reference!=null&&PersistentPath(reference)==target)return "live_dependency";}
+                    }
+                }
+                return "no_observed_dependency";
+            } catch(Exception){return "unverified";}
+        }
+        internal static JObject Trash(JObject a, bool preview = false)
+        {
+            if (!preview) ToolCatalog.Write();
+            else if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying || PlayTransitions.Pending || EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Wait for stable Edit Mode before checking asset cleanup");
+            if(Lightmapping.isRunning)throw new InvalidOperationException("Wait for lighting bake before cleanup");
+            string path=AssetPath(a,"path",null);
+            if(!preview && a.Value<bool?>("confirm")!=true)throw new ArgumentException("Explicit confirm=true required to move an asset to trash");
+            var ext=Path.GetExtension(path).ToLowerInvariant();bool folder=AssetDatabase.IsValidFolder(path);
+            if(folder){if(!Directory.Exists(path)||Directory.EnumerateFileSystemEntries(path).Any())throw new ArgumentException("Only physically empty Assets subfolders can be trashed; recursive folder cleanup is not supported");}
+            else if(ext!=".mat"&&ext!=".prefab"&&ext!=".anim"&&ext!=".controller"&&ext!=".asset")throw new ArgumentException("Supported cleanup: materials, prefabs, clips, controllers, standalone TerrainData, VRChat expression menus/parameters and empty folders. Scripts and Udon program assets are excluded");
+            var obj=AssetDatabase.LoadMainAssetAtPath(path);
+            if(!folder&&(obj==null||(ext==".mat"&&!(obj is Material))||(ext==".prefab"&&!(obj is GameObject))||(ext==".anim"&&!(obj is AnimationClip))||(ext==".controller"&&!(obj is UnityEditor.Animations.AnimatorController))||(ext==".asset"&&!(obj is TerrainData)&&obj.GetType().FullName!="VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu"&&obj.GetType().FullName!="VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters")))throw new ArgumentException("Asset missing or wrong type; .asset cleanup supports TerrainData and VRChat expression assets only");
+            var guid=AssetDatabase.AssetPathToGUID(path);
+            if(string.IsNullOrEmpty(guid)||(!preview && guid!=ToolCatalog.Required(a,"expected_guid")))throw new InvalidOperationException("Asset identity changed; inspect again");
+            var dirtyScenes=new JArray();for(int i=0;i<SceneManager.sceneCount;i++){var scene=SceneManager.GetSceneAt(i);if(scene.isDirty||string.IsNullOrEmpty(scene.path))dirtyScenes.Add(new JObject{["name"]=scene.name,["path"]=scene.path});}
+            if(dirtyScenes.Count>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_scenes",["dirty_scenes"]=dirtyScenes,["dirty_assets"]=DirtyAssets(),["note"]="Save or discard listed dirty/unsaved scenes before cleanup; no asset moved."};
+            var dirtyObjects=DirtyObjects();var dirty=DescribeDirty(dirtyObjects);var classified=new JArray();bool scoped=a.Value<bool?>("allow_unrelated_dirty")==true;
+            if(dirtyObjects.Length>128)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_assets",["dirty_assets"]=dirty,["note"]="Too many dirty objects for bounded live dependency scan; save or discard relevant content manually."};
+            foreach(var d in dirtyObjects)classified.Add(new JObject{["path"]=PersistentPath(d),["id"]=d.GetInstanceID(),["relation"]=DirtyRelation(d,path)});
+            bool relevant=classified.Any(x=>x.Value<string>("relation")!="no_observed_dependency");
+            if(relevant||(!scoped&&dirty.Count>0))return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_assets",["dirty_assets"]=dirty,["dirty_classification"]=classified,["scoped_cleanup_available"]=!relevant,["note"]=relevant?"Dirty target, live dependency or unverified dirty object blocks cleanup; no asset moved.":"No observed live dependency in dirty Assets objects. Explicit allow_unrelated_dirty=true permits a scoped saved-reference scan without saving them."};
+            // Scan saved project asset dependencies even when scoped mode is selected.
+            var candidates=AssetDatabase.GetAllAssetPaths().Where(x=>x.StartsWith("Assets/",StringComparison.Ordinal)&&x!=path&&!AssetDatabase.IsValidFolder(x)).ToArray();
+            if(candidates.Length>5000)throw new InvalidOperationException("Project too large for synchronous reference scan; use Unity Project window for manual cleanup");
+            var refs=candidates.Where(x=>AssetDatabase.GetDependencies(x,false).Contains(path)).Take(20).ToArray();
+            if(preview || refs.Length>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["saved_reference_scan_clear"]=refs.Length==0,["references"]=new JArray(refs),["dirty_classification"]=classified,["allow_unrelated_dirty"]=scoped,["note"]=refs.Length>0?"Saved assets reference this asset; remove references before trashing.":"No saved direct Assets dependencies found. Dynamic/string references and external package references are not proven absent. Trash requires confirm=true and expected_guid and repeats all checks."};
+            if(folder&&Directory.EnumerateFileSystemEntries(path).Any())throw new InvalidOperationException("Folder is no longer empty");
+            if(!AssetDatabase.MoveAssetToTrash(path))throw new InvalidOperationException("Unity could not move asset to trash");
+            return new JObject{["trashed"]=true,["path"]=path,["guid"]=guid,["dirty_classification"]=classified,["note"]="Moved to OS trash, not Unity Undo. No unrelated assets saved. Dynamic references are not detectable."};
+        }
+        internal static JObject Diagnostics(JObject a)
+        {
+            var objects=ToolCatalog.Objects().ToArray(); var renderers=objects.SelectMany(g=>g.GetComponents<Renderer>()).ToArray(); var missing=new JArray(); long triangles=0; int meshes=0; foreach(var go in objects) { if(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(go)>0)missing.Add(ToolCatalog.ObjectInfo(go)); var f=go.GetComponent<MeshFilter>(); var s=go.GetComponent<SkinnedMeshRenderer>(); foreach(var mesh in new[]{f==null?null:f.sharedMesh,s==null?null:s.sharedMesh}) { if(mesh==null)continue; meshes++; for(int i=0;i<mesh.subMeshCount;i++)if(mesh.GetTopology(i)==MeshTopology.Triangles)triangles+=(long)mesh.GetIndexCount(i)/3; } }
+            return new JObject{["event_system_warning_history"]=BridgeLogs.EventSystemWarnings(),["event_system_startup_trace"]=BridgeLogs.EventSystemTrace(),["loaded_event_systems"]=RuntimeOps.EventSystems(),["event_systems"]=new JArray(objects.SelectMany(g=>g.GetComponents<Component>()).Where(c=>c!=null&&c.GetType().FullName=="UnityEngine.EventSystems.EventSystem").Select(c=>new JObject{["id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["name"]=c.gameObject.name,["active"]=c.gameObject.activeInHierarchy, ["enabled"]=((Behaviour)c).enabled})),["objects"]=objects.Length,["renderers"]=renderers.Length,["mesh_instances"]=meshes,["estimated_triangles"]=triangles,["distinct_materials"]=renderers.SelectMany(r=>r.sharedMaterials).Where(m=>m!=null).Distinct().Count(),["lights"]=objects.Sum(g=>g.GetComponents<Light>().Length),["colliders"]=objects.Sum(g=>g.GetComponents<Collider>().Length),["missing_script_objects"]=new JArray(missing.Take(100)),["build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["note"]="Scene estimates only; not official VRChat performance rank or SDK validation."};
+        }
+    }
+}

@@ -1,0 +1,43 @@
+using System;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+namespace TimingPlanet.ProjectBridge.Tests
+{
+    // Needs the full Unity-backed catalog. Each Call case fails validation before dispatch.
+    public class CatalogTests
+    {
+        [Test]
+        public void CallRejectsBadArgumentsBeforeDispatch()
+        {
+            Assert.Throws<ArgumentException>(() => ToolCatalog.Call("console", new JObject { ["limit"] = "5" }));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.Call("console", new JObject { ["not_a_field"] = 1 }));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.Call("batch", new JObject()));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.Call("gameobject", new JObject { ["action"] = "explode" }));
+        }
+
+        [Test]
+        public void BuiltInCatalogHas35StrictObjectSchemas()
+        {
+            var builtIns = ToolCatalog.Describe().OfType<JObject>().Where(t => ToolCatalog.IsBuiltIn(t.Value<string>("name"))).ToArray();
+            Assert.AreEqual(35, builtIns.Length);
+            Assert.AreEqual(35, builtIns.Select(t => t.Value<string>("name")).Distinct().Count());
+            foreach (var tool in builtIns)
+            {
+                var schema = (JObject)tool["inputSchema"];
+                Assert.AreEqual("object", schema.Value<string>("type"), tool.Value<string>("name"));
+                Assert.AreEqual(false, schema.Value<bool>("additionalProperties"), tool.Value<string>("name"));
+                Assert.IsInstanceOf<JObject>(schema["properties"], tool.Value<string>("name"));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(tool.Value<string>("description")), tool.Value<string>("name"));
+            }
+        }
+
+        [Test]
+        public void LightingDescriptionPointsToEnvironmentBake()
+        {
+            var lighting = ToolCatalog.Describe().OfType<JObject>().Single(t => t.Value<string>("name") == "lighting");
+            StringAssert.Contains("environment.start_bake", lighting.Value<string>("description"));
+        }
+    }
+}

@@ -1,0 +1,13 @@
+// Optional example only. Copy into Assets/Editor/BridgeExample.cs in a disposable project.
+// A custom editor asmdef must reference TimingPlanet.ProjectBridge.Editor.
+using TimingPlanet.ProjectBridge;
+public static class BridgeExample
+{
+    [BridgeTool("ext_example_unity_version", "Return the running Unity editor version.",
+        "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}")]
+    public static string Version(string jsonArguments)
+    {
+        return UnityEngine.JsonUtility.ToJson(new Response { unity = UnityEngine.Application.unityVersion });
+    }
+    [System.Serializable] private class Response { public string unity; }
+}

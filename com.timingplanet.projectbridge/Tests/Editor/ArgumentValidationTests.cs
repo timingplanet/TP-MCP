@@ -1,0 +1,46 @@
+using System;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+namespace TimingPlanet.ProjectBridge.Tests
+{
+    // Every ToolCatalog.Call case below fails validation before dispatch, so nothing in the project is touched.
+    public class ArgumentValidationTests
+    {
+        static JObject Spec(string json) => JObject.Parse(json);
+
+        [Test]
+        public void AcceptsMatchingScalarTypes()
+        {
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue("x"), Spec("{\"type\":\"string\"}"), "s"));
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue(3), Spec("{\"type\":\"integer\"}"), "i"));
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue(3), Spec("{\"type\":\"number\"}"), "n"));
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue(2.5), Spec("{\"type\":\"number\"}"), "n"));
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue(true), Spec("{\"type\":\"boolean\"}"), "b"));
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JObject(), Spec("{\"type\":\"object\"}"), "o"));
+        }
+
+        [Test]
+        public void RejectsStringCoercionAndNulls()
+        {
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JValue("5"), Spec("{\"type\":\"integer\"}"), "i"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JValue("true"), Spec("{\"type\":\"boolean\"}"), "b"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JValue(2.5), Spec("{\"type\":\"integer\"}"), "i"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(JValue.CreateNull(), Spec("{\"type\":\"string\"}"), "s"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JArray(), Spec("{\"type\":\"object\"}"), "o"));
+        }
+
+        [Test]
+        public void EnforcesEnumsAndArrayBounds()
+        {
+            var choice = Spec("{\"type\":\"string\",\"enum\":[\"a\",\"b\"]}");
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue("a"), choice, "c"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JValue("c"), choice, "c"));
+            var vec = Spec("{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":3,\"maxItems\":3}");
+            Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JArray(1, 2.5, 3), vec, "v"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JArray(1, 2), vec, "v"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JArray(1, 2, 3, 4), vec, "v"));
+            Assert.Throws<ArgumentException>(() => ToolCatalog.ValidateArgument(new JArray(1, "2", 3), vec, "v"));
+        }
+    }
+}

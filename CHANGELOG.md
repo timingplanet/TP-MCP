@@ -1,0 +1,59 @@
+# Changelog
+
+## 0.20.1 — hardening patch (source candidate, unreleased)
+
+Scope approved by the maintainer: background responsiveness, localhost/Host diagnostics, EditMode tests, documentation and description fixes, plus two small corrections (invalid scene handle in the bake gate, extension registration diagnostics). No new tools, actions or permissions. All 35 built-in tools, the package ID `com.timingplanet.projectbridge`, MCP server name `project-bridge`, assembly name, every existing Unity `.meta` GUID, EditorPrefs keys, token, port and Codex config format are unchanged. Licence remains MIT.
+
+### Changed
+
+**Background responsiveness** (`BridgeServer.cs`, new `EditorWake.cs`)
+- After a request is queued, the HTTP worker calls `EditorWake.Request()`, which (a) posts one coalesced callback to Unity's main-thread `SynchronizationContext` that drains the queue, and (b) on Windows posts a `WM_NULL` thread message to the editor's main thread to end an idle message wait. No Unity API is called off the main thread.
+- Queue draining moved into `DrainQueue(source)`, shared by `EditorApplication.update` (unchanged fallback) and the wake callback, with a reentrancy guard. There is still exactly one execution path (`Rpc.Handle`) and the same per-tick limit of 4.
+- `project.health` now reports `queue_wait_ms` (last/median/max, over-1-second count, per source `update` vs `wake`, 64-sample window), `editor_wake` (which mechanisms are active, callback and message counters), `canceled_before_start` and `result_unknown_after_start`.
+- Unchanged: the 5-second "canceled before execution" window, the 25-second "result unknown" window, `Work.Begin/Cancel` compare-and-swap, epoch checks, the busy/compiling guard and the queue limit of 64.
+
+**Transport admission** (new `RequestGuard.cs`, `BridgeServer.cs`)
+- Loopback, Origin and Host checks moved into a pure, unit-tested `RequestGuard` (no Unity API). Check order is unchanged: non-loopback, then browser Origin, then Host.
+- `Host: localhost:<port>` (case-insensitive) is now accepted alongside `127.0.0.1:<port>`. Every other host, including rebinding-style names (`localhost.attacker.example`, `127.0.0.1.nip.io`), is still rejected.
+- 403 responses now carry a JSON body `{error, reason, hint}` with `reason` ∈ `non_loopback_client`, `browser_origin`, `host_mismatch`. The body never echoes request headers, the path or the token. Previously the body was empty.
+
+**Bake gate** (`EnvironmentOps.cs`)
+- `start_bake` now rejects an invalid scene handle explicitly ("Scene setup contains an invalid scene handle…") instead of counting it as a normal scene. 0.20.0 also rejected this case, but with the misleading "open only one … normal scene" message. Net behavior is unchanged: still rejected, but now with an accurate reason.
+
+**Extension registration** (`BridgeExtensions.cs`)
+- Declaration validation extracted into `Definition(method, attribute)`, registration policy into `Register(...)`, argument checks into `ValidateArguments(...)`. Validation rules and invocation are unchanged.
+- Problems now read `Namespace.Type.Method [ext_name]: reason` instead of only the method name.
+- Duplicate names: still excluded entirely, but the issue now lists every declaring `Type.Method` and no longer depends on discovery order to report them.
+
+**Descriptions and instructions** (`ToolCatalog.cs`, `Rpc.cs`)
+- `lighting` no longer says "no bake automation". It now states that it does not bake and points to `environment.start_bake/bake_status/cancel_bake`.
+- Server `instructions` now state that confirm flags and expected hashes/GUIDs are not human approval, and to use host `127.0.0.1`.
+
+**Documentation**
+- README (both copies): new *Security model* section (the local Permissions page is the only authorization boundary; confirmation flags, expected hashes and asset identities guard against accidents and are not approval; trusted C# and extensions run with full Editor privileges and are not sandboxed; per-domain revocation; the `AssemblyBuilder` obsolescence note; transport rules), a *Responsiveness and recovery* section, EditMode test instructions, duplicate-extension wording, and `127.0.0.1` connection guidance.
+- TESTING.md replaced with the 0.20.1 live plan; the 0.20.0 plan was moved to `docs/archive/0.20.0-TESTING.md`. RELEASE-GATES.md and CLAUDE-HANDOFF.md updated.
+
+### Added
+- `com.timingplanet.projectbridge/Tests/Editor/`: the `TimingPlanet.ProjectBridge.Editor.Tests` assembly (Editor only, `UNITY_INCLUDE_TESTS`, `autoReferenced:false`) with 90 NUnit cases across `ArgumentValidationTests`, `CatalogTests`, `ClientConfigTests`, `ExtensionRegistrationTests`, `PathGuardTests`, `ReleaseVersionTests` and `TransportGuardTests`.
+- `Editor/AssemblyInfo.cs`: `InternalsVisibleTo` for that test assembly only.
+- `tests/Test-Responsiveness.ps1`: a read-only live probe for the four editor window states, plus the Origin and localhost probes.
+- 0.20.1 section in `tests/validate_source.py`; `tests/Test-Bridge.ps1` and `Test-Extensions.ps1` now expect version 0.20.1.
+
+### Design decisions and tradeoffs
+
+1. **Why not `EditorApplication.QueuePlayerLoopUpdate`.** I investigated it as proposed and left it out. It is a Unity API, so it cannot be called from the HTTP worker, which is the only place that knows a request arrived. Calling it from the main thread is pointless, because that code is already awake. It also requests a player-loop/scene update, which can cost Scene and Game view work, rather than ending the editor's idle wait. The wake path therefore uses mechanisms that are safe to call from a worker thread: a `SynchronizationContext.Post` and, on Windows, `PostThreadMessage`.
+2. **The wake-up is a hypothesis with built-in evidence, not a proven fix.** If Unity drains its main-thread context only once per editor tick, the callback alone cuts latency by at most one tick. The Windows thread message is the part that can end a throttled idle wait, but whether Unity's idle wait is message-interruptible is not documented, so it must be measured. That is why `queue_wait_ms.by_source` and the cancellation counters exist: Codex's four-state runs will show whether requests are served by `wake` or by `update`, and whether cancellations disappear. On macOS and Linux only the callback is active.
+3. **No CPU cost when idle.** Nothing polls or repaints. Work happens only when a request arrives: one coalesced callback (an atomic flag prevents piling up) and one thread message. No Unity preferences are read or changed. Interaction Mode changes in the live test are made manually by the tester and restored afterwards.
+4. **`localhost`: accept the Host header, but no `localhost` listener.** Earlier I proposed "accept `localhost`". Reading the HTTP stack showed that is not enough on its own. Unity's Mono `HttpListener` matches the Host header against its registered prefixes and, as far as I can tell from Mono's source, answers HTTP 400 "Invalid host" itself, before TP-MCP runs, when only `127.0.0.1` is registered. Registering an `http://localhost:<port>/` prefix would fix that, but Mono resolves that name when binding and can fall back to `IPAddress.Any` if resolution fails. That would expose the port to the network and trigger firewall prompts, and `localhost` may also resolve to `::1`. I judged that unacceptable for a security-sensitive local endpoint. So TP-MCP's own check now accepts `localhost` (harmless for DNS rebinding and consistent if the stack ever passes it through), the docs and diagnostics steer users to `127.0.0.1`, and the live probe records what Unity actually returns. If you want real `localhost` support later, the safe design is a second, separately supervised listener bound only after verifying that the name resolves exclusively to loopback addresses. I'd suggest that for after 1.0.
+5. **Pure classes for testability.** `RequestGuard` and `LatencyWindow` contain no Unity calls, and extension validation became static functions over `MethodInfo` plus the attribute. Tests build attribute instances directly and never apply `[BridgeTool]`, so test fixtures cannot appear as live tools.
+6. **Test assembly isolation.** The `UNITY_INCLUDE_TESTS` constraint, `autoReferenced:false` and an Editor-only platform mean ordinary users get no runtime or build dependency, and the test framework is not added to `package.json`. Whether a VCC (embedded) install compiles the tests without `testables` is recorded in the live test. Either outcome is harmless. Tests call only pure functions or validation paths that throw before dispatch. They never write files or call `ClientConfig.Apply`, and the path tests use `create:false` with a non-existent folder.
+7. **Conservative scene handling.** An invalid scene handle is rejected rather than ignored, to preserve 0.20.0's fail-closed bake gate.
+8. **Not changed on purpose:** the 5-second pre-execution window (wait for the queue-wait data first), per-call human approval (deferred to post-1.0 by agreement), the deprecated `AssemblyBuilder` (documented, not replaced), and dense single-line formatting in untouched files (a mechanical reformat is best done after 1.0 as an isolated commit).
+
+### Verification performed for this patch (outside Unity)
+- `tests/validate_source.py`: all historical guards plus the new 0.20.1 guards pass. Three historical guards were updated to follow refactored code: `Entries.Remove(attr.Name)` → `entries.Remove(group.Key)`, the Editor file count 35 → 38, and the version strings.
+- `python -m unittest` (`test_release.py`, `test_vpm.py`): 4 tests pass. `tools/build_vpm.py` produces a byte-identical ZIP on rebuild.
+- EditMode tests compiled with Mono `mcs` against Newtonsoft.Json 13.0.3 and NUnit 3.14.0, run with NUnitLite on Mono: **87/87 pass**. The harness compiles the real `RequestGuard.cs`, `EditorWake.cs`, `ClientConfig.cs`, `ReleaseUpdates.cs` and `BridgeExtensions.cs`, plus `ToolCatalog.ValidateArgument`, `ToolCatalog.Required` and `EditorOps.AssetPath` extracted verbatim, against minimal Unity stubs. `CatalogTests` (3 cases) needs the real catalog and was not run.
+- Mutation check: six deliberately injected bugs (Origin check removed, any host accepted, duplicates allowed, multiline TOML accepted, prerelease ordering broken, latency window miscounted) were each caught by at least one test.
+- All modified and new C# files parse with `mcs --parse`. The baseline files that fail `mcs` parsing (newer C# syntax) fail identically in 0.20.0 and were not touched.
+- Not performed: a Unity compile, a Unity Test Runner run, any live MCP or editor test, and PowerShell execution (no PowerShell available in this environment).
