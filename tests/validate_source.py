@@ -398,4 +398,4 @@ assert '["direct_atlas_enabled"]=false' in lighting and '["direct_shadow_enabled
 
 # Preview users see their channel by default; both future VCC addresses are explicit.
 assert 'IsPreviewVersion(BridgeServer.Version)' in updates and 'PreviewListing' in updates
-assert 'Copy preview VCC URL' in dashboard
+assert 'Copy preview VCC URL' in dash
