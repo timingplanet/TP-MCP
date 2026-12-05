@@ -14,6 +14,8 @@
 
 - Live qualification: Bakery 1.98 authoring/lightmaps/reflections and mutual exclusion, Light Volumes 3.0.1 Progressive texture/atlas generation and Udon backing values, AudioLink 3.1.2 authoring and invalid-band rejection, and trusted C# static-flags execution passed. Probe-only completion and runtime audio remain unqualified.
 
+- Release hardening: bounded HTTP handler admission and total request-body deadline, strict JSON media type and UTF-8 validation, and portable C# behavioral tests linked to production sources on Windows/Linux CI. Unity transport smoke remains outstanding.
+
 ## 0.20.1 — hardening patch (published preview)
 
 Scope approved by the maintainer: background responsiveness, localhost/Host diagnostics, EditMode tests, documentation and description fixes, plus two small corrections (invalid scene handle in the bake gate, extension registration diagnostics). No new tools, actions or permissions. All 35 built-in tools, the package ID `com.timingplanet.projectbridge`, MCP server name `project-bridge`, assembly name, every existing Unity `.meta` GUID, EditorPrefs keys, token, port and Codex config format are unchanged. Licence remains MIT.

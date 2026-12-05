@@ -21,6 +21,10 @@ namespace TimingPlanet.ProjectBridge
         private static HttpListener listener;
         private static int generation;
         private static int pending;
+        private static int activeHandlers;
+        private const int MaxActiveHandlers = 96;
+        private const int MaxBodyBytes = 1048576;
+        private static readonly TimeSpan BodyDeadline = TimeSpan.FromSeconds(10);
         private static string token;
         private static bool desired, shuttingDown;
         private static int acceptFailedEpoch;
@@ -39,6 +43,7 @@ namespace TimingPlanet.ProjectBridge
             result["heartbeat_age_seconds"] = age.HasValue ? new JValue(age.Value) : JValue.CreateNull();
             result["snapshot_stale"] = !age.HasValue || age.Value > 3;
             result["transport_reachable"] = true; result["queue_pending_now"] = Volatile.Read(ref pending);
+            result["active_http_handlers"] = Volatile.Read(ref activeHandlers); result["http_handler_limit"] = MaxActiveHandlers;
             result["note"] = "Cached editor observations only. A stale heartbeat may mean a modal dialog, compilation or package processing; cause and current editor state are unknown. Inspect Unity locally; do not replay a mutation.";
             return result;
         }
@@ -167,7 +172,18 @@ namespace TimingPlanet.ProjectBridge
                 while (server.IsListening)
                 {
                     var context = await server.GetContextAsync().ConfigureAwait(false);
-                    _ = Task.Run(() => Handle(context, epoch, path, port));
+                    // Bound worker allocation before Task.Run. Existing editor queue limit remains independent.
+                    if (Interlocked.Increment(ref activeHandlers) > MaxActiveHandlers)
+                    {
+                        Interlocked.Decrement(ref activeHandlers);
+                        try { context.Response.Abort(); } catch { }
+                        continue;
+                    }
+                    _ = Task.Run(async () =>
+                    {
+                        try { await Handle(context, epoch, path, port).ConfigureAwait(false); }
+                        finally { Interlocked.Decrement(ref activeHandlers); }
+                    });
                 }
             }
             catch { /* Expected when the listener is closed; watchdog checks the epoch. */ }
@@ -193,16 +209,14 @@ namespace TimingPlanet.ProjectBridge
                 }
                 if (req.Url.AbsolutePath.TrimEnd('/') != path) { Reply(c, 404, null); return; }
                 if (req.HttpMethod != "POST") { c.Response.Headers["Allow"] = "POST"; Reply(c, 405, null); return; }
-                if (req.ContentType == null || !req.ContentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase)) { Reply(c, 415, null); return; }
-                if (req.ContentLength64 > 1048576) { Reply(c, 413, null); return; }
+                if (!RequestGuard.IsJsonContentType(req.ContentType)) { Reply(c, 415, null); return; }
+                if (req.ContentLength64 > MaxBodyBytes) { Reply(c, 413, null); return; }
+                if (epoch != Volatile.Read(ref generation)) { Reply(c, 503, null); return; }
                 string body;
-                using (var ms = new MemoryStream())
-                {
-                    var bytes = new byte[8192]; int count;
-                    while ((count = await req.InputStream.ReadAsync(bytes, 0, bytes.Length).ConfigureAwait(false)) > 0)
-                    { if (ms.Length + count > 1048576) { Reply(c, 413, null); return; } ms.Write(bytes, 0, count); }
-                    body = Encoding.UTF8.GetString(ms.ToArray());
-                }
+                try { body = await RequestGuard.ReadBody(req.InputStream, MaxBodyBytes, BodyDeadline).ConfigureAwait(false); }
+                catch (TimeoutException) { try { c.Response.Abort(); } catch { } return; }
+                catch (InvalidDataException) { Reply(c, 413, null); return; }
+                catch (DecoderFallbackException) { Reply(c, 400, Rpc.Error(null, -32700, "Invalid UTF-8 request")); return; }
                 JObject message;
                 try
                 {

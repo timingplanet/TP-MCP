@@ -399,3 +399,9 @@ assert '["direct_atlas_enabled"]=false' in lighting and '["direct_shadow_enabled
 # Preview users see their channel by default; both future VCC addresses are explicit.
 assert 'IsPreviewVersion(BridgeServer.Version)' in updates and 'PreviewListing' in updates
 assert 'Copy preview VCC URL' in dash
+
+# Bound request admission and body reads before editor dispatch.
+assert 'MaxActiveHandlers = 96' in server and 'Interlocked.Decrement(ref activeHandlers)' in server
+assert 'RequestGuard.ReadBody(req.InputStream' in server and 'BodyDeadline = TimeSpan.FromSeconds(10)' in server
+assert 'Task.WhenAny(read,deadline)' in guard and 'new UTF8Encoding(false,true)' in guard
+assert 'IsJsonContentType(req.ContentType)' in server

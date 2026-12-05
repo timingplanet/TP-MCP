@@ -28,6 +28,11 @@ jobs:
         run: python tests/validate_source.py
       - name: Packaging tests
         run: python -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Portable C# behavioral tests (not Unity EditMode)
+        run: dotnet test tests/portable/TPMCP.Portable.Tests.csproj --configuration Release --logger "console;verbosity=normal"
       - name: Build unpublished package and checksum
         run: python -c "import json,pathlib,sys; sys.path.insert(0,'tools'); import prepare_release as p; m=json.loads((p.PACKAGE/'package.json').read_text(encoding='utf-8')); p.prepare(pathlib.Path('dist'),'v'+m['version'])"
       - name: Verify archive integrity

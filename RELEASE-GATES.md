@@ -62,3 +62,9 @@ Light Volumes 3.0.1 regular/additive/point/spot/area authoring and duplicate man
 0813905 compiled offline; Windows/Ubuntu CI passed (47553686081, 4 Python tests, 131 manifest entries). No Unity EditMode tests ran: runner could not determine home directory. Final release-preparation changes need CI and a focused Unity smoke when available; no claim of final-package live verification.
 
 Stable 1.0 gates: VCC install/upgrade/rollback and update discovery; clean project compile and Unity EditMode execution; targeted permissions, trusted C# and raw transport review; native bake lifecycle/cancel/detach and uncertain results; extension discovery limitations; documentation and release checks. Disable or document unqualified optional operations rather than block unrelated functionality. No public stable feed until approved.
+
+## Transport hardening and portable behavioral gate
+
+The loopback listener, token route, Origin/Host rejection, separate local permissions and non-sandboxed trusted C# model are retained. New limits bound scheduled HTTP handlers to 96, and request-body reads to a total ten-second deadline and 1 MiB. Invalid UTF-8 and non-JSON media types are rejected before editor dispatch. Saturated or stalled HTTP contexts are aborted; health is not guaranteed reachable during handler saturation. No claim of denial-of-service resistance against arbitrary local processes or Unity runtime qualification. Live slow-body, saturation, rotation and reload behavior remain to be smoke-tested.
+
+The portable .NET 8 NUnit harness links the actual RequestGuard, ClientConfig, EditorWake/LatencyWindow and ReleaseUpdates source and their existing pure fixtures, with throwing shims for Unity-only entry points. CI runs these in both OS jobs. This is not Unity compilation, Unity EditMode execution, HTTP listener integration testing, Windows native wake qualification, or live update discovery. No tests call the real Codex config writer or make network requests.
