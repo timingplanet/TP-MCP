@@ -51,6 +51,17 @@ namespace TimingPlanet.ProjectBridge.Tests
             };
         }
 
+        [TestCase("0.21.0", true)]
+        [TestCase("v0.20.1", true)]
+        [TestCase("1.0.0-rc.1", true)]
+        [TestCase("1.0.0", false)]
+        [TestCase("2.0.0", false)]
+        [TestCase("bad", false)]
+        public void PreviewDefaultMatchesInstalledVersion(string version, bool expected)
+        {
+            Assert.AreEqual(expected, ReleaseUpdates.IsPreviewVersion(version));
+        }
+
         [Test]
         public void ParsesOnlyPublishedExactAssetsNewestFirst()
         {

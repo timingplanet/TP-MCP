@@ -321,9 +321,11 @@ namespace TimingPlanet.ProjectBridge
             c.Add(ButtonOf("Check for updates",()=>{ReleaseUpdates.Check(true);Tick();},true));
             c.Add(ButtonOf("Open GitHub releases",()=>Application.OpenURL(ReleaseUpdates.Repository+"/releases")));
             c=Card(body,"Creator Companion / package management");
-            Text(c,"Planned public VCC repository: "+ReleaseUpdates.Listing,true);
-            Text(c,"Only add this URL once published. Stop MCP work, save your project, close Unity, and select a version in Creator Companion. Disk-installed packages must be migrated deliberately; never install a second copy.");
-            c.Add(ButtonOf("Copy VCC repository URL",()=>Copy(ReleaseUpdates.Listing)));
+            Text(c,"Preview VCC repository (planned): "+ReleaseUpdates.PreviewListing,true);
+            Text(c,"Stable VCC repository (planned): "+ReleaseUpdates.Listing,true);
+            Text(c,"Add only the appropriate channel once hosted. Do not add both feeds before migration is qualified. Stop MCP work, save your project, close Unity, and select a version in Creator Companion. Never install a second copy.");
+            c.Add(ButtonOf("Copy preview VCC URL",()=>Copy(ReleaseUpdates.PreviewListing)));
+            c.Add(ButtonOf("Copy VCC repository URL (stable)",()=>Copy(ReleaseUpdates.Listing)));
             c.Add(ButtonOf("Open VCC setup instructions",()=>Application.OpenURL("https://vcc.docs.vrchat.com/guides/community-repositories/")));
             c.Add(ButtonOf("Open Package Manager",()=>EditorApplication.ExecuteMenuItem("Window/Package Manager")));
             live=new VisualElement();body.Add(live);

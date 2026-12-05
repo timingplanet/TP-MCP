@@ -21,6 +21,6 @@ After publication, VCC Settings > Packages > Add Repository > advertised preview
 | Bake refused | Save explicitly, verify scene identity and loaded scene count; do not discard edits or close NDMF previews automatically. |
 | Bakery uncertain | Inspect vendor UI, console and generated assets. When both backends are idle use local Integrations review. Acknowledgement is not success. |
 | Missing package | Install separately from trusted distributor and inspect supported capabilities. |
-| Updates unavailable | Verify network and official release assets; enable previews if desired. No auto-install. |
+| Updates unavailable | Verify network and official release assets; preview builds default to showing previews unless an existing preference disables them. No auto-install. |
 
 Report version, Unity/SDK/optional package versions, reproduction and redacted Console messages at https://github.com/timingplanet/TP-MCP/issues. Remove tokens, private endpoints, usernames, paths and project assets.

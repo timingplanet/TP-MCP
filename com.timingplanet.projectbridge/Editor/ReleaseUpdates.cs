@@ -17,6 +17,7 @@ namespace TimingPlanet.ProjectBridge
     {
         internal const string Repository = "https://github.com/TimingPlanet/TP-MCP";
         internal const string Listing = "https://timingplanet.github.io/TP-MCP/index.json";
+        internal const string PreviewListing = "https://timingplanet.github.io/TP-MCP/preview/index.json";
         private const string Api = "https://api.github.com/repos/TimingPlanet/TP-MCP/releases?per_page=100";
         private const string Package = "com.timingplanet.projectbridge";
         private const string Pref = "TimingPlanet.ProjectBridge.updates.";
@@ -25,10 +26,14 @@ namespace TimingPlanet.ProjectBridge
         private static string state = "not_checked", error = "";
         private static DateTime lastAttempt = DateTime.MinValue;
         internal static bool Auto { get => EditorPrefs.GetBool(Pref+"auto",false); set => EditorPrefs.SetBool(Pref+"auto",value); }
-        internal static bool Preview { get => EditorPrefs.GetBool(Pref+"preview",false); set => EditorPrefs.SetBool(Pref+"preview",value); }
+        internal static bool Preview { get => EditorPrefs.GetBool(Pref+"preview",IsPreviewVersion(BridgeServer.Version)); set => EditorPrefs.SetBool(Pref+"preview",value); }
         private static readonly Regex Tag = new Regex(@"\Av?(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\z",RegexOptions.CultureInvariant);
         private static Match Parse(string s) => Tag.Match(s??"");
         private static bool Valid(Match m) => m.Success && (!m.Groups[4].Success || m.Groups[4].Value.Split('.').All(x=>!x.All(char.IsDigit)||x.Length==1||x[0]!='0'));
+        internal static bool IsPreviewVersion(string version)
+        {
+            var m=Parse(version);return Valid(m)&&(m.Groups[1].Value=="0"||m.Groups[4].Success);
+        }
         internal static int Compare(string a,string b)
         {
             var x=Parse(a);var y=Parse(b);if(!Valid(x)||!Valid(y))throw new ArgumentException("Unsupported release version");
