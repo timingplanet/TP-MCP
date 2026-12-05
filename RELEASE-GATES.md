@@ -52,3 +52,13 @@ Before RC/stable: compile 0.20.1 in Unity 2022.3.22f1 and pass its EditMode test
 
 - Bakery 1.98 created a lightmap and a reflection-probe asset with completion events. A probe-only job reported idle without its completion event after the renderer fell back to OptiX9; the probe asset was rewritten and four probes were present. Both native/Bakery concurrency directions rejected overlap.
 - Light Volumes 3.0.1 generated six volume textures and an atlas via the tracked Unity Progressive bake. The public editor API also produced a spot-shadow asset. Retest the new MCP atlas and shadow actions live before promoting them beyond experimental.
+
+## 0.21.0 preview feature freeze
+
+Maintainer-supplied live Codex evidence: Unity 2022.3.22f1, SDK Worlds/Base 3.10.6, eeb9797 loaded with 35 built-ins and zero compile errors/warnings. Trusted static-flags compilation and execution returned LightmapStatic. Disposable scene isolation, Bakery 1.98 authoring, GI bounces readback, lightmaps and reflection assets with completion events, native/Bakery mutual exclusion passed. Probe-only rendering rewrote its asset and produced four probes without the tracked completion event; retain local review. Bakery documents OnFinishedProbes for Legacy probes, not all probe modes.
+
+Light Volumes 3.0.1 regular/additive/point/spot/area authoring and duplicate manager rejection passed; backing Udon intensity matched 0.5. Progressive generated six volume textures and an 8 x 8 x 27 atlas. Vendor shadow API produced a spot shadow. Direct wrapper actions are disabled for release pending safe async tracking, not advertised as working. Standalone and Bakery-backed volume baking remain experimental. AudioLink 3.1.2 prefab placement, binding, Treble band, smoothing and response readback, backing UdonBehaviour and invalid-band rejection passed; runtime response unqualified.
+
+0813905 compiled offline; Windows/Ubuntu CI passed (47553686081, 4 Python tests, 131 manifest entries). No Unity EditMode tests ran: runner could not determine home directory. Final release-preparation changes need CI and a focused Unity smoke when available; no claim of final-package live verification.
+
+Stable 1.0 gates: VCC install/upgrade/rollback and update discovery; clean project compile and Unity EditMode execution; targeted permissions, trusted C# and raw transport review; native bake lifecycle/cancel/detach and uncertain results; extension discovery limitations; documentation and release checks. Disable or document unqualified optional operations rather than block unrelated functionality. No public stable feed until approved.

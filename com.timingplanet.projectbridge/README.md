@@ -13,7 +13,7 @@ For VCC local/hosted installation and releases, see PUBLISHING.md in the full so
 
 ## Experimental lighting expansion
 
-Use `integrations.lighting_status` (tool `integrations`, action `lighting_status`) to discover optional Bakery and VRC Light Volumes capabilities. The development adapter includes guarded component authoring, serialized settings, AudioLink target binding and experimental Bakery bake dispatch. Volume baking, atlas generation, Bakery cancellation, and live Unity qualification are pending. See the full source repository at https://github.com/timingplanet/TP-MCP for the current lighting documentation.
+Use `integrations.lighting_status` (tool `integrations`, action `lighting_status`) to discover optional Bakery and VRC Light Volumes capabilities. Live tests demonstrated Bakery 1.98 authoring, lightmaps and reflections, Light Volumes 3.0.1 Progressive volume baking and Udon backing synchronization, and AudioLink 3.1.2 authoring. Probe-only completion may require local review. Direct atlas/shadow automation is disabled; Bakery cancellation and runtime AudioLink remain unqualified. See the full source repository at https://github.com/timingplanet/TP-MCP for the current lighting documentation.
 
 ## Capabilities and limitations
 

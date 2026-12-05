@@ -390,3 +390,8 @@ assert "DispatchTimeoutSeconds" in lighting and "dispatch expired before invocat
 
 assert "lighting_generate_atlas" in catalog and "lighting_bake_shadows" in catalog
 assert "asset_dependency_hash" in lighting and "RunVolumeOutput" in lighting
+
+# Disabled direct volume-output actions cannot invoke vendor mutations.
+volume_output=lighting.split('static JObject RunVolumeOutput(',1)[1].split('internal static JToken Run',1)[0]
+assert 'throw new InvalidOperationException' in volume_output and 'method.Invoke' not in volume_output
+assert '["direct_atlas_enabled"]=false' in lighting and '["direct_shadow_enabled"]=false' in lighting

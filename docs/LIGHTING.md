@@ -1,6 +1,6 @@
 # Optional lighting integration — 0.21.0 development
 
-This is an independently implemented, source-only experimental adapter. Bakery is proprietary and user-installed; VRC Light Volumes and AudioLink are independently maintained optional packages. No third-party code or assets are redistributed.
+This is an independently implemented optional lighting adapter for the 0.21.0 preview candidate. Bakery is proprietary and user-installed; VRC Light Volumes and AudioLink are independently maintained optional packages. No third-party code or assets are redistributed.
 
 ## MCP actions
 
@@ -14,7 +14,7 @@ All new actions belong to the existing `integrations` group; total built-ins rem
 | lighting_add | kind, id: existing non-prefab GameObject ID, expected_scene, confirm. Does not generate geometry. Add one volume_manager first; other VRC volume components require exactly one manager in the active scene. New regular/point volume components receive the manager reference. Package callbacks may have effects outside Undo. |
 | lighting_configure | id: component ID, settings: object containing only returned allowlisted fields, expected_scene, confirm. All values staged and checked before applying. |
 | lighting_bind_audiolink | id: LightVolumeAudioLink component, audio_source_id: AudioLink component, target_ids: volume component IDs, expected_scene, confirm. Replaces regular and point-volume target arrays, not renderer targets. |
-| lighting_generate_atlas / lighting_bake_shadows | Existing active manager ID, exact expected_scene, confirm, and both lighting acknowledgements. Requires one saved clean scene. Returns assigned output assets and before/after dependency hashes. |
+| lighting_generate_atlas / lighting_bake_shadows | Disabled; return an explicit unavailable error without vendor invocation. Use the installed Light Volumes Inspector while TP-MCP is idle. |
 | bakery_status | Observed busy state and tracked job, not proof of success. |
 | bakery_start | bake_mode: lightmaps/light_probes/reflection_probes; expected_scene, confirm, allow_lighting_changes, allow_existing_lighting, expected_job_id (after first job). Requires exact single loaded clean saved scene and known idle backend. |
 
@@ -28,7 +28,7 @@ Volume inspection reports Udon backing IDs and existing Bakery volume textures o
 
 Bakery calls the documented renderer instance, settings load and render entry points. Dialogs are suppressed only for these explicit, acknowledged requests. No package is installed, no scene closed, no assets deleted. Back up the scene/project and use disposable lighting fixtures. The adapter rejects all additive scene setups, including NDMF, for Bakery dispatch. It reports observed events and idle states rather than claiming success; callbacks may be unrelated, and a dispatched operation can fail after side effects. No automatic cancellation or resume. Dispatch is deferred to one editor callback and expires after 30 seconds without vendor invocation; permissions, exact scene identity and both backend idle states are rechecked before vendor invocation. Uncertain outcomes block further writes until the local dashboard review is explicitly acknowledged while both backends report idle. This is not a success assertion. TP-MCP writes are rejected during tracked Bakery activity or a reported Bakery busy state. Native and Bakery dispatch are interlocked; external tools and manually initiated operations are not controlled by TP-MCP.
 
-Unity Progressive baking drives the installed Light Volumes 3.0.1 volume pipeline. Explicit atlas and shadow requests use the public editor facade and report observed outputs. A returned call can be a no-op. Standalone volume baking and Bakery-backed VRC Light Volumes remain unqualified. AudioLink and volume values are authored serialized values, not proof of effective Udon behavior, correct shader support or a valid bake. No runtime or build verification has been performed.
+Live Unity Progressive baking with Light Volumes 3.0.1 produced six volume textures and an 8 x 8 x 27 atlas; the Udon backing intensity matched the authored value. The vendor shadow API generated a spot shadow. Direct MCP atlas/shadow wrappers are disabled pending safe asynchronous lifecycle tracking. Standalone volume baking and Bakery-backed Light Volumes remain unqualified. AudioLink 3.1.2 authoring, binding, Treble selection, smoothing, response range and invalid-band rejection passed with a backing UdonBehaviour; audio-reactive runtime output was not verified. Bakery 1.98 lightmaps and reflections generated assigned assets with completion events. Probe-only baking generated four probes but did not emit the tracked completion event. The vendor documents OnFinishedProbes for Legacy probes. Inspect and acknowledge uncertain results locally; do not infer success from idle state or changed assets.
 
 ## Sources
 

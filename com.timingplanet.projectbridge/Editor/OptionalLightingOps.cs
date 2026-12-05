@@ -97,7 +97,8 @@ namespace TimingPlanet.ProjectBridge
                 ["audiolink_version"]=PackageVersion("com.llealloo.audiolink"),
                 ["scene_readiness"]=SceneReadiness(),
                 ["components"]=new JArray(Types.Select(x=>new JObject{["kind"]=x.Key,["type"]=x.Value,["available"]=ComponentType(x.Key)!=null&&(!IsVolume(x.Key)||VolumeInstalled())})),
-                ["note"]="Experimental authoring and Bakery dispatch. Light Volumes uses Unity baking for Progressive volumes; guarded atlas and shadow operations use supported public APIs; no package installation or runtime qualification."
+                ["direct_atlas_enabled"]=false,["direct_shadow_enabled"]=false,
+                ["note"]="Optional authoring and Bakery dispatch. Progressive volume outputs were live-tested on Light Volumes 3.0.1. Direct atlas and shadow actions are disabled in this preview. Runtime AudioLink remains unqualified."
             };
         }
         static JObject SceneReadiness()
@@ -459,31 +460,13 @@ namespace TimingPlanet.ProjectBridge
             }
             return outputs;
         }
+        // Vendor atlas generation may continue after the public API returns.
+        // Preserve action names but reject mutation until lifecycle safety is qualified.
         static JObject RunVolumeOutput(JObject a, bool shadows)
         {
-            CheckEdit(a,true);
-            if(a.Value<bool?>("allow_lighting_changes")!=true||a.Value<bool?>("allow_existing_lighting")!=true)
-                throw new ArgumentException("Explicitly acknowledge both lighting flags; existing volume assets may be replaced");
-            RequireVolume("volume_manager");
-            var manager=Resolve(a);
-            if(Kind(manager)!="volume_manager"||!manager.gameObject.activeInHierarchy||PrefabUtility.IsPartOfPrefabInstance(manager))
-                throw new ArgumentException("Select an active non-prefab Light Volume Manager");
-            var scenes=ToolCatalog.EditorScenes();
-            var managers=Managers();
-            if(scenes.Length!=1||managers.Length!=1||managers[0]!=manager)
-                throw new InvalidOperationException("Require a single loaded scene with exactly one Light Volume Manager");
-            var context=manager.GetType().GetProperty("Editor",InstancePublic);
-            var api=VrchatTools.FindType("VRCLightVolumes.Editor.LightVolumeManagerEditorExtensions");
-            var name=shadows?"BakeShadowMaps":"GenerateAtlas";
-            var method=context==null?null:api?.GetMethod(name,StaticPublic,null,new[]{context.PropertyType},null);
-            if(method==null||method.ReturnType!=typeof(void))
-                throw new InvalidOperationException("Supported VRC Light Volumes editor API unavailable: "+name);
-            var before=VolumeOutputs(manager,shadows);
-            method.Invoke(null,new[]{context.GetValue(manager,null)});
-            var after=VolumeOutputs(manager,shadows);
-            return new JObject {["operation"]=name,["output_changed"]=!JToken.DeepEquals(before,after),
-                ["outputs_before"]=before,["outputs_after"]=after,
-                ["note"]="Compare assigned output assets. The vendor API may return without work, and unchanged output can also reflect an identical rebake."};
+            throw new InvalidOperationException((shadows?"Direct shadow baking":"Direct atlas generation")+
+                " is not enabled in this preview. Use the installed Light Volumes Inspector while TP-MCP is idle. "+
+                "For baked volume output use Unity Progressive; inspect textures with lighting_inspect.");
         }
 
         internal static JToken Run(string action,JObject a)
