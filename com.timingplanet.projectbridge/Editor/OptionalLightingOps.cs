@@ -31,6 +31,8 @@ namespace TimingPlanet.ProjectBridge
         static JObject job;
         static EventInfo finishEvent;
         static EventHandler finishHandler;
+        const double DispatchTimeoutSeconds = 30;
+        static double queuedAt;
         static double requestedAt;
         static volatile bool completionObserved;
         static bool sawRunning;
@@ -95,7 +97,7 @@ namespace TimingPlanet.ProjectBridge
                 ["audiolink_version"]=PackageVersion("com.llealloo.audiolink"),
                 ["scene_readiness"]=SceneReadiness(),
                 ["components"]=new JArray(Types.Select(x=>new JObject{["kind"]=x.Key,["type"]=x.Value,["available"]=ComponentType(x.Key)!=null&&(!IsVolume(x.Key)||VolumeInstalled())})),
-                ["note"]="Experimental authoring and Bakery dispatch. Light Volumes atlas/volume bake is not yet automated; no package installation or runtime qualification."
+                ["note"]="Experimental authoring and Bakery dispatch. Light Volumes uses Unity baking for Progressive volumes; guarded atlas and shadow operations use supported public APIs; no package installation or runtime qualification."
             };
         }
         static JObject SceneReadiness()
@@ -131,7 +133,7 @@ namespace TimingPlanet.ProjectBridge
                 case "bakery_settings":return new[]{"renderSettingsBounces","renderSettingsGISamples","renderSettingsTexelsPerUnit","renderSettingsDenoise","renderSettingsFixSeams"};
                 case "volume_manager":return new[]{"BakingMode","VolumeBitmask","ProbeBitmask","Denoise","AutoUpdateVolumes","AutoUpdateTextures","ForceSceneLighting","AdditiveMaxOverdraw"};
                 case "light_volume":return new[]{"Color","Intensity","IsDynamic","IsAdditive","SmoothBlending","Bake","AdaptiveResolution","VoxelsPerUnit"};
-                case "point_light_volume":return new[]{"Color","Intensity","IsDynamic","LightType","ShadingStrength"};
+                case "point_light_volume":return new[]{"Color","Intensity","IsDynamic","LightType","ShadingStrength","Shadows","RebakeShadows"};
                 case "volume_audiolink":return new[]{"AudioBand","ColorMode","Delay","SmoothingEnabled","Smoothing","Invert","MinimumAdd","MaximumAdd","MinimumMultiply","MaximumMultiply","Color","NormalizeColors","SetBaseColor","MaterialsIntensity"};
                 default:return Array.Empty<string>();
             }
@@ -225,6 +227,7 @@ namespace TimingPlanet.ProjectBridge
             if(UdonIntegration.IsProxy(c))result["backing_udon_id"]=UdonIntegration.Backing(c)?.GetInstanceID() ?? 0;
             var textureFields = kind=="volume_manager" ? new[]{"LightVolumeAtlasBase","LightVolumeAtlas"}
                 : kind=="light_volume" ? new[]{"Texture0","Texture1","Texture2"}
+                : kind=="point_light_volume" ? new[]{"ShadowMapTexture"}
                 : kind=="bakery_volume" ? new[]{"bakedTexture0","bakedTexture1","bakedTexture2","bakedTexture3","bakedMask"}
                 : Array.Empty<string>();
             if(textureFields.Length>0)
@@ -361,7 +364,8 @@ namespace TimingPlanet.ProjectBridge
         // Pure decision function: a missing busy observation or idle startup is not a successful bake.
         internal static string ObserveBakery(string state,bool? busy,bool sawRunning,bool completion,double elapsed)
         {
-            if(state=="queued"||state=="dispatching")return state;
+            if(state=="queued")return elapsed>=DispatchTimeoutSeconds?"canceled_before_dispatch":state;
+            if(state=="dispatching")return state;
             if(state!="running"&&state!="awaiting_activity")return state;
             if(busy==true)return "running";
             if(busy==false&&completion)return "completion_event_observed";
@@ -373,11 +377,12 @@ namespace TimingPlanet.ProjectBridge
         {
             if(!Pending)return;
             var previous=job.Value<string>("state");
-            var busy=Busy();double elapsed=EditorApplication.timeSinceStartup-requestedAt;
+            var busy=Busy();double elapsed=EditorApplication.timeSinceStartup-(previous=="queued"?queuedAt:requestedAt);
             var next=ObserveBakery(previous,busy,sawRunning,completionObserved,elapsed);
             if(next=="running"){sawRunning=true;if(previous!=next){job["state"]=next;Save();}return;}
             if(next==previous)return;
-            if(next=="completion_event_observed")End(next,"Inspect generated assets and console; completion event is not proof of success.");
+            if(next=="canceled_before_dispatch")End(next,"Bakery dispatch expired before invocation; no vendor render invoked.");
+            else if(next=="completion_event_observed")End(next,"Inspect generated assets and console; completion event is not proof of success.");
             else End(next,"Bakery outcome is uncertain; inspect locally before allowing further edits or bakes.");
         }
         static JObject Status()
@@ -403,7 +408,7 @@ namespace TimingPlanet.ProjectBridge
             string eventName=mode=="lightmaps"?"OnFinishedFullRender":mode=="light_probes"?"OnFinishedProbes":"OnFinishedReflectionProbes";
             var evt=t.GetEvent(eventName,StaticPublic);
             job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["scene"]=scene.path,["scene_handle"]=scene.handle,["mode"]=mode,["state"]="queued",["requested_utc"]=DateTime.UtcNow.ToString("o")};
-            string id=job.Value<string>("job_id");completionObserved=false;sawRunning=false;Save();
+            string id=job.Value<string>("job_id");completionObserved=false;sawRunning=false;queuedAt=EditorApplication.timeSinceStartup;Save();
             // Return the accepted job before invoking a potentially slow vendor API.
             EditorApplication.delayCall += ()=>Dispatch(id,t,load,render,evt);
             return Status();
@@ -411,6 +416,8 @@ namespace TimingPlanet.ProjectBridge
         static void Dispatch(string id,Type t,MethodInfo load,MethodInfo render,EventInfo evt)
         {
             if(job.Value<string>("job_id")!=id||job.Value<string>("state")!="queued")return;
+            if(EditorApplication.timeSinceStartup-queuedAt>=DispatchTimeoutSeconds)
+            {End("canceled_before_dispatch","Bakery dispatch expired before invocation; no vendor render invoked.");return;}
             var scene=SceneManager.GetActiveScene();var scenes=ToolCatalog.EditorScenes();
             if(!BridgeServer.AllowWrites||EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending||
                 !scene.IsValid()||!scene.isLoaded||scene.isDirty||scene.path!=job.Value<string>("scene")||scene.handle!=job.Value<int>("scene_handle")||
@@ -429,6 +436,56 @@ namespace TimingPlanet.ProjectBridge
             }
             catch(Exception e){End("dispatch_outcome_unknown","Bakery API threw; partial effects may remain: "+e.GetBaseException().Message);}
         }
+        // The vendor calls are synchronous and may return silently. Report assigned outputs and
+        // their imported hashes so callers can distinguish new evidence from existing data.
+        static JObject VolumeOutputs(Component manager, bool shadows)
+        {
+            var outputs=new JObject();
+            var components=shadows
+                ? ComponentsIn(manager.gameObject.scene).Where(c=>Kind(c)=="point_light_volume").ToArray()
+                : new[]{manager};
+            foreach(var component in components)
+            {
+                var data=Inspect(component);
+                var textures=data["generated_textures"] as JObject;
+                if(textures==null)continue;
+                foreach(var entry in textures.Properties())
+                {
+                    if(!(entry.Value is JObject texture))continue;
+                    string path=texture.Value<string>("asset_path");
+                    if(!string.IsNullOrEmpty(path))texture["asset_dependency_hash"]=AssetDatabase.GetAssetDependencyHash(path).ToString();
+                }
+                outputs[component.GetInstanceID().ToString()]=textures;
+            }
+            return outputs;
+        }
+        static JObject RunVolumeOutput(JObject a, bool shadows)
+        {
+            CheckEdit(a,true);
+            if(a.Value<bool?>("allow_lighting_changes")!=true||a.Value<bool?>("allow_existing_lighting")!=true)
+                throw new ArgumentException("Explicitly acknowledge both lighting flags; existing volume assets may be replaced");
+            RequireVolume("volume_manager");
+            var manager=Resolve(a);
+            if(Kind(manager)!="volume_manager"||!manager.gameObject.activeInHierarchy||PrefabUtility.IsPartOfPrefabInstance(manager))
+                throw new ArgumentException("Select an active non-prefab Light Volume Manager");
+            var scenes=ToolCatalog.EditorScenes();
+            var managers=Managers();
+            if(scenes.Length!=1||managers.Length!=1||managers[0]!=manager)
+                throw new InvalidOperationException("Require a single loaded scene with exactly one Light Volume Manager");
+            var context=manager.GetType().GetProperty("Editor",InstancePublic);
+            var api=VrchatTools.FindType("VRCLightVolumes.Editor.LightVolumeManagerEditorExtensions");
+            var name=shadows?"BakeShadowMaps":"GenerateAtlas";
+            var method=context==null?null:api?.GetMethod(name,StaticPublic,null,new[]{context.PropertyType},null);
+            if(method==null||method.ReturnType!=typeof(void))
+                throw new InvalidOperationException("Supported VRC Light Volumes editor API unavailable: "+name);
+            var before=VolumeOutputs(manager,shadows);
+            method.Invoke(null,new[]{context.GetValue(manager,null)});
+            var after=VolumeOutputs(manager,shadows);
+            return new JObject {["operation"]=name,["output_changed"]=!JToken.DeepEquals(before,after),
+                ["outputs_before"]=before,["outputs_after"]=after,
+                ["note"]="Compare assigned output assets. The vendor API may return without work, and unchanged output can also reflect an identical rebake."};
+        }
+
         internal static JToken Run(string action,JObject a)
         {
             switch(action)
@@ -441,6 +498,8 @@ namespace TimingPlanet.ProjectBridge
                 case "lighting_add":return Add(a);
                 case "lighting_configure":return Configure(a);
                 case "lighting_bind_audiolink":return BindAudio(a);
+                case "lighting_generate_atlas":return RunVolumeOutput(a,false);
+                case "lighting_bake_shadows":return RunVolumeOutput(a,true);
                 case "bakery_status":return Status();
                 case "bakery_start":return Start(a);
                 default:throw new ArgumentException("Unknown optional lighting action");

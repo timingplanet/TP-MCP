@@ -3,12 +3,14 @@
 ## 0.21.0 — lighting expansion (development branch, unpublished)
 
 - Optional Bakery component discovery, guarded authoring and experimental tracked lightmap/probe/reflection-probe dispatch using vendor public APIs.
-- Optional VRC Light Volumes component authoring, supported serialized configuration and AudioLink target binding. Atlas generation, voxel baking and runtime behavior remain unqualified and are not automated here.
+- Optional VRC Light Volumes component authoring, supported serialized configuration and AudioLink target binding. Unity Progressive volume output was verified with Light Volumes 3.0.1. Added experimental guarded atlas generation and shadow baking through the public editor API.
 - Lighting capability diagnostics in the existing Integrations dashboard and 35-tool catalog; no new required package dependencies.
 - Includes qualification follow-up for CoreModule reference candidates, NDMF preview diagnostics and explicit UTF-8 validation. NDMF additive preview remains a bake blocker, not a proven isolation fix.
 
 - Matched Bakery volume settings to the installed serialized API and exposed AudioLink enum options. Optional UdonSharp lighting writes use the SDK proxy and backing behaviour.
 - Added scene readiness and generated texture diagnostics. Addressed duplicate UnityEngine type definitions seen in live trusted C# compilation by selecting modular references.
+
+- Bound the deferred Bakery dispatch window so a stale queued job cannot start when Unity regains focus.
 
 ## 0.20.1 — hardening patch (published preview)
 

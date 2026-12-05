@@ -251,7 +251,7 @@ namespace TimingPlanet.ProjectBridge
                 +" | Bake-enabled volumes missing textures: "+readiness.Value<int>("bake_enabled_volumes_missing_textures"));
             var bakery=(JObject)OptionalLightingOps.Run("bakery_status",new JObject());
             Text(c,"Tracked Bakery job: "+(bakery["job"]?.Value<string>("state")??"None"));
-            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Volume baking/atlas generation is not automated.",true);
+            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Progressive bakes can generate volumes and an atlas. Explicit atlas and shadow actions are experimental.",true);
             if(OptionalLightingOps.NeedsReview){Text(c,"Bakery outcome uncertain; inspect the vendor UI before acknowledging.",true);c.Add(ButtonOf("Review unknown Bakery outcome",()=>{OptionalLightingOps.ReviewUnknownLocally();RefreshPage();}));}
             c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));
             c.Add(ButtonOf("VRC Light Volumes documentation",()=>Application.OpenURL("https://github.com/REDSIM/VRCLightVolumes")));

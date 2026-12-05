@@ -385,3 +385,8 @@ assert "BakeryObservationNeverInventsCompletion" in (pkg/"Tests/Editor/CatalogTe
 assert "builder.excludeReferences = exclusions" in (pkg/"Editor/AdvancedCode.cs").read_text(encoding="utf-8")
 for needle in ["adaptiveRes", "EnumIndex", "SyncProxy", "generated_textures", "scene_readiness"]:
     assert needle in lighting,needle
+
+assert "DispatchTimeoutSeconds" in lighting and "dispatch expired before invocation" in lighting
+
+assert "lighting_generate_atlas" in catalog and "lighting_bake_shadows" in catalog
+assert "asset_dependency_hash" in lighting and "RunVolumeOutput" in lighting

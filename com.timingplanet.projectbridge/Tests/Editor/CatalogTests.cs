@@ -60,6 +60,8 @@ namespace TimingPlanet.ProjectBridge.Tests
         [TestCase("running", true, true, true, 1, "running")]
         [TestCase("running", null, true, true, 121, "busy_state_unknown")]
         [TestCase("reviewed_unknown", false, false, false, 1000, "reviewed_unknown")]
+        [TestCase("queued", false, false, false, 29, "queued")]
+        [TestCase("queued", false, false, false, 30, "canceled_before_dispatch")]
         public void BakeryObservationNeverInventsCompletion(string state,bool? busy,bool sawRunning,bool completion,int elapsed,string expected)
         {
             Assert.AreEqual(expected,OptionalLightingOps.ObserveBakery(state,busy,sawRunning,completion,elapsed));

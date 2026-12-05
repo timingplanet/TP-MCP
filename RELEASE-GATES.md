@@ -47,3 +47,8 @@ Before RC/stable: compile 0.20.1 in Unity 2022.3.22f1 and pass its EditMode test
 - Live baseline: Unity 2022.3.22f1 with SDK Worlds and Base 3.10.6, 35 built-in tools, Bakery public render entry points and VRC Light Volumes 3.0.1. AudioLink was absent during qualification.
 - The baseline trusted editor job returned CS0433 for GameObject and other core types. Rerun the exact GameObjectUtility static-flags snippet with the revised modular reference list, then confirm actual execution.
 - Scene isolation correctly rejected a dirty active scene. Qualify native and Bakery bake completion, output assets and mutual exclusion in a clean disposable scene. Qualify Light Volumes authoring and Udon backing sync, atlas/volume/shadow lifecycle, and AudioLink runtime separately.
+
+- Final live retest of the revised trusted compiler passed: the static-flags snippet compiled without warnings or errors and returned LightmapStatic. A new regression guard expires Bakery requests that remain queued in a background editor for 30 seconds; live-test the expiry on the final package.
+
+- Bakery 1.98 created a lightmap and a reflection-probe asset with completion events. A probe-only job reported idle without its completion event after the renderer fell back to OptiX9; the probe asset was rewritten and four probes were present. Both native/Bakery concurrency directions rejected overlap.
+- Light Volumes 3.0.1 generated six volume textures and an atlas via the tracked Unity Progressive bake. The public editor API also produced a spot-shadow asset. Retest the new MCP atlas and shadow actions live before promoting them beyond experimental.
