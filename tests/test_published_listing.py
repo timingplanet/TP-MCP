@@ -43,6 +43,28 @@ class PublishedListingTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.propose()
         self.manifest['version']='0.21.0';self.write_zip('../escape')
         with self.assertRaises(ValueError):self.propose()
+    def test_rejects_windows_aliases_and_nonregular_entries(self):
+        invalid = ['Editor/CON.cs', 'Editor/LPT¹.txt', 'Editor/bad?.cs',
+                   'Editor/trailing. ', 'Editor//x.cs', 'Editor/./x.cs',
+                   '/absolute.cs', 'Editor\\x.cs', 'Editor/bad\x01.cs']
+        for name in invalid:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                v.validate_entries([zipfile.ZipInfo(name)])
+        symlink=zipfile.ZipInfo('Editor/link')
+        symlink.external_attr=0o120777 << 16
+        with self.assertRaises(ValueError):v.validate_entries([symlink])
+
+    def test_rejects_cross_platform_collisions_in_both_orders(self):
+        pairs=[('Editor/X.cs','editor/x.cs'), ('Editor/X.cs','editor/Y.cs'),
+               ('Editor','Editor/X.cs'), ('Editor/caf\u00e9.cs','Editor/cafe\u0301.cs')]
+        for pair in pairs:
+            for names in (pair,pair[::-1]):
+                with self.subTest(names=names), self.assertRaises(ValueError):
+                    v.validate_entries([zipfile.ZipInfo(n) for n in names])
+        v.validate_entries([zipfile.ZipInfo(n) for n in ('package.json','Editor/X.cs','Editor/Y.cs')])
+        self.write_zip('Package.json')
+        with self.assertRaises(ValueError):self.propose()
+
     def test_preserves_previous_and_rejects_pollution(self):
         old=dict(self.manifest,version='0.20.1')
         url=REPOSITORY+'/releases/download/v0.20.1/'+v.PACKAGE_ID+'-0.20.1.zip'

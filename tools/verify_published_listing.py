@@ -5,6 +5,7 @@ import hashlib
 import json
 import pathlib
 import re
+import unicodedata
 import zipfile
 from urllib.parse import urlsplit
 from build_vpm import make_listing
@@ -30,6 +31,35 @@ def exact_url(actual, expected):
     return (a.scheme=='https' and a.netloc.lower()=='github.com' and not a.query and not a.fragment
             and len(aa)==len(bb) and aa[:1]==bb[:1]
             and [x.lower() for x in aa[1:3]]==[x.lower() for x in bb[1:3]] and aa[3:]==bb[3:])
+
+# A VPM package must extract consistently on case-insensitive Windows filesystems.
+# Reject aliases rather than silently normalizing or rewriting published bytes.
+WINDOWS_DEVICE = re.compile(r'(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])\Z', re.IGNORECASE)
+
+def validate_entries(entries):
+    files = set()
+    directories = {}
+    for entry in entries:
+        name = entry.filename
+        parts = name.split('/')
+        if (entry.orig_filename != name or entry.is_dir()
+                or ((entry.external_attr >> 16) & 0o170000) not in (0, 0o100000)
+                or any(not part or part in ('.', '..') or part.endswith((' ', '.'))
+                       or any(ord(c) < 32 or c in '<>:"\\|?*' for c in part)
+                       or WINDOWS_DEVICE.fullmatch(part.split('.')[0].rstrip(' '))
+                       for part in parts)):
+            raise ValueError('Unexpected ZIP entry: '+repr(name))
+        keys = [unicodedata.normalize('NFC', part).casefold() for part in parts]
+        key = '/'.join(keys)
+        if key in files or key in directories:
+            raise ValueError('Conflicting ZIP entry: '+repr(name))
+        for i in range(1, len(parts)):
+            parent = '/'.join(keys[:i])
+            spelling = '/'.join(parts[:i])
+            if parent in files or (parent in directories and directories[parent] != spelling):
+                raise ValueError('Conflicting ZIP directory: '+repr(name))
+            directories[parent] = spelling
+        files.add(key)
 
 def verified_manifest(archive, metadata, tag, channel):
     version=version_from_tag(tag)
@@ -65,10 +95,7 @@ def verified_manifest(archive, metadata, tag, channel):
             raise ValueError('Duplicate entries or missing root package.json')
         if sum(e.file_size for e in entries)>MAX_EXPANDED:
             raise ValueError('Package expanded size exceeds limit')
-        for e in entries:
-            p=pathlib.PurePosixPath(e.filename)
-            if p.is_absolute() or '..' in p.parts or '\\' in e.filename or ':' in e.filename or e.is_dir() or ((e.external_attr>>16)&0o170000)==0o120000:
-                raise ValueError('Unexpected ZIP entry: '+e.filename)
+        validate_entries(entries)
         if z.getinfo('package.json').file_size>65536 or z.testzip() is not None:
             raise ValueError('Invalid package archive')
         manifest=json.loads(z.read('package.json').decode('utf-8'))
