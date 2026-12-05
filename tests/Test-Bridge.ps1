@@ -1,5 +1,8 @@
-param([Parameter(Mandatory=$true)][string]$Endpoint, [switch]$MutationTest, [switch]$AdvancedCodeTest, [switch]$ProBuilderTest)
+param([Parameter(Mandatory=$true)][string]$Endpoint, [switch]$MutationTest, [switch]$AdvancedCodeTest, [switch]$ProBuilderTest, [string]$ExpectedVersion)
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
+    $ExpectedVersion = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../com.timingplanet.projectbridge/package.json') | ConvertFrom-Json).version
+}
 $Endpoint = $Endpoint.Trim()
 if ($Endpoint -notmatch '^http://127\.0\.0\.1:\d+/mcp/[0-9a-f]{32}/?$') { throw 'Copy the private MCP endpoint from Unity first.' }
 $script:rpcId = 0
@@ -15,8 +18,8 @@ function Call-Tool([string]$Name, [hashtable]$Arguments = @{}) {
     if ($r.error -or $r.result.isError) { throw "Tool failed: $Name $($r | ConvertTo-Json -Depth 15 -Compress)" }
     return ($r.result.content[0].text | ConvertFrom-Json)
 }
-$init = Invoke-Rpc 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='project-bridge-smoke';version='0.20.1'}}
-if ($init.result.serverInfo.name -ne 'project-bridge' -or $init.result.serverInfo.version -ne '0.20.1') { throw 'Unexpected server' }
+$init = Invoke-Rpc 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='project-bridge-smoke';version=$ExpectedVersion}}
+if ($init.result.serverInfo.name -ne 'project-bridge' -or $init.result.serverInfo.version -ne $ExpectedVersion) { throw 'Unexpected server' }
 $notice = @{jsonrpc='2.0';method='notifications/initialized'} | ConvertTo-Json -Compress
 Invoke-WebRequest -UseBasicParsing -Uri $Endpoint -Method Post -ContentType 'application/json' -Headers @{Accept='application/json, text/event-stream'} -Body $notice -TimeoutSec 10 | Out-Null
 $list = Invoke-Rpc 'tools/list'

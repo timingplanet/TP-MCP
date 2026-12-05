@@ -25,3 +25,13 @@
 ## Boundaries
 
 No RPC tools, authorization rules, asset operations, optional vendor APIs or transport paths are changed by the dashboard refactor. The server version and manifest are bumped together to distinguish this unpublished package from the prepared 0.21.0 bytes. Source guards are not Unity API compilation or visual verification.
+
+## One consolidated release smoke
+Use a disposable project in idle Edit Mode with the exact candidate installed. From the full source checkout on Windows, run the following; the endpoint prompt is masked.
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\tests\Test-ReleaseSmoke.ps1 -ExpectedVersion 0.22.0
+```
+
+To qualify the already prepared 0.21.0 ZIP with this newer test script, explicitly pass `-ExpectedVersion 0.21.0`. The test checks the live MCP identity/catalog, health, optional lighting readback and malformed-request rejection without project writes. It is not a Unity compilation test, saturation/slow-body stress test, bake test, or full UI check. Existing deeper scripts accept the same version override; their default is the source manifest version. Run mutation switches only in a disposable project with explicit permission. Record only redacted PASS/FAIL output; never share the endpoint.

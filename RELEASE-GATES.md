@@ -72,3 +72,7 @@ The portable .NET 8 NUnit harness links the actual RequestGuard, ClientConfig, E
 ## Published archive portability gate
 
 The verified listing proposal now rejects Windows device names, invalid path characters, dot and empty path segments, trailing dots/spaces, non-regular ZIP entries, case/Unicode-normalization aliases, and file/directory collisions. This is an archive inspection gate, not proof of installation in VCC. Keep preview and stable hosting unpublished until the maintainer approves a public contact and the release.
+
+## 0.22.0 pre-RC UI and qualification tooling
+
+0.21.0 draft remains unchanged. The 0.22.0 UI source commits through 48b105a passed Windows/Ubuntu push and PR CI, not Unity compilation. The consolidated UI checklist is in [docs/RC-UI-CHECKLIST.md](docs/RC-UI-CHECKLIST.md). The focused read-only release smoke now accepts an explicit candidate version, and older live scripts default to the checked-out package version. Windows CI parses the PowerShell scripts without executing them. No claim of live wire or visual qualification until the maintainer reports results. VCC publication still requires public maintainer-approved contact and hosting.

@@ -26,6 +26,16 @@ jobs:
         run: python -c "import pathlib,hashlib; rows=[line.split('  ',1) for line in pathlib.Path('SHA256SUMS').read_text(encoding='utf-8').splitlines() if line]; bad=[p for h,p in rows if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()!=h]; print(len(rows),'manifest entries;',len(bad),'mismatches'); assert not bad,bad"
       - name: Static source guards
         run: python tests/validate_source.py
+      - name: Parse Windows release smoke scripts
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-ChildItem tests/Test-*.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ("PowerShell syntax errors in " + $_.Name + ": " + ($errors -join "; ")) }
+          }
       - name: Packaging tests
         run: python -m unittest discover -s tests -p 'test_*.py'
       - uses: actions/setup-dotnet@v4
