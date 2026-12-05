@@ -19,6 +19,8 @@ namespace TimingPlanet.ProjectBridge
         [SerializeField] private string assetQuery = "", assetType = "textures", resolution = "1k";
         [SerializeField] private string sketchQuery = "", assetProvider = "Poly Haven";
         private string sketchJob;
+        private readonly Dictionary<string,bool> expandedDetails = new Dictionary<string,bool>();
+        private EventCallback<GeometryChangedEvent> resizeCallback;
         private bool approve;
         private string selectedJob, notice, fingerprint;
         private bool noticeError, dark;
@@ -34,7 +36,7 @@ namespace TimingPlanet.ProjectBridge
         {
             var w = GetWindow<BridgeDashboard>("TP-MCP"); w.minSize = new Vector2(320, 340);
         }
-        private void OnDisable() { ticker?.Pause(); ticker = null; }
+        private void OnDisable() { ticker?.Pause(); ticker = null; if(resizeCallback!=null)rootVisualElement.UnregisterCallback(resizeCallback);resizeCallback=null; }
         public void CreateGUI()
         {
             ticker?.Pause();
@@ -45,7 +47,7 @@ namespace TimingPlanet.ProjectBridge
             border = dark ? Hex(0x424B55) : Hex(0xCAD3DB); ink = dark ? Hex(0xE6EDF3) : Hex(0x25313C);
             muted = dark ? Hex(0xA6B3C0) : Hex(0x536677); accent = dark ? Hex(0x79D6C9) : Hex(0x176D66);
             good = dark ? Hex(0x91D6A9) : Hex(0x207442); warn = dark ? Hex(0xEDC282) : Hex(0x875413); bad = dark ? Hex(0xFFAAAA) : Hex(0xA52222);
-            var root = rootVisualElement; root.Clear(); root.style.flexGrow = 1; root.style.backgroundColor = bg; root.style.color = ink;
+            var root = rootVisualElement; if(resizeCallback!=null)root.UnregisterCallback(resizeCallback); root.Clear(); root.style.flexGrow = 1; root.style.backgroundColor = bg; root.style.color = ink;
             var head = Row(); Pad(head, 14); head.style.backgroundColor = panel; head.style.flexShrink = 0;
             var brand = new VisualElement(); brand.style.flexGrow = 1; brand.style.minWidth = 0;
             brand.Add(LabelOf("TP-MCP", 23, accent, true)); brand.Add(LabelOf("UNITY / VRCHAT   •   " + BridgeServer.Version, 10, muted)); head.Add(brand);
@@ -74,7 +76,7 @@ namespace TimingPlanet.ProjectBridge
                 if (navScroll.style.display.value != sidebar) navScroll.style.display = sidebar;
                 Pad(body, compact ? 10 : 14);
             };
-            root.RegisterCallback<GeometryChangedEvent>(evt => responsive(evt.newRect.width));
+            resizeCallback=evt=>responsive(evt.newRect.width);root.RegisterCallback(resizeCallback);
             responsive(position.width);
             ShowPage(page); ticker = root.schedule.Execute(Tick).Every(1000); Tick();
         }
@@ -96,7 +98,7 @@ namespace TimingPlanet.ProjectBridge
             parent.Add(field);
         }
         private Foldout Details(VisualElement parent,string name)
-        { var fold=new Foldout{text=name,value=false}; fold.style.marginTop=5; parent.Add(fold); return fold; }
+        { var key=page+"/"+name; var fold=new Foldout{text=name,value=expandedDetails.TryGetValue(key,out bool open)&&open}; fold.RegisterValueChangedCallback(evt=>expandedDetails[key]=evt.newValue); fold.style.marginTop=5; parent.Add(fold); return fold; }
         private VisualElement Card(VisualElement parent, string title)
         {
             var v=new VisualElement(); v.style.backgroundColor=panel; Pad(v,12); v.style.marginBottom=10;
@@ -124,6 +126,7 @@ namespace TimingPlanet.ProjectBridge
         private void ShowPage(string value)
         {
             if(!Pages.Contains(value))return;
+            if(page!=value)approve=false;
             page=value;notice=null;nav.Clear();compactPage?.SetValueWithoutNotify(page);
             foreach(string name in Pages){
                 string group=name=="Overview"?"WORKSPACE":name=="Asset library"?"CREATE":name=="Permissions"?"MANAGE":null;
@@ -148,8 +151,8 @@ namespace TimingPlanet.ProjectBridge
             try {
                 if(page=="Overview") { var p=ToolCatalog.Project("status"); var snap=new JObject{["status"]=BridgeServer.Status,["running"]=BridgeServer.Running,["desired"]=BridgeServer.DesiredRunning,["port"]=BridgeServer.Port,["auto"]=BridgeServer.AutoStart,["compiling"]=p["compiling"].DeepClone(),["updating"]=EditorApplication.isUpdating,["playing"]=p["playing"].DeepClone(),["compilation"]=p["compilation"]["state"]?.DeepClone(),["tools"]=ToolCatalog.Describe().Count,["sdk_packages"]=p["sdk_packages"].DeepClone()}; if(Changed(snap)) RenderOverview(snap); }
                 else if(page=="Activity") { var data=new JObject{["calls"]=BridgeActivity.Read(),["recovery"]=BridgeServer.Recovery(),["compile"]=BridgeLogs.Compilation(),["code"]=AdvancedCode.Run("list",new JObject())["jobs"]?.DeepClone()}; if(Changed(data))RenderActivity(data); }
-                else if(page=="Asset library"&&assetProvider=="Poly Haven") { var data=PolyHavenOps.Run("jobs",new JObject()); if(Changed(data)) RenderJobs((JArray)data["jobs"]); }
-                else if(page=="Asset library"&&assetProvider=="Sketchfab") { var data=SketchfabOps.Run("jobs",new JObject()); if(Changed(data))RenderSketchfab((JArray)data["jobs"]); }
+                else if(page=="Asset library"&&assetProvider=="Poly Haven") { var data=PolyHavenOps.Run("jobs",new JObject()); data["network_enabled"]=PolyHavenOps.Enabled;data["can_import"]=CanImportAssets();if(Changed(data)) RenderJobs((JArray)data["jobs"]); }
+                else if(page=="Asset library"&&assetProvider=="Sketchfab") { var data=SketchfabOps.Run("jobs",new JObject()); data["network_enabled"]=SketchfabOps.Enabled;if(Changed(data))RenderSketchfab((JArray)data["jobs"]); }
                 else if(page=="Updates") { var data=ReleaseUpdates.Snapshot(); if(Changed(data)) RenderUpdates(data); }
             } catch(Exception ex){ Notify(ex.GetBaseException().Message,true); }
         }
@@ -176,9 +179,10 @@ namespace TimingPlanet.ProjectBridge
             var c=Card(body,"Codex");Text(c,"Configure directly with a backup. No CLI installation required.");
             Text(c,"This project: "+BridgeServer.ProjectFolder+" • Port "+BridgeServer.Port);
             var advanced=Details(c,"Configuration details");Text(advanced,ClientConfig.PathName,true);Text(advanced,"One default project-bridge entry is replaced on configuration. For simultaneous projects use distinct ports and unique client entries manually.",true);
-            var t=new Toggle("Automatically approve TP-MCP tools"); t.SetValueWithoutNotify(approve);t.RegisterValueChangedCallback(evt=>approve=evt.newValue);advanced.Add(t);
+            var t=new Toggle("Automatically approve TP-MCP tools"); t.SetValueWithoutNotify(approve);advanced.Add(t);
             Text(advanced,"Only enable for a trusted client. Unity permissions still apply; this removes a client-side approval opportunity.",true);
-            c.Add(ButtonOf("Configure Codex",()=>{if(EditorUtility.DisplayDialog("Configure Codex?","Update only the legacy project-bridge MCP entry? Close Codex first if possible."+(approve?" Automatic approval will be enabled.":""),"Configure","Cancel"))Notify(ClientConfig.Apply(BridgeServer.Endpoint,approve));},true));
+            var configure=ButtonOf(approve?"Configure Codex (auto-approve ON)":"Configure Codex",()=>{if(EditorUtility.DisplayDialog("Configure Codex?","Update only the legacy project-bridge MCP entry? Close Codex first if possible."+(approve?" Automatic approval will be enabled.":""),"Configure","Cancel"))Notify(ClientConfig.Apply(BridgeServer.Endpoint,approve));},true);
+            t.RegisterValueChangedCallback(evt=>{approve=evt.newValue;configure.text=approve?"Configure Codex (auto-approve ON)":"Configure Codex";});c.Add(configure);
             advanced.Add(ButtonOf("Copy TOML configuration",()=>Copy(ClientConfig.Entry(BridgeServer.Endpoint,approve))));advanced.Add(ButtonOf("Copy Codex CLI command",()=>Copy("codex mcp add project-bridge --url "+BridgeServer.Endpoint)));
             c=Card(body,"Other clients");c.Add(ButtonOf("Claude Code — copy command",()=>Copy("claude mcp add --transport http project-bridge "+BridgeServer.Endpoint)));
             c.Add(ButtonOf("Cursor — copy JSON",()=>Copy(new JObject{["mcpServers"]=new JObject{["project-bridge"]=new JObject{["url"]=BridgeServer.Endpoint}}}.ToString())));
@@ -228,6 +232,7 @@ namespace TimingPlanet.ProjectBridge
             
             live=new VisualElement();body.Add(live);
         }
+        private static bool CanImportAssets() => PolyHavenOps.Enabled && BridgeServer.AllowWrites && !EditorApplication.isUpdating && !EditorApplication.isCompiling && !EditorApplication.isPlayingOrWillChangePlaymode;
         private void Search(int start) => SearchPage(assetType,assetQuery,start,12);
         private void SearchPage(string type,string query,int start,int limit)
         {
@@ -259,11 +264,14 @@ namespace TimingPlanet.ProjectBridge
                 foreach(var item in data["results"] as JArray??new JArray())
                 {
                     string slug=item.Value<string>("asset_id");var entry=Card(c,item.Value<string>("name")??slug);Text(entry,slug+"  /  CC0",true);
-                    entry.Add(ButtonOf("Plan import",()=>StartPlan(slug,resultType)));
+                    var plan=ButtonOf("Plan import",()=>StartPlan(slug,resultType));plan.SetEnabled(PolyHavenOps.Enabled);entry.Add(plan);
                     if(item["authors"]!=null)Text(entry,"Creator: "+item["authors"].ToString(Newtonsoft.Json.Formatting.None),true);
                     if(System.Text.RegularExpressions.Regex.IsMatch(slug??"",@"\A[a-z0-9][a-z0-9_-]{0,99}\z"))entry.Add(ButtonOf("View source page",()=>Application.OpenURL("https://polyhaven.com/a/"+slug)));
                 }
-                int start=data.Value<int>("offset"),total=data.Value<int>("total");if(start>0)c.Add(ButtonOf("Previous results",()=>SearchPage(resultType,resultQuery,Math.Max(0,start-pageSize),pageSize)));if(start+pageSize<total)c.Add(ButtonOf("Next results",()=>SearchPage(resultType,resultQuery,start+pageSize,pageSize)));
+                int start=data.Value<int>("offset"),total=data.Value<int>("total");
+                if(total==0)Text(c,"No matching assets. Try different keywords.",true);
+                if(start>0){var previous=ButtonOf("Previous results",()=>SearchPage(resultType,resultQuery,Math.Max(0,start-pageSize),pageSize));previous.SetEnabled(PolyHavenOps.Enabled);c.Add(previous);}
+                if(start+pageSize<total){var next=ButtonOf("Next results",()=>SearchPage(resultType,resultQuery,start+pageSize,pageSize));next.SetEnabled(PolyHavenOps.Enabled);c.Add(next);}
             }
             if(data!=null&&kind!="search")
             {
@@ -272,8 +280,9 @@ namespace TimingPlanet.ProjectBridge
                 foreach(var warning in data["warnings"] as JArray??new JArray())Text(c,"Warning: "+warning.ToString());
                 c.Add(ButtonOf("Copy job details",()=>Copy(chosen.ToString())));
             }
-            if(kind=="plan"&&state=="ready")c.Add(ButtonOf("Confirm download",()=>{if(EditorUtility.DisplayDialog("Download Poly Haven asset?","Download the reviewed files ("+(data?.Value<long?>("total_bytes")??0).ToString("N0")+" bytes) into temporary memory?","Download","Cancel")){var job=PolyHavenOps.Run("download",new JObject{["job_id"]=jobId,["confirm"]=true});selectedJob=job.Value<string>("job_id");fingerprint=null;Tick();}},true));
-            if(kind=="download"&&state=="ready")c.Add(ButtonOf("Confirm Unity import",()=>{if(EditorUtility.DisplayDialog("Import reviewed asset?","Create new Unity assets at "+data?.Value<string>("destination")+"? This is not Undoable.","Import","Cancel")){PolyHavenOps.Run("import",new JObject{["job_id"]=jobId,["confirm"]=true});fingerprint=null;Tick();}},true));
+            if((kind=="plan"||kind=="download")&&state=="ready"&&!CanImportAssets())Text(c,"Enable network and scene/asset permissions, and return to idle Edit Mode to continue.",true);
+            if(kind=="plan"&&state=="ready"){var download=ButtonOf("Confirm download",()=>{if(EditorUtility.DisplayDialog("Download Poly Haven asset?","Download the reviewed files ("+(data?.Value<long?>("total_bytes")??0).ToString("N0")+" bytes) into temporary memory?","Download","Cancel")){var job=PolyHavenOps.Run("download",new JObject{["job_id"]=jobId,["confirm"]=true});selectedJob=job.Value<string>("job_id");fingerprint=null;Tick();}},true);download.SetEnabled(CanImportAssets());c.Add(download);}
+            if(kind=="download"&&state=="ready"){var import=ButtonOf("Confirm Unity import",()=>{if(EditorUtility.DisplayDialog("Import reviewed asset?","Create new Unity assets at "+data?.Value<string>("destination")+"? This is not Undoable.","Import","Cancel")){PolyHavenOps.Run("import",new JObject{["job_id"]=jobId,["confirm"]=true});fingerprint=null;Tick();}},true);import.SetEnabled(CanImportAssets());c.Add(import);}
             if((state=="imported"||state=="imported_with_warnings")&&data!=null)c.Add(ButtonOf("Show imported folder",()=>{var asset=AssetDatabase.LoadMainAssetAtPath(data.Value<string>("destination"));if(asset==null)throw new InvalidOperationException("Imported folder not found");Selection.activeObject=asset;EditorGUIUtility.PingObject(asset);}));
             if(state!="running"&&state!="import_queued"&&state!="importing")c.Add(ButtonOf("Discard job record / staged bytes",()=>{if(EditorUtility.DisplayDialog("Discard job?","Remove this job and any staged bytes? Imported assets are not deleted.","Discard","Cancel")){PolyHavenOps.Run("discard",new JObject{["job_id"]=jobId});selectedJob=null;fingerprint=null;Tick();}}));
             Text(c,"Jobs are domain-local and may disappear after a script reload. Check the destination before retrying an interrupted import.",true);
@@ -323,21 +332,27 @@ namespace TimingPlanet.ProjectBridge
             var tokenInput=new TextField("Personal API token"){isPasswordField=true};AddField(auth,tokenInput);
             auth.Add(ButtonOf("Save API token",()=>{SketchfabCredential.Store(tokenInput.value);tokenInput.SetValueWithoutNotify("");Notify("Token saved locally. Test the connection next.");RefreshPage();},true));
             auth.Add(ButtonOf("Forget API token",()=>{SketchfabCredential.Forget();tokenInput.SetValueWithoutNotify("");Notify("Token removed.");RefreshPage();}));
-            var test=ButtonOf("Test API connection",()=>{var job=SketchfabOps.Run("auth_test",new JObject());sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();});test.SetEnabled(SketchfabOps.Enabled);auth.Add(test);
+            var test=ButtonOf("Test API connection",()=>{var job=SketchfabOps.Run("auth_test",new JObject());sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();});test.SetEnabled(SketchfabOps.Enabled&&!string.IsNullOrEmpty(SketchfabCredential.Get()));auth.Add(test);
             auth.Add(ButtonOf("Get API token",()=>Application.OpenURL("https://sketchfab.com/settings/password")));
             var query=new TextField("Search models"){value=sketchQuery};query.RegisterValueChangedCallback(evt=>sketchQuery=evt.newValue);AddField(c,query);
             var search=ButtonOf("Search Sketchfab",()=>StartSketchSearch(sketchQuery,null),true);search.SetEnabled(SketchfabOps.Enabled);c.Add(search);
             live=new VisualElement();body.Add(live);
         }
-        private void StartSketchSearch(string query,string cursor)
+        private void StartSketchSearch(string query,string cursor,int limit=20,bool downloadable=true)
         {
-            var job=SketchfabOps.Run("search",new JObject{["query"]=query,["cursor"]=cursor,["limit"]=20});sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();
+            var job=SketchfabOps.Run("search",new JObject{["query"]=query,["cursor"]=cursor,["limit"]=limit,["downloadable"]=downloadable});sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();
         }
         private void RenderSketchfab(JArray jobs)
         {
-            live.Clear();var job=jobs.OfType<JObject>().FirstOrDefault(x=>x.Value<string>("job_id")==sketchJob)??jobs.OfType<JObject>().LastOrDefault();if(job==null){Text(live,"No discovery requests in this editor domain.",true);return;}
+            live.Clear();var records=jobs.OfType<JObject>().Reverse().ToArray();
+            var job=records.FirstOrDefault(x=>x.Value<string>("job_id")==sketchJob)??records.FirstOrDefault();if(job==null){Text(live,"No discovery requests in this editor domain.",true);return;}
+            sketchJob=job.Value<string>("job_id");
+            var ids=records.Select(x=>x.Value<string>("job_id")).ToList();
+            Func<string,string> labelFor=id=>{var item=records.First(x=>x.Value<string>("job_id")==id);return item.Value<string>("kind")+" / "+item.Value<string>("state")+" / "+id.Substring(0,Math.Min(id.Length,8));};
+            var history=Card(live,"Discovery jobs");var pick=new PopupField<string>("Job",ids,ids.IndexOf(sketchJob),labelFor,labelFor);
+            pick.RegisterValueChangedCallback(evt=>{sketchJob=evt.newValue;fingerprint=null;Tick();});AddField(history,pick);
             Text(live,"Latest discovery: "+job.Value<string>("kind")+" / "+job.Value<string>("state"),true);if(job.Value<string>("state")=="failed"){Text(live,job.Value<string>("error"));return;}
-            var result=job["result"] as JObject;if(result==null)return;if(job.Value<string>("kind")=="auth_test"){Text(live,result.Value<bool>("authenticated")?"API token accepted — Data API access verified.":"Authentication not verified.");Text(live,result.Value<string>("note"),true);return;}var items=result["items"] as JArray??new JArray(result.DeepClone());
+            var result=job["result"] as JObject;if(result==null)return;if(job.Value<string>("kind")=="auth_test"){Text(live,result.Value<bool>("authenticated")?"API token accepted — Data API access verified.":"Authentication not verified.");Text(live,result.Value<string>("note"),true);return;}var items=result["items"] as JArray??new JArray(result.DeepClone());if(items.Count==0)Text(live,"No matching models. Try different keywords.",true);
             foreach(var model in items.OfType<JObject>()){
                 var item=Card(live,model.Value<string>("name")??"Model");Text(item,"Creator: "+(model.Value<string>("creator")??"Unknown"));Text(item,"License: "+(model["license"]?.Value<string>("label")??"Unknown — check source page"),true);
                 Text(item,"Faces: "+(model.Value<long?>("face_count")?.ToString()??"Unknown"),true);string uid=model.Value<string>("uid");
@@ -346,7 +361,7 @@ namespace TimingPlanet.ProjectBridge
                     var info=ButtonOf("Inspect model metadata",()=>{var next=SketchfabOps.Run("info",new JObject{["uid"]=uid});sketchJob=next.Value<string>("job_id");fingerprint=null;Tick();});info.SetEnabled(SketchfabOps.Enabled);item.Add(info);
                 }
             }
-            string cursor=result.Value<string>("next_cursor"),query=result.Value<string>("query");if(cursor!=null&&query!=null){var next=ButtonOf("Next results",()=>StartSketchSearch(query,cursor));next.SetEnabled(SketchfabOps.Enabled);live.Add(next);}
+            string cursor=result.Value<string>("next_cursor"),query=result.Value<string>("query");if(cursor!=null&&query!=null){int limit=result.Value<int?>("limit")??20;bool downloadable=result.Value<bool?>("downloadable_only")??true;var next=ButtonOf("Next results",()=>StartSketchSearch(query,cursor,limit,downloadable));next.SetEnabled(SketchfabOps.Enabled);live.Add(next);}
         }
         private void Permissions()
         {
@@ -412,7 +427,8 @@ namespace TimingPlanet.ProjectBridge
         }
         private void Settings()
         {
-            var c=Card(body,"Server settings");var port=new IntegerField("Local port");port.SetValueWithoutNotify(BridgeServer.Port);port.SetEnabled(!BridgeServer.DesiredRunning&&!BridgeServer.Running);port.RegisterValueChangedCallback(evt=>{if(BridgeServer.DesiredRunning||BridgeServer.Running||evt.newValue<1024||evt.newValue>65535){port.SetValueWithoutNotify(BridgeServer.Port);Notify("Stop server and select a port between 1024 and 65535.",true);return;}BridgeServer.Port=evt.newValue;Notify("Port changed. Reconfigure clients before connecting.");});AddField(c,port);
+            var c=Card(body,"Server settings");var port=new IntegerField("Local port");port.SetValueWithoutNotify(BridgeServer.Port);bool stopped=!BridgeServer.DesiredRunning&&!BridgeServer.Running;port.SetEnabled(stopped);AddField(c,port);
+            var apply=ButtonOf("Apply port",()=>{if(BridgeServer.DesiredRunning||BridgeServer.Running||port.value<1024||port.value>65535){Notify("Stop server and select a port between 1024 and 65535.",true);return;}BridgeServer.Port=port.value;Notify("Port changed. Reconfigure clients before connecting.");RefreshPage();},true);apply.SetEnabled(stopped);c.Add(apply);
             ToggleOf(c,"Restart after Unity reload",BridgeServer.AutoStart,v=>BridgeServer.AutoStart=v);Text(c,"Stop the server before changing its port. Existing client settings are not changed automatically.",true);
             c=Card(body,"Installation");var package=UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name=="com.timingplanet.projectbridge");var project=ToolCatalog.Project("status");
             Text(c,"Package source: "+(package==null?"Unknown":package.source.ToString()));Text(c,"VPM manifest: "+(File.Exists(Path.Combine(Application.dataPath,"../Packages/vpm-manifest.json"))?"Present":"Not found"));

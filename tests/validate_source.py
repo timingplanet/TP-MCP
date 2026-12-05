@@ -414,3 +414,10 @@ for guard in ['CompactWidth = 620f','compactPage?.SetValueWithoutNotify(page)','
 assert 'else if(page=="Integrations") { var data=SketchfabOps.Run' not in dash
 assert 'if(name=="integrations")return "Integrations"' in dash
 print('0.22.0 responsive navigation and UI workflow source guards passed.')
+
+# RC follow-up: keep real provider cursor criteria, display authorization state and protect port edits.
+for needle in ['StartSketchSearch(query,cursor,limit,downloadable)','result.Value<bool?>("downloadable_only")','["downloadable"]=downloadable','var history=Card(live,"Discovery jobs")','CanImportAssets()','download.SetEnabled(CanImportAssets())','import.SetEnabled(CanImportAssets())','ButtonOf("Apply port"','UnregisterCallback(resizeCallback)','expandedDetails.TryGetValue','Configure Codex (auto-approve ON)']:
+    assert needle in dash,needle
+classic=(pkg/'Editor/BridgeWindow.cs').read_text(encoding='utf-8')
+assert 'EditorGUILayout.DelayedIntField("Local port"' in classic and 'DisabledScope(BridgeServer.Running||BridgeServer.DesiredRunning)' in classic
+print('RC asset navigation and port editing source guards passed.')

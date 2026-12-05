@@ -63,7 +63,7 @@ namespace TimingPlanet.ProjectBridge
             Text(BridgeServer.Status);
             if(GUILayout.Button("Copy reload diagnostics"))Copy(BridgeServer.Recovery().ToString());
             EditorGUILayout.LabelField("Endpoint", "127.0.0.1:"+BridgeServer.Port);EditorGUILayout.LabelField("Available tools",ToolCatalog.Describe().Count.ToString());
-            using(new EditorGUI.DisabledScope(BridgeServer.Running)){int p=EditorGUILayout.IntField("Local port",BridgeServer.Port);if(p!=BridgeServer.Port)BridgeServer.Port=p;}
+            using(new EditorGUI.DisabledScope(BridgeServer.Running||BridgeServer.DesiredRunning)){int p=EditorGUILayout.DelayedIntField("Local port",BridgeServer.Port);if(p!=BridgeServer.Port){if(!BridgeServer.Running&&!BridgeServer.DesiredRunning&&p>=1024&&p<=65535){BridgeServer.Port=p;Notice("Port changed. Reconfigure clients.");}else Notice("Stop server and choose a port between 1024 and 65535.",true);}}
             if(GUILayout.Button(BridgeServer.DesiredRunning?"Stop server":"Start server",GUILayout.Height(30))){if(BridgeServer.DesiredRunning){BridgeServer.AutoStart=false;BridgeServer.Stop();}else{BridgeServer.AutoStart=true;BridgeServer.Start();}}
             bool auto=EditorGUILayout.ToggleLeft("Restart after Unity reload",BridgeServer.AutoStart);if(auto!=BridgeServer.AutoStart)BridgeServer.AutoStart=auto;End();
             Begin("EDITOR STATUS");Text(EditorApplication.isCompiling?"Compiling scripts":EditorApplication.isUpdating?"Importing assets":EditorApplication.isPlaying?"Play Mode":"Ready in Edit Mode");
