@@ -22,6 +22,7 @@ namespace TimingPlanet.ProjectBridge
             {"bakery_direct","BakeryDirectLight"}, {"bakery_point","BakeryPointLight"},
             {"bakery_sky","BakerySkyLight"}, {"bakery_mesh","BakeryLightMesh"},
             {"bakery_volume","BakeryVolume"}, {"bakery_group_selector","BakeryLightmapGroupSelector"},
+            {"bakery_settings","ftLightmapsStorage"},
             {"volume_manager","VRCLightVolumes.LightVolumeManager"},
             {"light_volume","VRCLightVolumes.LightVolumeInstance"},
             {"point_light_volume","VRCLightVolumes.PointLightVolumeInstance"},
@@ -31,16 +32,24 @@ namespace TimingPlanet.ProjectBridge
         static EventInfo finishEvent;
         static EventHandler finishHandler;
         static double requestedAt;
-        static bool completionObserved;
+        static volatile bool completionObserved;
         static bool sawRunning;
         static OptionalLightingOps()
         {
             try { job = JObject.Parse(SessionState.GetString(Key,"{}")); } catch { job = new JObject(); }
-            if (Pending) { job["state"]="interrupted"; job["note"]="Domain changed; inspect Bakery before requesting another bake."; Save(); }
+            if (Pending) { job["state"]=job.Value<string>("state")=="queued"?"canceled_before_dispatch":"interrupted"; job["note"]="Domain changed; queued dispatch canceled, or active outcome unknown."; Save(); }
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += Unsubscribe;
         }
-        static bool Pending => new[]{"dispatching","awaiting_activity","running"}.Contains(job.Value<string>("state"));
+        static bool Pending => new[]{"queued","dispatching","awaiting_activity","running"}.Contains(job.Value<string>("state"));
+        internal static bool NeedsReview => new[]{"interrupted","dispatch_outcome_unknown","idle_without_completion_event","no_activity_observed","busy_state_unknown"}.Contains(job.Value<string>("state"));
+        internal static void ReviewUnknownLocally()
+        {
+            if(!NeedsReview||Busy()!=false||Lightmapping.isRunning||EnvironmentOps.NativeBakePending)throw new InvalidOperationException("Review requires a known idle Bakery and Unity");
+            if(!EditorUtility.DisplayDialog("Review unknown Bakery outcome","Inspect Bakery progress, Console, scene and generated assets first. Only acknowledge if no bake is pending or running. This does not mark the bake successful.","Acknowledge inspected outcome","Keep blocked"))return;
+            if(Busy()!=false||Lightmapping.isRunning||EnvironmentOps.NativeBakePending)throw new InvalidOperationException("Lighting became busy; review not recorded");
+            job["reviewed_state"]=job.Value<string>("state");End("reviewed_unknown","Local operator acknowledged inspection; outcome remains unverified.");
+        }
         static void Save() => SessionState.SetString(Key,job.ToString(Newtonsoft.Json.Formatting.None));
         static Type RendererType() => VrchatTools.FindType("ftRenderLightmap");
         static Type ComponentType(string key)
@@ -65,7 +74,7 @@ namespace TimingPlanet.ProjectBridge
             try { return ReadStatic(RendererType(),"bakeInProgress") is bool b ? (bool?)b : null; }
             catch { return null; }
         }
-        internal static bool BlocksWrites() => Pending || Busy()==true;
+        internal static bool BlocksWrites() => Pending || NeedsReview || Busy()==true;
         static string PackageVersion(string id) => UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name==id)?.version;
         static bool AudioInstalled()=>PackageVersion("com.llealloo.audiolink")!=null;
         static bool VolumeInstalled()=>PackageVersion(VolumePackage)!=null;
@@ -96,6 +105,7 @@ namespace TimingPlanet.ProjectBridge
                 case "bakery_direct":case "bakery_point":case "bakery_sky":case "bakery_mesh":
                     return new[]{"color","intensity","indirectIntensity","samples","bitmask"};
                 case "bakery_volume":return new[]{"voxelsPerUnit","adaptiveResolution","denoise"};
+                case "bakery_settings":return new[]{"renderSettingsBounces","renderSettingsGISamples","renderSettingsTexelsPerUnit","renderSettingsDenoise","renderSettingsFixSeams"};
                 case "volume_manager":return new[]{"BakingMode","VolumeBitmask","ProbeBitmask","Denoise","AutoUpdateVolumes","AutoUpdateTextures","ForceSceneLighting","AdditiveMaxOverdraw"};
                 case "light_volume":return new[]{"Color","Intensity","IsDynamic","IsAdditive","SmoothBlending","Bake","AdaptiveResolution","VoxelsPerUnit"};
                 case "point_light_volume":return new[]{"Color","Intensity","IsDynamic","LightType","ShadingStrength"};
@@ -134,7 +144,9 @@ namespace TimingPlanet.ProjectBridge
                 case "Delay":max=127;break;
                 case "AdditiveMaxOverdraw":max=32;break;
                 case "voxelsPerUnit":case "VoxelsPerUnit":min=0.1f;max=32;break;
-                case "samples":min=1;max=4096;break;
+                case "samples":case "renderSettingsGISamples":min=1;max=4096;break;
+                case "renderSettingsBounces":max=16;break;
+                case "renderSettingsTexelsPerUnit":min=0.1f;max=256;break;
                 case "bitmask":case "VolumeBitmask":case "ProbeBitmask":max=2147483520f;break;
                 case "MinimumAdd":case "MaximumAdd":min=-100;max=100;break;
                 case "MinimumMultiply":case "MaximumMultiply":case "MaterialsIntensity":max=100;break;
@@ -163,6 +175,10 @@ namespace TimingPlanet.ProjectBridge
             foreach(var key in Fields(kind)){var p=so.FindProperty(key);if(Supported(p))values[key]=Value(p);else missing.Add(key);}
             var bounds=c.transform.lossyScale;
             var result=new JObject{["kind"]=kind,["id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["type"]=c.GetType().FullName,["hierarchy_path"]=ToolCatalog.HierarchyPath(c.gameObject),["settings"]=values,["unsupported_fields"]=missing,["world_scale"]=ToolCatalog.V(bounds),["note"]="Serialized authoring values only; effective lighting, Udon synchronization and generated assets require verification."};
+            if(kind=="light_volume"||kind=="point_light_volume")
+            {
+                var manager=so.FindProperty("LightVolumeManager");if(manager!=null&&manager.propertyType==SerializedPropertyType.ObjectReference)result["manager_id"]=manager.objectReferenceValue==null?0:manager.objectReferenceValue.GetInstanceID();
+            }
             if(kind=="volume_audiolink")
             {
                 foreach(var key in new[]{"AudioLink","TargetLightVolumes","TargetPointLightVolumes"})
@@ -204,6 +220,7 @@ namespace TimingPlanet.ProjectBridge
         {
             CheckEdit(a,false);string kind=ToolCatalog.Required(a,"kind");var t=ComponentType(kind);
             if(t==null)throw new InvalidOperationException("Optional component API unavailable");
+            if(kind=="bakery_settings")throw new ArgumentException("Use an existing Bakery-owned render settings storage; creation is not supported");
             RequireVolume(kind);var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));
             if(go.scene!=SceneManager.GetActiveScene()||PrefabUtility.IsPartOfPrefabInstance(go))throw new ArgumentException("Use a non-prefab GameObject in the active scene");
             if(go.GetComponent(t)!=null)throw new ArgumentException("Component already exists; inspect and configure it");
@@ -215,6 +232,12 @@ namespace TimingPlanet.ProjectBridge
             }
             return EditorOps.Atomic("TP-MCP add optional lighting component",()=>{
                 var c=Undo.AddComponent(go,t);if(c==null)throw new InvalidOperationException("Package component creation failed");
+                if(kind=="light_volume"||kind=="point_light_volume")
+                {
+                    var manager=Managers().Single();var so=new SerializedObject(c);var p=so.FindProperty("LightVolumeManager");
+                    if(p==null||p.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Installed volume manager reference API unavailable");
+                    p.objectReferenceValue=manager;if(p.objectReferenceValue!=manager)throw new InvalidOperationException("Manager reference is not assignable");so.ApplyModifiedProperties();
+                }
                 EditorOps.Dirty(c);return Inspect(c);
             });
         }
@@ -262,20 +285,32 @@ namespace TimingPlanet.ProjectBridge
         {
             job["state"]=state;job["note"]=note;job["finished_utc"]=DateTime.UtcNow.ToString("o");Save();Unsubscribe();
         }
+        // Pure decision function: a missing busy observation or idle startup is not a successful bake.
+        internal static string ObserveBakery(string state,bool? busy,bool sawRunning,bool completion,double elapsed)
+        {
+            if(state=="queued"||state=="dispatching")return state;
+            if(state!="running"&&state!="awaiting_activity")return state;
+            if(busy==true)return "running";
+            if(busy==false&&completion)return "completion_event_observed";
+            if(busy==false&&sawRunning)return "idle_without_completion_event";
+            if(elapsed>120)return busy==null?"busy_state_unknown":"no_activity_observed";
+            return state;
+        }
         static void Tick()
         {
             if(!Pending)return;
+            var previous=job.Value<string>("state");
             var busy=Busy();double elapsed=EditorApplication.timeSinceStartup-requestedAt;
-            if(busy==true){sawRunning=true;job["state"]="running";return;}
-            if(busy!=false)return; // fail closed when API state cannot be observed
-            if(completionObserved){End("completion_event_observed","Inspect generated assets and console; event is not proof of successful or complete lighting.");return;}
-            if(sawRunning){End("idle_without_completion_event","Bakery became idle without a correlated completion event; inspect before retrying.");return;}
-            if(elapsed>20){End("no_activity_observed","Dispatch returned but activity was not observed. Inspect Bakery before retrying.");}
+            var next=ObserveBakery(previous,busy,sawRunning,completionObserved,elapsed);
+            if(next=="running"){sawRunning=true;if(previous!=next){job["state"]=next;Save();}return;}
+            if(next==previous)return;
+            if(next=="completion_event_observed")End(next,"Inspect generated assets and console; completion event is not proof of success.");
+            else End(next,"Bakery outcome is uncertain; inspect locally before allowing further edits or bakes.");
         }
         static JObject Status()
         {
             Tick();var busy=Busy();
-            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["note"]="No automatic cancellation or success inference. Completion is observation only."};
+            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["note"]="No automatic cancellation or success inference. Completion is observation only."};
         }
         static JObject Start(JObject a)
         {
@@ -292,21 +327,34 @@ namespace TimingPlanet.ProjectBridge
             var t=RendererType();var load=Method(t,"LoadRenderSettings");string mode=a.Value<string>("bake_mode")??"lightmaps";
             string method=mode=="lightmaps"?"RenderButton":mode=="light_probes"?"RenderLightProbesButton":mode=="reflection_probes"?"RenderReflectionProbesButton":throw new ArgumentException("Unsupported Bakery bake mode");
             var render=Method(t,method,typeof(bool));if(load==null||render==null||load.ReturnType!=typeof(void)||render.ReturnType!=typeof(void))throw new InvalidOperationException("Documented Bakery API signature unavailable");
-            // Existing renderer or vendor-documented new instance. Unity ScriptableObjects require CreateInstance.
-            var instance=ReadStatic(t,"instance");
-            if(instance!=null&&!t.IsInstanceOfType(instance))throw new InvalidOperationException("Unexpected Bakery instance type");
             string eventName=mode=="lightmaps"?"OnFinishedFullRender":mode=="light_probes"?"OnFinishedProbes":"OnFinishedReflectionProbes";
             var evt=t.GetEvent(eventName,StaticPublic);
-            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["scene"]=scene.path,["mode"]=mode,["state"]="dispatching",["requested_utc"]=DateTime.UtcNow.ToString("o")};
-            requestedAt=EditorApplication.timeSinceStartup;completionObserved=false;sawRunning=false;Save();
+            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["scene"]=scene.path,["scene_handle"]=scene.handle,["mode"]=mode,["state"]="queued",["requested_utc"]=DateTime.UtcNow.ToString("o")};
+            string id=job.Value<string>("job_id");completionObserved=false;sawRunning=false;Save();
+            // Return the accepted job before invoking a potentially slow vendor API.
+            EditorApplication.delayCall += ()=>Dispatch(id,t,load,render,evt);
+            return Status();
+        }
+        static void Dispatch(string id,Type t,MethodInfo load,MethodInfo render,EventInfo evt)
+        {
+            if(job.Value<string>("job_id")!=id||job.Value<string>("state")!="queued")return;
+            var scene=SceneManager.GetActiveScene();var scenes=ToolCatalog.EditorScenes();
+            if(!BridgeServer.AllowWrites||EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending||
+                !scene.IsValid()||!scene.isLoaded||scene.isDirty||scene.path!=job.Value<string>("scene")||scene.handle!=job.Value<int>("scene_handle")||
+                EditorSceneManager.IsPreviewScene(scene)||ToolCatalog.IsNdmfPreviewScene(scene)||PrefabStageUtility.GetCurrentPrefabStage()!=null||
+                scenes.Length!=1||scenes[0]!=scene||Lightmapping.isRunning||EnvironmentOps.NativeBakePending||Busy()!=false)
+            {End("canceled_before_dispatch","Scene, permissions or editor/bake state changed before dispatch; no vendor render invoked.");return;}
+            requestedAt=EditorApplication.timeSinceStartup;job["state"]="dispatching";Save();
             try
             {
+                var instance=ReadStatic(t,"instance");
+                if(instance!=null&&!t.IsInstanceOfType(instance))throw new InvalidOperationException("Unexpected Bakery instance type");
                 if(evt!=null&&evt.EventHandlerType==typeof(EventHandler)){finishEvent=evt;finishHandler=(sender,args)=>{completionObserved=true;};evt.AddEventHandler(null,finishHandler);}
                 if(instance==null)instance=typeof(ScriptableObject).IsAssignableFrom(t)?ScriptableObject.CreateInstance(t):Activator.CreateInstance(t);
                 load.Invoke(instance,null);render.Invoke(instance,new object[]{false});
-                job["state"]="awaiting_activity";Save();return Status();
+                job["state"]="awaiting_activity";Save();Tick();
             }
-            catch(Exception e){End("dispatch_outcome_unknown","Bakery API threw; partial effects may remain: "+e.GetBaseException().Message);throw new InvalidOperationException("Bakery dispatch outcome unknown; inspect Bakery and job before retrying");}
+            catch(Exception e){End("dispatch_outcome_unknown","Bakery API threw; partial effects may remain: "+e.GetBaseException().Message);}
         }
         internal static JToken Run(string action,JObject a)
         {

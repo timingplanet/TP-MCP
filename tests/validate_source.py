@@ -376,3 +376,8 @@ assert "OptionalLightingOps.Run(action,a)" in (pkg/"Editor/IntegrationOps.cs").r
 assert "bakery_start" in catalog and "lighting_bind_audiolink" in catalog
 assert "bakery" not in manifest["dependencies"] and "red.sim.lightvolumes" not in manifest["dependencies"]
 print("0.21.0 optional lighting source guards passed (source only).")
+
+# Deferred Bakery dispatch and uncertain-state interlock.
+for needle in ["ObserveBakery", "EditorApplication.delayCall", "NeedsReview", "ReviewUnknownLocally", "scene.handle!=job.Value<int>", "renderSettingsBounces", "LightVolumeManager"]:
+    assert needle in lighting,needle
+assert "BakeryObservationNeverInventsCompletion" in (pkg/"Tests/Editor/CatalogTests.cs").read_text(encoding="utf-8")

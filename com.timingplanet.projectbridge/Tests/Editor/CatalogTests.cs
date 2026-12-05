@@ -33,6 +33,21 @@ namespace TimingPlanet.ProjectBridge.Tests
             }
         }
 
+        [TestCase("queued", false, false, false, 1000, "queued")]
+        [TestCase("dispatching", false, false, false, 1000, "dispatching")]
+        [TestCase("awaiting_activity", false, false, false, 119, "awaiting_activity")]
+        [TestCase("awaiting_activity", false, false, false, 121, "no_activity_observed")]
+        [TestCase("awaiting_activity", true, false, false, 121, "running")]
+        [TestCase("running", false, true, false, 1, "idle_without_completion_event")]
+        [TestCase("running", false, true, true, 1, "completion_event_observed")]
+        [TestCase("running", true, true, true, 1, "running")]
+        [TestCase("running", null, true, true, 121, "busy_state_unknown")]
+        [TestCase("reviewed_unknown", false, false, false, 1000, "reviewed_unknown")]
+        public void BakeryObservationNeverInventsCompletion(string state,bool? busy,bool sawRunning,bool completion,int elapsed,string expected)
+        {
+            Assert.AreEqual(expected,OptionalLightingOps.ObserveBakery(state,busy,sawRunning,completion,elapsed));
+        }
+
         [Test]
         public void LightingDescriptionPointsToEnvironmentBake()
         {

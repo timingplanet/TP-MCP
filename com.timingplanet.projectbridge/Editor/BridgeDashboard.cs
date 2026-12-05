@@ -245,6 +245,7 @@ namespace TimingPlanet.ProjectBridge
             Text(c,"VRC Light Volumes: "+(lighting.Value<string>("light_volumes_version")??"Not installed"));
             Text(c,"AudioLink: "+(lighting.Value<string>("audiolink_version")??"Not installed"));
             Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Volume baking/atlas generation is not automated.",true);
+            if(OptionalLightingOps.NeedsReview){Text(c,"Bakery outcome uncertain; inspect the vendor UI before acknowledging.",true);c.Add(ButtonOf("Review unknown Bakery outcome",()=>{OptionalLightingOps.ReviewUnknownLocally();RefreshPage();}));}
             c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));
             c.Add(ButtonOf("VRC Light Volumes documentation",()=>Application.OpenURL("https://github.com/REDSIM/VRCLightVolumes")));
             c=Card(body,"Models provided by Sketchfab");ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Search public or authenticated model metadata. Downloads/imports are not implemented.",true);
