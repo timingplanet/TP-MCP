@@ -1,6 +1,17 @@
 # TP-MCP 0.20.1 — VRChat-first Unity MCP
 
-TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP server, maintained by TimingPlanet. It connects local MCP clients to Unity for VRChat world and avatar authoring. This is a **source candidate**, not a public release. See [RELEASE-GATES.md](RELEASE-GATES.md) for evidence and outstanding gates, [TESTING.md](TESTING.md) for focused verification, and [CLAUDE-HANDOFF.md](CLAUDE-HANDOFF.md) for independent review context. Historical capability descriptions and design decisions are preserved in [docs/archive/0.19.1-README.md](docs/archive/0.19.1-README.md); their historical validation claims are not current status.
+TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP server, maintained by TimingPlanet. It connects local MCP clients to Unity for VRChat world and avatar authoring. [0.20.1 is available as a public preview](https://github.com/timingplanet/TP-MCP/releases/tag/v0.20.1), not a stable 1.0 release. Final live qualification remains pending. See [RELEASE-GATES.md](RELEASE-GATES.md) for evidence and outstanding gates, [TESTING.md](TESTING.md) for focused verification, and [CLAUDE-HANDOFF.md](CLAUDE-HANDOFF.md) for independent review context. Historical capability descriptions and design decisions are preserved in [docs/archive/0.19.1-README.md](docs/archive/0.19.1-README.md); their historical validation claims are not current status.
+
+## Contributors
+
+| Contributor | Role |
+| --- | --- |
+| [TimingPlanet](https://github.com/timingplanet) | Founder, owner and maintainer |
+| [ChatGPT / GPT](https://chatgpt.com/) (OpenAI) | Architecture, implementation and release coordination |
+| [Claude](https://claude.ai/) (Anthropic) | Independent review, implementation and automated tests |
+| [Codex](https://github.com/openai/codex) (OpenAI) | Live Unity qualification and regression testing |
+
+See [CONTRIBUTORS.md](CONTRIBUTORS.md) for detailed credits and commit attribution guidance. TP-MCP is independent and is not officially maintained or endorsed by OpenAI or Anthropic.
 
 ## Install and connect
 
@@ -9,7 +20,7 @@ TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP ser
 3. Open Tools > TP-MCP > Control Center. Check the project folder and listener port. Connections > Configure Codex writes the legacy entry with a backup. For Claude Code, use the command copied from Connections. Keep the private endpoint local; it contains a secret token. Use it exactly as copied, with host `127.0.0.1` (not `localhost`). No Python or CLI is required for normal Unity operation.
 4. Fully reconnect/re-add the MCP client connection and start a new session after installing or changing extension access. Check `project.status` for the correct project and version, and `project.schema` for current definitions. One default Codex entry points at one project; use distinct ports and unique client entries manually for simultaneous Unity projects. Stop a server before changing its port. If port binding fails, inspect other Unity instances.
 
-For VCC local/hosted installation and releases, see [PUBLISHING.md](PUBLISHING.md). The package-only ZIP under `dist/` is distinct from the outer development ZIP. VCC install and hosted updates are not yet live-qualified or published.
+For VCC local/hosted installation and releases, see [PUBLISHING.md](PUBLISHING.md). The package-only ZIP under `dist/` is distinct from the outer development ZIP. The GitHub preview release is published; VCC distribution and the in-editor update workflow are not yet live-qualified.
 
 ## Capabilities and limitations
 
@@ -47,6 +58,6 @@ If direct tools are not visible in a client, `project` with `action:"extension_c
 
 ## Development
 
-The package is editor-only. Optional dependencies are detected rather than required; the only declared UPM dependency is Newtonsoft JSON 3.0.2. Run `python tests/validate_source.py`, `python -m unittest discover -s tests -p 'test_*.py'`, and `python tools/build_vpm.py --output dist` from the source root. Static and packaging checks are not a Unity C# compile or live qualification. See current test instructions before release. No GitHub repository or release has been created by this archive.
+The package is editor-only. Optional dependencies are detected rather than required; the only declared UPM dependency is Newtonsoft JSON 3.0.2. Run `python tests/validate_source.py`, `python -m unittest discover -s tests -p 'test_*.py'`, and `python tools/build_vpm.py --output dist` from the source root. Static and packaging checks are not a Unity C# compile or live qualification. See current test instructions before release. The public source and preview releases are hosted on GitHub.
 
 **EditMode tests.** `Tests/Editor` holds behavioral NUnit tests for argument validation, version comparison, release parsing, asset path guards, extension registration, the Codex TOML patcher and transport admission. The assembly is constrained to `UNITY_INCLUDE_TESTS`, references only the editor package and the Unity Test Framework, is never auto-referenced, and adds no runtime or build dependency. The tests never write files, read user configuration or touch project assets. To run them, make sure `com.unity.test-framework` is installed, add `"testables": ["com.timingplanet.projectbridge"]` to `Packages/manifest.json` if the tests do not appear (needed for packages that are not embedded), then use Window > General > Test Runner > EditMode.
