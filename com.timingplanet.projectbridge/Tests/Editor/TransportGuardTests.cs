@@ -1,5 +1,9 @@
 using System;
 using System.Net;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
@@ -55,6 +59,50 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual("host_mismatch", body.Value<string>("reason"));
             StringAssert.Contains("http://127.0.0.1:8765/mcp/<token>/", body.Value<string>("hint"));
             StringAssert.DoesNotContain("attacker", body.ToString());
+        }
+
+        [TestCase("application/json",true)]
+        [TestCase("Application/JSON; charset=UTF-8",true)]
+        [TestCase("application/json; charset=\"utf-8\"",true)]
+        [TestCase("application/json; charset=iso-8859-1",false)]
+        [TestCase("application/jsonx",false)]
+        [TestCase("text/plain",false)]
+        [TestCase(null,false)]
+        public void AcceptsOnlyJsonMediaType(string value,bool expected)
+        {
+            Assert.AreEqual(expected,RequestGuard.IsJsonContentType(value));
+        }
+
+        [Test]
+        public async Task ReadsBoundedUtf8Body()
+        {
+            using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("test")))
+                Assert.AreEqual("test",await RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2)));
+        }
+
+        [Test]
+        public void RejectsOversizedAndMalformedUtf8()
+        {
+            using(var stream=new MemoryStream(new byte[]{1,2,3}))
+                Assert.ThrowsAsync<InvalidDataException>(async()=>{await RequestGuard.ReadBody(stream,2,TimeSpan.FromSeconds(2));});
+            using(var stream=new MemoryStream(new byte[]{0xc3,0x28}))
+                Assert.ThrowsAsync<DecoderFallbackException>(async()=>{await RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2));});
+        }
+
+        private sealed class StalledStream : MemoryStream
+        {
+            internal readonly TaskCompletionSource<int> Read=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            public override Task<int> ReadAsync(byte[] buffer,int offset,int count,CancellationToken cancellationToken)=>Read.Task;
+        }
+        [Test]
+        public void StalledBodyTimesOutWithoutAwaitingRead()
+        {
+            using(var stream=new StalledStream())
+            {
+                Assert.ThrowsAsync<TimeoutException>(async()=>{await RequestGuard.ReadBody(stream,1024,TimeSpan.FromMilliseconds(50));});
+                Assert.IsFalse(stream.Read.Task.IsCompleted);
+                stream.Read.TrySetResult(0);
+            }
         }
 
         [Test]

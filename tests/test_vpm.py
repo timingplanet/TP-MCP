@@ -18,7 +18,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError): vpm.package_bytes(vpm.PACKAGE,out)
             self.assertEqual(z.read_bytes(),b'changed')
     def test_listing_and_preservation(self):
-        m=json.loads((vpm.PACKAGE/'package.json').read_text()); old=copy.deepcopy(m); old['version']='0.7.0'
+        m=json.loads((vpm.PACKAGE/'package.json').read_text(encoding='utf-8')); old=copy.deepcopy(m); old['version']='0.7.0'
         base='https://example.invalid/index.json'; dl='https://example.invalid/bridge.zip'; email='maintainer@example.invalid'
         first=vpm.make_listing(old,'a'*64,base,dl,email)
         second=vpm.make_listing(m,'b'*64,base,dl,email,first)

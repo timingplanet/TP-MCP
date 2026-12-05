@@ -42,19 +42,33 @@ def package_bytes(package, output):
         if tmp.exists(): tmp.unlink()
     return manifest, dest, hashlib.sha256(dest.read_bytes()).hexdigest()
 
-def make_listing(manifest, digest, listing_url, download_url, email, previous=None):
+def make_listing(manifest, digest, listing_url, download_url, email, previous=None, *, channel=None):
     https_url(listing_url); https_url(download_url)
     if not urlsplit(download_url).path.lower().endswith('.zip'):
         raise ValueError('Download URL must point directly to the package ZIP')
     if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
         raise ValueError('Provide a real maintainer contact email for publication')
-    listing = copy.deepcopy(previous) if previous is not None else {'name':'TimingPlanet - TP-MCP','id':REPO_ID,'url':listing_url,'author':'TimingPlanet','packages':{}}
-    if listing.get('id') != REPO_ID or listing.get('url') != listing_url or not isinstance(listing.get('packages'), dict):
+    if not re.fullmatch(r'[0-9a-f]{64}', digest):
+        raise ValueError('Expected lowercase SHA-256 digest')
+    version=manifest['version']
+    preview=version.startswith('0.') or '-' in version
+    if channel not in (None,'preview','stable'):
+        raise ValueError('Unknown listing channel')
+    if channel=='stable' and preview:
+        raise ValueError('Pre-1.0 and prerelease versions cannot enter the stable feed')
+    if channel=='preview' and not preview:
+        raise ValueError('Stable versions belong in the stable feed')
+    repo_id=REPO_ID+'.preview' if channel=='preview' else REPO_ID
+    name='TimingPlanet - TP-MCP (Preview)' if channel=='preview' else 'TimingPlanet - TP-MCP'
+    listing = copy.deepcopy(previous) if previous is not None else {'name':name,'id':repo_id,'url':listing_url,'author':email,'packages':{}}
+    if listing.get('id') != repo_id or listing.get('url') != listing_url or not isinstance(listing.get('packages'), dict):
         raise ValueError('Existing listing identity or URL does not match')
     release = copy.deepcopy(manifest)
     release['author']['email'] = email
     release['url'] = download_url
     release['zipSHA256'] = digest
+    if channel is not None:
+        release['changelogUrl']='https://github.com/timingplanet/TP-MCP/releases/tag/v'+version
     versions = listing['packages'].setdefault(release['name'], {'versions':{}})['versions']
     if release['version'] in versions and versions[release['version']] != release:
         raise ValueError('Published version differs; never silently replace an existing version')
@@ -66,6 +80,7 @@ def main():
     p.add_argument('--output', type=pathlib.Path, default=ROOT / 'dist')
     p.add_argument('--listing-url'); p.add_argument('--download-url'); p.add_argument('--author-email')
     p.add_argument('--previous-listing', type=pathlib.Path)
+    p.add_argument('--channel', choices=['preview','stable'], default='preview')
     a = p.parse_args()
     try:
         opts = [a.listing_url, a.download_url, a.author_email]
@@ -76,7 +91,7 @@ def main():
             index = a.output / 'index.json'
             previous_path = a.previous_listing or (index if index.exists() else None)
             previous = json.loads(previous_path.read_text(encoding='utf-8')) if previous_path else None
-            listing = make_listing(manifest, digest, *opts, previous=previous)
+            listing = make_listing(manifest, digest, *opts, previous=previous, channel=a.channel)
             if index.exists() and previous_path != index:
                 existing = json.loads(index.read_text(encoding='utf-8'))
                 for package, entry in existing['packages'].items():

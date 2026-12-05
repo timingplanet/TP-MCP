@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../com.timingplanet.projectbridge/Editor/RequestGuard.cs" Link="Production/RequestGuard.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Editor/EditorWake.cs" Link="Production/EditorWake.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Editor/ClientConfig.cs" Link="Production/ClientConfig.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Editor/ReleaseUpdates.cs" Link="Production/ReleaseUpdates.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Tests/Editor/TransportGuardTests.cs" Link="Fixtures/TransportGuardTests.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Tests/Editor/ClientConfigTests.cs" Link="Fixtures/ClientConfigTests.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Tests/Editor/ReleaseVersionTests.cs" Link="Fixtures/ReleaseVersionTests.cs" />
+  </ItemGroup>
+</Project>

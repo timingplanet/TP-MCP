@@ -1,0 +1,53 @@
+name: Verify published VCC listing
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact already published tag, e.g. v0.21.0
+        required: true
+        type: string
+      channel:
+        description: Listing channel
+        required: true
+        type: choice
+        options:
+          - preview
+          - stable
+        default: preview
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch public release and exact package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+          AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${AUTHOR_EMAIL:?Configure a public maintainer email in VPM_AUTHOR_EMAIL}"
+          python -c 'import sys; sys.path.insert(0,"tools"); from verify_published_listing import version_from_tag; version_from_tag(sys.argv[1])' "$RELEASE_TAG"
+          [[ "$GITHUB_REPOSITORY" == "timingplanet/TP-MCP" || "$GITHUB_REPOSITORY" == "TimingPlanet/TP-MCP" ]]
+          mkdir -p published-release
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > published-release/release.json
+          archive="com.timingplanet.projectbridge-${RELEASE_TAG#v}.zip"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir published-release
+          previous=docs/index.json
+          if [[ "$CHANNEL" == "preview" ]]; then previous=docs/preview/index.json; fi
+          args=()
+          if [[ -f "$previous" ]]; then args+=(--previous-listing "$previous"); fi
+          python tools/verify_published_listing.py --archive "published-release/$archive" --metadata published-release/release.json --tag "$RELEASE_TAG" --channel "$CHANNEL" --author-email "$AUTHOR_EMAIL" --output listing-staging/index.proposed.json "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-vcc-listing-proposal
+          path: listing-staging/index.proposed.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,4 +1,4 @@
-# TP-MCP 0.20.1 — VRChat-first Unity MCP
+# TP-MCP 0.21.0 — VRChat-first Unity MCP (development)
 
 TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP server, maintained by TimingPlanet. It connects local MCP clients to Unity for VRChat world and avatar authoring. This is a **source candidate**, not a public release. See RELEASE-GATES.md, TESTING.md and CLAUDE-HANDOFF.md in the full development source archive for current evidence, testing and review context.
 
@@ -10,6 +10,10 @@ TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP ser
 4. Fully reconnect/re-add the MCP client connection and start a new session after installing or changing extension access. Check `project.status` for the correct project and version, and `project.schema` for current definitions. One default Codex entry points at one project; use distinct ports and unique client entries manually for simultaneous Unity projects. Stop a server before changing its port. If port binding fails, inspect other Unity instances.
 
 For VCC local/hosted installation and releases, see PUBLISHING.md in the full source archive. The package-only ZIP under `dist/` is distinct from the outer development ZIP. VCC install and hosted updates are not yet live-qualified or published.
+
+## Experimental lighting expansion
+
+Use `integrations.lighting_status` (tool `integrations`, action `lighting_status`) to discover optional Bakery and VRC Light Volumes capabilities. Live tests demonstrated Bakery 1.98 authoring, lightmaps and reflections, Light Volumes 3.0.1 Progressive volume baking and Udon backing synchronization, and AudioLink 3.1.2 authoring. Probe-only completion may require local review. Direct atlas/shadow automation is disabled; Bakery cancellation and runtime AudioLink remain unqualified. See the full source repository at https://github.com/timingplanet/TP-MCP for the current lighting documentation.
 
 ## Capabilities and limitations
 

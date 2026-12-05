@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.20.1 — hardening patch (source candidate, unreleased)
+## 0.21.0 — lighting expansion (preview candidate, unpublished)
+
+- Optional Bakery component discovery, guarded authoring and experimental tracked lightmap/probe/reflection-probe dispatch using vendor public APIs.
+- Optional VRC Light Volumes component authoring, supported serialized configuration and AudioLink target binding. Unity Progressive volume output was verified with Light Volumes 3.0.1. Direct MCP atlas and shadow automation is disabled pending reliable asynchronous lifecycle tracking; use the vendor Inspector.
+- Lighting capability diagnostics in the existing Integrations dashboard and 35-tool catalog; no new required package dependencies.
+- Includes qualification follow-up for CoreModule reference candidates, NDMF preview diagnostics and explicit UTF-8 validation. NDMF additive preview remains a bake blocker, not a proven isolation fix.
+
+- Matched Bakery volume settings to the installed serialized API and exposed AudioLink enum options. Optional UdonSharp lighting writes use the SDK proxy and backing behaviour.
+- Added scene readiness and generated texture diagnostics. Addressed duplicate UnityEngine type definitions seen in live trusted C# compilation by selecting modular references.
+
+- Bound the deferred Bakery dispatch window so a stale queued job cannot start when Unity regains focus.
+
+- Live qualification: Bakery 1.98 authoring/lightmaps/reflections and mutual exclusion, Light Volumes 3.0.1 Progressive texture/atlas generation and Udon backing values, AudioLink 3.1.2 authoring and invalid-band rejection, and trusted C# static-flags execution passed. Probe-only completion and runtime audio remain unqualified.
+
+- Release hardening: bounded HTTP handler admission and total request-body deadline, strict JSON media type and UTF-8 validation, and portable C# behavioral tests linked to production sources on Windows/Linux CI. Unity transport smoke remains outstanding.
+
+## 0.20.1 — hardening patch (published preview)
 
 Scope approved by the maintainer: background responsiveness, localhost/Host diagnostics, EditMode tests, documentation and description fixes, plus two small corrections (invalid scene handle in the bake gate, extension registration diagnostics). No new tools, actions or permissions. All 35 built-in tools, the package ID `com.timingplanet.projectbridge`, MCP server name `project-bridge`, assembly name, every existing Unity `.meta` GUID, EditorPrefs keys, token, port and Codex config format are unchanged. Licence remains MIT.
 

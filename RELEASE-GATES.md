@@ -24,3 +24,51 @@ Evidence below comes from the user's live QA reports for earlier versions, not a
 0.20.0 source changes: preview-aware bake gate, live catalog hash and extension fallback, additional targeted editor compilation references, tracked explicit compile request, project identity and connection guidance, docs consolidation. All require live confirmation. Prior two dirty shaders remained unsaved during cleanup; conservative dependency guards are intentional. The QA project may retain prior generated assets.
 
 Before RC/stable: compile 0.20.1 in Unity 2022.3.22f1 and pass its EditMode tests; qualify background responsiveness; qualify direct extension invocation and local permission revocation, isolated bake (or explicitly disable/de-scope unqualified automation), exact editor-reference reproduction and compile tracking, independent review, package installation and update path. Document runtime graph limits, ClientSim warning, optional integrations and unsandboxed trusted features. No published repository or feed yet; no credentials or real project content in source releases.
+
+## 0.20.1 public preview — autonomous live qualification update
+
+- Installed Unity 2022.3.22f1 / SDK 3.10.6; all 35 built-ins matched the live catalog. Existing sample extension executed via `project.extension_call` and was rejected in Play Mode. Direct discovery/execution, duplicate registration and exception behavior still need wire evidence.
+- 25/25 status calls succeeded: client median/p95/max 196/224/231 ms; server queue median/max 82.7/95.8 ms; 23 wake / 1 update executions; zero pre-start cancellation or unknown-result deltas. Window state unverified. This is not four-state responsiveness qualification.
+- Four Python packaging tests and 126 local manifest entries passed. Unity EditMode runner was unavailable; raw transport probes could not reach the local listener. No new reload was observed. `project.compile` ended `idle_without_terminal_event` rather than establishing a no-op or reload.
+- GitHub v0.20.1 is published as a prerelease. Hosted ZIP digest independently verified via release metadata: `277bb870ceb8e36de288286fcb26f34a20280b8b82b1dfae3897bf5933bbe932`. Live Unity update discovery and VCC remain open.
+- Trusted editor API compilation still returned CS0012 for UnityEngine.CoreModule. Pending source change adds explicit engine module candidates and diagnostics; live retest required.
+- NDMF 1.15.1 opens its own additive preview scene and exposes `NDMFPreviewSceneManager.IsPreviewScene(Scene)`. Unity-native preview classification alone cannot identify it. Pending source change reports the package identity while deliberately retaining the global bake block; no bake lifecycle is qualified. Investigate isolation or document the unsupported combination before claiming full bake support.
+- Follow-up source changes are candidates, not a new published release or Unity-tested fixes. The tagged 0.20.1 ZIP remains unchanged.
+
+## 0.21.0 lighting development branch gates
+
+- Compile on Unity 2022.3.22f1 with no optional packages installed first; 35 tools and existing native lighting behavior must remain available.
+- Verify actual Bakery API signatures, component field types, no concurrent native/external bake, overwrite acknowledgements, single-scene guard, all three dispatch modes, completion evidence and error/reload handling on a disposable project. No cancel support claimed.
+- Test Light Volumes authoring, manager uniqueness, scene IDs, allowlisted values, point/spot/area type selection, and AudioLink binding with the installed package. Verify native inspector values and actual Udon proxy/runtime behavior separately. No volume atlas/bake automation claimed yet.
+- Existing NDMF additive-preview rejection is intentional. No automatic package scene closure. Complete remaining 0.20.1 live gates or explicitly de-scope them.
+
+## 0.21.0 lighting follow-up
+
+- Live baseline: Unity 2022.3.22f1 with SDK Worlds and Base 3.10.6, 35 built-in tools, Bakery public render entry points and VRC Light Volumes 3.0.1. AudioLink was absent during qualification.
+- The baseline trusted editor job returned CS0433 for GameObject and other core types. Rerun the exact GameObjectUtility static-flags snippet with the revised modular reference list, then confirm actual execution.
+- Scene isolation correctly rejected a dirty active scene. Qualify native and Bakery bake completion, output assets and mutual exclusion in a clean disposable scene. Qualify Light Volumes authoring and Udon backing sync, atlas/volume/shadow lifecycle, and AudioLink runtime separately.
+
+- Final live retest of the revised trusted compiler passed: the static-flags snippet compiled without warnings or errors and returned LightmapStatic. A new regression guard expires Bakery requests that remain queued in a background editor for 30 seconds; live-test the expiry on the final package.
+
+- Bakery 1.98 created a lightmap and a reflection-probe asset with completion events. A probe-only job reported idle without its completion event after the renderer fell back to OptiX9; the probe asset was rewritten and four probes were present. Both native/Bakery concurrency directions rejected overlap.
+- Light Volumes 3.0.1 generated six volume textures and an atlas via the tracked Unity Progressive bake. The public editor API also produced a spot-shadow asset. Retest the new MCP atlas and shadow actions live before promoting them beyond experimental.
+
+## 0.21.0 preview feature freeze
+
+Maintainer-supplied live Codex evidence: Unity 2022.3.22f1, SDK Worlds/Base 3.10.6, eeb9797 loaded with 35 built-ins and zero compile errors/warnings. Trusted static-flags compilation and execution returned LightmapStatic. Disposable scene isolation, Bakery 1.98 authoring, GI bounces readback, lightmaps and reflection assets with completion events, native/Bakery mutual exclusion passed. Probe-only rendering rewrote its asset and produced four probes without the tracked completion event; retain local review. Bakery documents OnFinishedProbes for Legacy probes, not all probe modes.
+
+Light Volumes 3.0.1 regular/additive/point/spot/area authoring and duplicate manager rejection passed; backing Udon intensity matched 0.5. Progressive generated six volume textures and an 8 x 8 x 27 atlas. Vendor shadow API produced a spot shadow. Direct wrapper actions are disabled for release pending safe async tracking, not advertised as working. Standalone and Bakery-backed volume baking remain experimental. AudioLink 3.1.2 prefab placement, binding, Treble band, smoothing and response readback, backing UdonBehaviour and invalid-band rejection passed; runtime response unqualified.
+
+0813905 compiled offline; Windows/Ubuntu CI passed (47553686081, 4 Python tests, 131 manifest entries). No Unity EditMode tests ran: runner could not determine home directory. Final release-preparation changes need CI and a focused Unity smoke when available; no claim of final-package live verification.
+
+Stable 1.0 gates: VCC install/upgrade/rollback and update discovery; clean project compile and Unity EditMode execution; targeted permissions, trusted C# and raw transport review; native bake lifecycle/cancel/detach and uncertain results; extension discovery limitations; documentation and release checks. Disable or document unqualified optional operations rather than block unrelated functionality. No public stable feed until approved.
+
+## Transport hardening and portable behavioral gate
+
+The loopback listener, token route, Origin/Host rejection, separate local permissions and non-sandboxed trusted C# model are retained. New limits bound scheduled HTTP handlers to 96, and request-body reads to a total ten-second deadline and 1 MiB. Invalid UTF-8 and non-JSON media types are rejected before editor dispatch. Saturated or stalled HTTP contexts are aborted; health is not guaranteed reachable during handler saturation. No claim of denial-of-service resistance against arbitrary local processes or Unity runtime qualification. Live slow-body, saturation, rotation and reload behavior remain to be smoke-tested.
+
+The portable .NET 8 NUnit harness links the actual RequestGuard, ClientConfig, EditorWake/LatencyWindow and ReleaseUpdates source and their existing pure fixtures, with throwing shims for Unity-only entry points. CI runs these in both OS jobs. This is not Unity compilation, Unity EditMode execution, HTTP listener integration testing, Windows native wake qualification, or live update discovery. No tests call the real Codex config writer or make network requests.
+
+## Published archive portability gate
+
+The verified listing proposal now rejects Windows device names, invalid path characters, dot and empty path segments, trailing dots/spaces, non-regular ZIP entries, case/Unicode-normalization aliases, and file/directory collisions. This is an archive inspection gate, not proof of installation in VCC. Keep preview and stable hosting unpublished until the maintainer approves a public contact and the release.

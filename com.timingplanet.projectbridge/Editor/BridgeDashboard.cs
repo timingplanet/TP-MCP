@@ -240,6 +240,21 @@ namespace TimingPlanet.ProjectBridge
             c=Card(body,"Powered by Poly Haven");Text(c,PolyHavenOps.Enabled?"Network access enabled":"Network access disabled");c.Add(ButtonOf("Open asset library",()=>ShowPage("Asset library"),true));
             c=Card(body,"Installed tool extensions");Text(c,"Available extension tools: "+BridgeExtensions.Count);foreach(string name in BridgeExtensions.Names)Text(c,name);foreach(string issue in BridgeExtensions.Issues)Text(c,issue);c.Add(ButtonOf("Manage permissions",()=>ShowPage("Permissions")));
             c=Card(body,"Optional VRChat packages");foreach(var entry in IntegrationOps.Status())Text(c,entry.Value<string>("integration")+": "+(entry.Value<bool>("installed")?entry.Value<string>("version"):"Not installed"));Text(c,"Use integrations MCP actions for package components, prefabs and Modular Avatar merge animator authoring.",true);
+            c=Card(body,"Lighting integrations (experimental)");var lighting=(JObject)OptionalLightingOps.Run("lighting_status",new JObject());
+            Text(c,"Unity Progressive: built in");Text(c,"Bakery: "+(lighting.Value<bool>("bakery_detected")?"Detected":"Not detected"));
+            Text(c,"VRC Light Volumes: "+(lighting.Value<string>("light_volumes_version")??"Not installed"));
+            Text(c,"AudioLink: "+(lighting.Value<string>("audiolink_version")??"Not installed"));
+            var readiness=lighting["scene_readiness"];
+            Text(c,"Loaded scenes: "+readiness.Value<int>("normal_loaded_scene_count")+" | Active scene dirty: "+readiness.Value<bool>("dirty"));
+            Text(c,"Managers: "+readiness.Value<int>("manager_count")+" | Volumes: "+readiness.Value<int>("volume_count")
+                +" | Invalid manager references: "+readiness.Value<int>("invalid_manager_references")
+                +" | Bake-enabled volumes missing textures: "+readiness.Value<int>("bake_enabled_volumes_missing_textures"));
+            var bakery=(JObject)OptionalLightingOps.Run("bakery_status",new JObject());
+            Text(c,"Tracked Bakery job: "+(bakery["job"]?.Value<string>("state")??"None"));
+            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Progressive bakes can generate volumes and an atlas. Direct atlas and shadow actions are disabled pending safe lifecycle qualification.",true);
+            if(OptionalLightingOps.NeedsReview){Text(c,"Bakery outcome uncertain; inspect the vendor UI before acknowledging.",true);c.Add(ButtonOf("Review unknown Bakery outcome",()=>{OptionalLightingOps.ReviewUnknownLocally();RefreshPage();}));}
+            c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));
+            c.Add(ButtonOf("VRC Light Volumes documentation",()=>Application.OpenURL("https://github.com/REDSIM/VRCLightVolumes")));
             c=Card(body,"Models provided by Sketchfab");ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Search public or authenticated model metadata. Downloads/imports are not implemented.",true);
             Text(c,SketchfabCredential.Get()==null?"No personal API token configured":"Personal API token configured (hidden)",true);
             Text(c,SketchfabCredential.PersistentAvailable?"Stored in Windows Credential Manager, outside your Unity project.":"Session only: token must be reentered after domain reload.",true);
@@ -306,9 +321,11 @@ namespace TimingPlanet.ProjectBridge
             c.Add(ButtonOf("Check for updates",()=>{ReleaseUpdates.Check(true);Tick();},true));
             c.Add(ButtonOf("Open GitHub releases",()=>Application.OpenURL(ReleaseUpdates.Repository+"/releases")));
             c=Card(body,"Creator Companion / package management");
-            Text(c,"Planned public VCC repository: "+ReleaseUpdates.Listing,true);
-            Text(c,"Only add this URL once published. Stop MCP work, save your project, close Unity, and select a version in Creator Companion. Disk-installed packages must be migrated deliberately; never install a second copy.");
-            c.Add(ButtonOf("Copy VCC repository URL",()=>Copy(ReleaseUpdates.Listing)));
+            Text(c,"Preview VCC repository (planned): "+ReleaseUpdates.PreviewListing,true);
+            Text(c,"Stable VCC repository (planned): "+ReleaseUpdates.Listing,true);
+            Text(c,"Add only the appropriate channel once hosted. Do not add both feeds before migration is qualified. Stop MCP work, save your project, close Unity, and select a version in Creator Companion. Never install a second copy.");
+            c.Add(ButtonOf("Copy preview VCC URL",()=>Copy(ReleaseUpdates.PreviewListing)));
+            c.Add(ButtonOf("Copy VCC repository URL (stable)",()=>Copy(ReleaseUpdates.Listing)));
             c.Add(ButtonOf("Open VCC setup instructions",()=>Application.OpenURL("https://vcc.docs.vrchat.com/guides/community-repositories/")));
             c.Add(ButtonOf("Open Package Manager",()=>EditorApplication.ExecuteMenuItem("Window/Package Manager")));
             live=new VisualElement();body.Add(live);

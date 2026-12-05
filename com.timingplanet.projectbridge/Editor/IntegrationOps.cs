@@ -12,7 +12,7 @@ namespace TimingPlanet.ProjectBridge
     // Optional integrations: package-backed inspection and native Unity placement; no private build hooks.
     internal static class IntegrationOps
     {
-        static readonly Dictionary<string,string> Packages=new Dictionary<string,string>{{"modular_avatar","nadena.dev.modular-avatar"},{"vrcfury","com.vrcfury.vrcfury"},{"audiolink","com.llealloo.audiolink"},{"ndmf","nadena.dev.ndmf"}};
+        static readonly Dictionary<string,string> Packages=new Dictionary<string,string>{{"modular_avatar","nadena.dev.modular-avatar"},{"vrcfury","com.vrcfury.vrcfury"},{"audiolink","com.llealloo.audiolink"},{"ndmf","nadena.dev.ndmf"},{"light_volumes","red.sim.lightvolumes"}};
         static string Package(JObject a){string key=ToolCatalog.Required(a,"integration");if(!Packages.TryGetValue(key,out string id))throw new ArgumentException("Unknown integration");return id;}
         static string Root(string id)=>"Packages/"+id+"/";
         static bool Installed(string id)=>UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Any(p=>p.name==id);
@@ -38,6 +38,7 @@ namespace TimingPlanet.ProjectBridge
         {
             if(action=="status")return new JObject{["integrations"]=Status(),["note"]="Optional packages are not installed automatically"};
             if(action=="ma_merge_animator")return MergeAnimator(a);
+            if(action.StartsWith("lighting_",StringComparison.Ordinal)||action.StartsWith("bakery_",StringComparison.Ordinal))return OptionalLightingOps.Run(action,a);
             string id=Package(a);if(!Installed(id))throw new InvalidOperationException("Optional package not installed: "+id);
             if(action=="components"){
                 IEnumerable<GameObject> scope=a["id"]==null?ToolCatalog.Objects():ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id")).GetComponentsInChildren<Transform>(true).Select(t=>t.gameObject);

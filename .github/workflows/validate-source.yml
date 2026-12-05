@@ -1,0 +1,47 @@
+name: Validate TP-MCP source
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '0'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Preserve repository byte contents
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source manifest
+        run: python -c "import pathlib,hashlib; rows=[line.split('  ',1) for line in pathlib.Path('SHA256SUMS').read_text(encoding='utf-8').splitlines() if line]; bad=[p for h,p in rows if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()!=h]; print(len(rows),'manifest entries;',len(bad),'mismatches'); assert not bad,bad"
+      - name: Static source guards
+        run: python tests/validate_source.py
+      - name: Packaging tests
+        run: python -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Portable C# behavioral tests (not Unity EditMode)
+        run: dotnet test tests/portable/TPMCP.Portable.Tests.csproj --configuration Release --logger "console;verbosity=normal"
+      - name: Build unpublished package and checksum
+        run: python -c "import json,pathlib,sys; sys.path.insert(0,'tools'); import prepare_release as p; m=json.loads((p.PACKAGE/'package.json').read_text(encoding='utf-8')); p.prepare(pathlib.Path('dist'),'v'+m['version'])"
+      - name: Verify archive integrity
+        run: python -c "import pathlib,zipfile; archives=list(pathlib.Path('dist').glob('*.zip')); assert len(archives)==1; z=zipfile.ZipFile(archives[0]); assert z.testzip() is None; assert 'package.json' in z.namelist(); print('Package archive passed')"
+      - name: Upload tested package candidate
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tp-mcp-package-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

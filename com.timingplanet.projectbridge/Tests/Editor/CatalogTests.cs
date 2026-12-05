@@ -8,6 +8,23 @@ namespace TimingPlanet.ProjectBridge.Tests
     // Needs the full Unity-backed catalog. Each Call case fails validation before dispatch.
     public class CatalogTests
     {
+        [TestCase("UnityEngine.dll", true)]
+        [TestCase("UnityEngine.CoreModule.dll", false)]
+        [TestCase("UnityEditor.dll", false)]
+        public void TrustedCodeExcludesOnlyLegacyEngineAggregate(string path, bool legacy)
+        {
+            Assert.AreEqual(legacy, AdvancedCode.IsLegacyEngineReference(path));
+        }
+
+        [Test]
+        public void OptionalLightingEnumUsesInstalledOptionIndices()
+        {
+            Assert.AreEqual(1, OptionalLightingOps.EnumIndex(new JValue(1), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue(-1), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue(2), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue("1"), 2));
+        }
+
         [Test]
         public void CallRejectsBadArgumentsBeforeDispatch()
         {
@@ -31,6 +48,23 @@ namespace TimingPlanet.ProjectBridge.Tests
                 Assert.IsInstanceOf<JObject>(schema["properties"], tool.Value<string>("name"));
                 Assert.IsFalse(string.IsNullOrWhiteSpace(tool.Value<string>("description")), tool.Value<string>("name"));
             }
+        }
+
+        [TestCase("queued", false, false, false, 1000, "queued")]
+        [TestCase("dispatching", false, false, false, 1000, "dispatching")]
+        [TestCase("awaiting_activity", false, false, false, 119, "awaiting_activity")]
+        [TestCase("awaiting_activity", false, false, false, 121, "no_activity_observed")]
+        [TestCase("awaiting_activity", true, false, false, 121, "running")]
+        [TestCase("running", false, true, false, 1, "idle_without_completion_event")]
+        [TestCase("running", false, true, true, 1, "completion_event_observed")]
+        [TestCase("running", true, true, true, 1, "running")]
+        [TestCase("running", null, true, true, 121, "busy_state_unknown")]
+        [TestCase("reviewed_unknown", false, false, false, 1000, "reviewed_unknown")]
+        [TestCase("queued", false, false, false, 29, "queued")]
+        [TestCase("queued", false, false, false, 30, "canceled_before_dispatch")]
+        public void BakeryObservationNeverInventsCompletion(string state,bool? busy,bool sawRunning,bool completion,int elapsed,string expected)
+        {
+            Assert.AreEqual(expected,OptionalLightingOps.ObserveBakery(state,busy,sawRunning,completion,elapsed));
         }
 
         [Test]
