@@ -32,10 +32,13 @@ namespace TimingPlanet.ProjectBridge
         private IVisualElementScheduledItem ticker;
         private Color bg, panel, border, ink, muted, accent, good, warn, bad;
 
+        [MenuItem("Tools/TP-MCP/Control Center")]
         internal static void Open()
         {
             var w = GetWindow<BridgeDashboard>("TP-MCP"); w.minSize = new Vector2(320, 340);
         }
+        [MenuItem("Tools/Project Bridge/Control Center")]
+        private static void OpenLegacy() => Open();
         private void OnDisable() { ticker?.Pause(); ticker = null; if(resizeCallback!=null)rootVisualElement.UnregisterCallback(resizeCallback);resizeCallback=null; }
         public void CreateGUI()
         {
@@ -43,12 +46,12 @@ namespace TimingPlanet.ProjectBridge
             if (!Pages.Contains(page)) page = Pages[0];
             if (assetProvider != "Poly Haven" && assetProvider != "Sketchfab") assetProvider = "Poly Haven";
             dark = EditorGUIUtility.isProSkin;
-            bg = dark ? Hex(0x202020) : Hex(0xF1F1F1); panel = dark ? Hex(0x252525) : Color.white;
-            border = dark ? Hex(0x414141) : Hex(0xD2D2D2); ink = dark ? Hex(0xECECEC) : Hex(0x252525);
-            muted = dark ? Hex(0xB7B7B7) : Hex(0x5A5A5A); accent = dark ? Hex(0x8BCB94) : Hex(0x256737);
-            good = dark ? Hex(0x92D29B) : Hex(0x207442); warn = dark ? Hex(0xEDC282) : Hex(0x875413); bad = dark ? Hex(0xFFAAAA) : Hex(0xA52222);
+            bg = dark ? Hex(0x20242A) : Hex(0xE8EDF1); panel = dark ? Hex(0x2B3139) : Color.white;
+            border = dark ? Hex(0x424B55) : Hex(0xCAD3DB); ink = dark ? Hex(0xE6EDF3) : Hex(0x25313C);
+            muted = dark ? Hex(0xA6B3C0) : Hex(0x536677); accent = dark ? Hex(0x79D6C9) : Hex(0x176D66);
+            good = dark ? Hex(0x91D6A9) : Hex(0x207442); warn = dark ? Hex(0xEDC282) : Hex(0x875413); bad = dark ? Hex(0xFFAAAA) : Hex(0xA52222);
             var root = rootVisualElement; if(resizeCallback!=null)root.UnregisterCallback(resizeCallback); root.Clear(); root.style.flexGrow = 1; root.style.backgroundColor = bg; root.style.color = ink;
-            var head = Row(); Pad(head, 10); head.style.backgroundColor = bg; head.style.flexShrink = 0;
+            var head = Row(); Pad(head, 10); head.style.backgroundColor = panel; head.style.flexShrink = 0;
             head.style.borderBottomWidth=1; head.style.borderBottomColor=border;
             var brand = new VisualElement(); brand.style.flexGrow = 1; brand.style.minWidth = 0;
             brand.Add(LabelOf("TP-MCP", 17, accent, true)); head.Add(brand);
@@ -59,16 +62,16 @@ namespace TimingPlanet.ProjectBridge
             compactPage.tooltip = "Choose a TP-MCP page"; compactPage.RegisterValueChangedCallback(evt => ShowPage(evt.newValue));
             compactBar.Add(compactPage); root.Add(compactBar);
             var workspace = Row(); workspace.style.alignItems=Align.Stretch; workspace.style.flexGrow = 1; workspace.style.minHeight = 0; root.Add(workspace);
-            var navScroll = new ScrollView(ScrollViewMode.Vertical); navScroll.style.flexShrink=0; navScroll.style.width=124; navScroll.style.backgroundColor=bg; navScroll.style.borderRightWidth=1;navScroll.style.borderRightColor=border; workspace.Add(navScroll);
+            var navScroll = new ScrollView(ScrollViewMode.Vertical); navScroll.style.flexShrink=0; navScroll.style.width=124; navScroll.style.backgroundColor=panel; navScroll.style.borderRightWidth=1;navScroll.style.borderRightColor=border; workspace.Add(navScroll);
             nav = new VisualElement(); nav.style.justifyContent=Justify.FlexStart; nav.style.flexGrow=1; Pad(nav, 7); navScroll.Add(nav);
             scroll = new ScrollView(ScrollViewMode.Vertical); scroll.style.flexGrow = 1; scroll.style.minWidth = 0; workspace.Add(scroll);
             body = new VisualElement(); body.style.minWidth = 0; Pad(body, 10); scroll.Add(body);
             noticeBar = Row(); Pad(noticeBar, 8); noticeBar.style.backgroundColor = panel; noticeBar.style.flexShrink = 0;
             noticeLabel = LabelOf("", 12, ink); noticeLabel.style.flexGrow = 1; noticeLabel.style.minWidth = 0; noticeBar.Add(noticeLabel);
             var dismiss = ButtonOf("Dismiss", () => { notice = null; UpdateNotice(); }); dismiss.style.marginLeft = 8; noticeBar.Add(dismiss); root.Add(noticeBar);
-            var footer = Row(); Pad(footer, 5); footer.style.backgroundColor = bg; footer.style.flexShrink = 0;footer.style.borderTopWidth=1;footer.style.borderTopColor=border;
+            var footer = Row(); Pad(footer, 5); footer.style.backgroundColor = panel; footer.style.flexShrink = 0;footer.style.borderTopWidth=1;footer.style.borderTopColor=border;
             var byline = LabelOf("TIMINGPLANET  /  MIT", 10, muted); byline.style.flexGrow = 1; footer.Add(byline);
-            var classic=ButtonOf("Classic view", () => EditorApplication.ExecuteMenuItem("Tools/TP-MCP/Classic Control Center"));classic.style.minHeight=22;footer.Add(classic); root.Add(footer);
+            root.Add(footer);
             Action<float> responsive = width => {
                 bool compact = width < CompactWidth;
                 var mode = compact ? DisplayStyle.Flex : DisplayStyle.None;
@@ -119,7 +122,7 @@ namespace TimingPlanet.ProjectBridge
         private Button ButtonOf(string name, Action action, bool primary=false)
         {
             var b=new Button(()=>Run(action)) { text=name }; b.style.minHeight=25; b.style.flexShrink=1; b.style.marginTop=2; b.style.marginBottom=2; b.style.marginLeft=0; b.style.marginRight=0; b.style.whiteSpace=WhiteSpace.Normal;
-            var fill=primary?(dark?Hex(0x141414):Hex(0xDCE9DD)):(dark?Hex(0x292929):Hex(0xF7F7F7));
+            var fill=primary?(dark?Hex(0x176A60):Hex(0xC9EAE2)):(dark?Hex(0x303B46):Hex(0xF0F4F7));
             b.style.backgroundColor=fill;b.style.color=primary&&dark?Color.white:ink;
             b.style.borderTopWidth=1;b.style.borderBottomWidth=1;b.style.borderLeftWidth=1;b.style.borderRightWidth=1;
             b.style.borderTopColor=border;b.style.borderBottomColor=border;b.style.borderLeftColor=border;b.style.borderRightColor=border;
@@ -143,12 +146,12 @@ namespace TimingPlanet.ProjectBridge
                 if(group!=null){
                     if(name!="Overview"){var line=new VisualElement();line.style.height=1;line.style.backgroundColor=border;line.style.marginTop=6;line.style.marginBottom=6;nav.Add(line);}
                     var section=LabelOf(group,10,muted,true);section.style.marginTop=4;section.style.marginBottom=3;nav.Add(section);}
-                string target=name;bool active=target==page;var fill=active?(dark?Hex(0x353535):Hex(0xE0E8E0)):Color.clear;
+                string target=name;bool active=target==page;var fill=active?(dark?Hex(0x35484D):Hex(0xD5E8E5)):Color.clear;
                 var b=new Button(()=>Run(()=>ShowPage(target))){text=name};b.style.color=ink;b.style.fontSize=12;b.style.unityTextAlign=TextAnchor.MiddleLeft;
                 b.style.paddingLeft=6;b.style.minHeight=25;b.style.marginTop=1;b.style.marginBottom=1;b.style.marginLeft=0;b.style.marginRight=0;b.style.whiteSpace=WhiteSpace.Normal;
                 Outline(b,Color.clear,0);b.style.borderLeftWidth=active?2:0;b.style.borderLeftColor=accent;
                 b.style.backgroundColor=fill;if(active)b.style.unityFontStyleAndWeight=FontStyle.Bold;
-                b.RegisterCallback<MouseEnterEvent>(_=>b.style.backgroundColor=dark?Hex(0x383838):Hex(0xE3E8E3));b.RegisterCallback<MouseLeaveEvent>(_=>b.style.backgroundColor=fill);
+                b.RegisterCallback<MouseEnterEvent>(_=>b.style.backgroundColor=dark?Hex(0x36434B):Hex(0xDCE8EA));b.RegisterCallback<MouseLeaveEvent>(_=>b.style.backgroundColor=fill);
                 nav.Add(b);}
             scroll.scrollOffset=Vector2.zero; RefreshPage();
         }

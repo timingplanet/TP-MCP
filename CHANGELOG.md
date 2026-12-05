@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.2 — Single Control Center and restored palette (unpublished)
+
+- Restore blue-gray surfaces and teal accents with the compact 0.22.1 layout unchanged.
+- Remove the obsolete IMGUI Classic Control Center and its footer button. Both current and legacy menu paths open the same UI Toolkit dashboard.
+- Preserve package identity, dashboard GUID, permissions and all 35 tools. Live palette and full UI review pending.
+
 ## 0.22.1 — Screenshot-driven UI correction (unpublished)
 
 - Keep grouped sidebar at normal docked widths, including the reported 579-pixel window; compact selector only below 400 logical pixels.
