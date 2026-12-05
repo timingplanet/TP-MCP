@@ -6,7 +6,7 @@ manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
 assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.21.0'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 0.20.1: +AssemblyInfo, EditorWake, RequestGuard
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 0.21.0: +OptionalLightingOps
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -106,7 +106,7 @@ assert 'prior.Value<string>("sha256")' in imports and 'nextAssetCheck' in import
 logs=(pkg/'Editor/BridgeLogs.cs').read_text(encoding="utf-8")
 assert logs.index('errorCount++') < logs.index('if (Diagnostics.Count < 300)')
 assert '["error_count"] = errorCount' in logs and 'compilation.Value<int?>("error_count")' in imports
-assert 'Version = "0.20.1"' in server
+assert 'Version = "' + manifest['version'] + '"' in server
 print('0.9.0 input validation, compiler totals, bounded import wait and generation guards passed.')
 
 for guard in ['desired = AutoStart', 'EditorApplication.delayCall += TickServer', 'TickServer();', 'nextStart = now + delay', 'beforeAssemblyReload += BeforeReload', 'shuttingDown = true', 'acceptFailedEpoch', 'response.KeepAlive = false', 'path + "/health"', 'Volatile.Read(ref healthJson)', 'Task.Delay(25000)', 'SessionState.SetString(LifecycleKey', 'Record("reload_begin")', 'Record("listening")']: assert guard in server, guard
