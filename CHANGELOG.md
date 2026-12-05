@@ -7,6 +7,9 @@
 - Lighting capability diagnostics in the existing Integrations dashboard and 35-tool catalog; no new required package dependencies.
 - Includes qualification follow-up for CoreModule reference candidates, NDMF preview diagnostics and explicit UTF-8 validation. NDMF additive preview remains a bake blocker, not a proven isolation fix.
 
+- Matched Bakery volume settings to the installed serialized API and exposed AudioLink enum options. Optional UdonSharp lighting writes use the SDK proxy and backing behaviour.
+- Added scene readiness and generated texture diagnostics. Addressed duplicate UnityEngine type definitions seen in live trusted C# compilation by selecting modular references.
+
 ## 0.20.1 — hardening patch (published preview)
 
 Scope approved by the maintainer: background responsiveness, localhost/Host diagnostics, EditMode tests, documentation and description fixes, plus two small corrections (invalid scene handle in the bake gate, extension registration diagnostics). No new tools, actions or permissions. All 35 built-in tools, the package ID `com.timingplanet.projectbridge`, MCP server name `project-bridge`, assembly name, every existing Unity `.meta` GUID, EditorPrefs keys, token, port and Codex config format are unchanged. Licence remains MIT.

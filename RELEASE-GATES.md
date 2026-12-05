@@ -41,3 +41,9 @@ Before RC/stable: compile 0.20.1 in Unity 2022.3.22f1 and pass its EditMode test
 - Verify actual Bakery API signatures, component field types, no concurrent native/external bake, overwrite acknowledgements, single-scene guard, all three dispatch modes, completion evidence and error/reload handling on a disposable project. No cancel support claimed.
 - Test Light Volumes authoring, manager uniqueness, scene IDs, allowlisted values, point/spot/area type selection, and AudioLink binding with the installed package. Verify native inspector values and actual Udon proxy/runtime behavior separately. No volume atlas/bake automation claimed yet.
 - Existing NDMF additive-preview rejection is intentional. No automatic package scene closure. Complete remaining 0.20.1 live gates or explicitly de-scope them.
+
+## 0.21.0 lighting follow-up
+
+- Live baseline: Unity 2022.3.22f1 with SDK Worlds and Base 3.10.6, 35 built-in tools, Bakery public render entry points and VRC Light Volumes 3.0.1. AudioLink was absent during qualification.
+- The baseline trusted editor job returned CS0433 for GameObject and other core types. Rerun the exact GameObjectUtility static-flags snippet with the revised modular reference list, then confirm actual execution.
+- Scene isolation correctly rejected a dirty active scene. Qualify native and Bakery bake completion, output assets and mutual exclusion in a clean disposable scene. Qualify Light Volumes authoring and Udon backing sync, atlas/volume/shadow lifecycle, and AudioLink runtime separately.

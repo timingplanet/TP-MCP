@@ -8,6 +8,23 @@ namespace TimingPlanet.ProjectBridge.Tests
     // Needs the full Unity-backed catalog. Each Call case fails validation before dispatch.
     public class CatalogTests
     {
+        [TestCase("UnityEngine.dll", true)]
+        [TestCase("UnityEngine.CoreModule.dll", false)]
+        [TestCase("UnityEditor.dll", false)]
+        public void TrustedCodeExcludesOnlyLegacyEngineAggregate(string path, bool legacy)
+        {
+            Assert.AreEqual(legacy, AdvancedCode.IsLegacyEngineReference(path));
+        }
+
+        [Test]
+        public void OptionalLightingEnumUsesInstalledOptionIndices()
+        {
+            Assert.AreEqual(1, OptionalLightingOps.EnumIndex(new JValue(1), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue(-1), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue(2), 2));
+            Assert.Throws<ArgumentException>(() => OptionalLightingOps.EnumIndex(new JValue("1"), 2));
+        }
+
         [Test]
         public void CallRejectsBadArgumentsBeforeDispatch()
         {

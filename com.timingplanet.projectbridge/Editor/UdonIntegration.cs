@@ -20,6 +20,21 @@ namespace TimingPlanet.ProjectBridge
             throw new InvalidOperationException("SDK API unavailable: "+type.FullName+"."+name);
         }
         private static Type Utility => RequireType("UdonSharpEditor.UdonSharpEditorUtility");
+        internal static bool IsProxyType(Type type) => Base != null && Base.IsAssignableFrom(type);
+        internal static Component AddProxy(GameObject go, Type type)
+        {
+            var undoType=RequireType("UdonSharpEditor.UdonSharpUndo");
+            var method=undoType.GetMethods(BindingFlags.Public|BindingFlags.Static).FirstOrDefault(m=>m.Name=="AddComponent"&&m.IsGenericMethodDefinition&&m.GetGenericArguments().Length==1&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType==typeof(GameObject));
+            if(method==null)throw new InvalidOperationException("SDK undoable AddComponent API unavailable");
+            var proxy=method.MakeGenericMethod(type).Invoke(null,new object[]{go}) as Component; if(proxy==null)throw new InvalidOperationException("SDK did not return a proxy");
+            return proxy;
+        }
+        internal static void SyncProxy(Component proxy, Component backing)
+        {
+            Invoke(Utility,"CopyProxyToUdon",proxy);
+            EditorOps.Dirty(proxy);
+            EditorOps.Dirty(backing);
+        }
         internal static Component Backing(Component proxy) => Invoke(Utility,"GetBackingUdonBehaviour",proxy) as Component;
         // Inspect the serialized program rather than assuming a public C# method is an Udon export.
         internal static string ValidateEvent(Component backing,string evt)
@@ -75,11 +90,8 @@ namespace TimingPlanet.ProjectBridge
                 var go=ToolCatalog.FindObject(a.Value<int>("id"));
                 var existing=go.GetComponents(type).OfType<Component>().Where(c=>c!=null).ToArray();
                 if(existing.Length>0) { var c=existing[0]; var b=Backing(c); if(b==null)throw new InvalidOperationException("Existing proxy has no backing UdonBehaviour; repair in SDK inspector before retrying"); return Details(c,b,true); }
-                var undoType=RequireType("UdonSharpEditor.UdonSharpUndo");
                 return EditorOps.Atomic("Attach UdonSharp",()=>{
-                    var method=undoType.GetMethods(BindingFlags.Public|BindingFlags.Static).FirstOrDefault(m=>m.Name=="AddComponent"&&m.IsGenericMethodDefinition&&m.GetGenericArguments().Length==1&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType==typeof(GameObject));
-                    if(method==null)throw new InvalidOperationException("SDK undoable AddComponent API unavailable");
-                    var proxy=method.MakeGenericMethod(type).Invoke(null,new object[]{go}) as Component; if(proxy==null)throw new InvalidOperationException("SDK did not return a proxy");
+                    var proxy=AddProxy(go,type);
                     var backing=Backing(proxy); if(backing==null)throw new InvalidOperationException("SDK did not create a backing UdonBehaviour");
                     var result=Details(proxy,backing,false); EditorOps.Dirty(proxy); EditorOps.Dirty(backing); return result;
                 });
@@ -90,7 +102,7 @@ namespace TimingPlanet.ProjectBridge
             return EditorOps.Atomic("Set UdonSharp fields",()=>{
                 Invoke(Utility,"CopyUdonToProxy",target); var values=a["fields"] as JObject ?? throw new ArgumentException("fields object required"); var so=new SerializedObject(target); Undo.RecordObjects(new Object[]{target,ub},"Set Udon fields");
                 foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); ToolCatalog.AssignProperty(p,item.Value); }
-                so.ApplyModifiedProperties(); Invoke(Utility,"CopyProxyToUdon",target); EditorOps.Dirty(target); EditorOps.Dirty(ub); return Details(target,ub,true);
+                so.ApplyModifiedProperties(); SyncProxy(target,ub); return Details(target,ub,true);
             });
         }
         private static JObject Details(Component proxy,Component backing,bool existed)

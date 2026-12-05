@@ -244,6 +244,13 @@ namespace TimingPlanet.ProjectBridge
             Text(c,"Unity Progressive: built in");Text(c,"Bakery: "+(lighting.Value<bool>("bakery_detected")?"Detected":"Not detected"));
             Text(c,"VRC Light Volumes: "+(lighting.Value<string>("light_volumes_version")??"Not installed"));
             Text(c,"AudioLink: "+(lighting.Value<string>("audiolink_version")??"Not installed"));
+            var readiness=lighting["scene_readiness"];
+            Text(c,"Loaded scenes: "+readiness.Value<int>("normal_loaded_scene_count")+" | Active scene dirty: "+readiness.Value<bool>("dirty"));
+            Text(c,"Managers: "+readiness.Value<int>("manager_count")+" | Volumes: "+readiness.Value<int>("volume_count")
+                +" | Invalid manager references: "+readiness.Value<int>("invalid_manager_references")
+                +" | Bake-enabled volumes missing textures: "+readiness.Value<int>("bake_enabled_volumes_missing_textures"));
+            var bakery=(JObject)OptionalLightingOps.Run("bakery_status",new JObject());
+            Text(c,"Tracked Bakery job: "+(bakery["job"]?.Value<string>("state")??"None"));
             Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Volume baking/atlas generation is not automated.",true);
             if(OptionalLightingOps.NeedsReview){Text(c,"Bakery outcome uncertain; inspect the vendor UI before acknowledging.",true);c.Add(ButtonOf("Review unknown Bakery outcome",()=>{OptionalLightingOps.ReviewUnknownLocally();RefreshPage();}));}
             c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));

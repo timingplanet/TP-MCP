@@ -93,8 +93,31 @@ namespace TimingPlanet.ProjectBridge
                 ["bakery_completion_api"]=t?.GetEvent("OnFinishedFullRender",StaticPublic)?.EventHandlerType==typeof(EventHandler),
                 ["light_volumes_package"]=VolumePackage, ["light_volumes_version"]=PackageVersion(VolumePackage),
                 ["audiolink_version"]=PackageVersion("com.llealloo.audiolink"),
+                ["scene_readiness"]=SceneReadiness(),
                 ["components"]=new JArray(Types.Select(x=>new JObject{["kind"]=x.Key,["type"]=x.Value,["available"]=ComponentType(x.Key)!=null&&(!IsVolume(x.Key)||VolumeInstalled())})),
                 ["note"]="Experimental authoring and Bakery dispatch. Light Volumes atlas/volume bake is not yet automated; no package installation or runtime qualification."
+            };
+        }
+        static JObject SceneReadiness()
+        {
+            var scene=SceneManager.GetActiveScene();
+            var components=ComponentsIn(scene).ToArray();
+            var managerCount=components.Count(c=>Kind(c)=="volume_manager");
+            var volumes=components.Where(c=>Kind(c)=="light_volume"||Kind(c)=="point_light_volume").ToArray();
+            int missingManagers=0, incompleteBakedVolumes=0;
+            foreach(var volume in volumes)
+            {
+                var so=new SerializedObject(volume);
+                var manager=so.FindProperty("LightVolumeManager")?.objectReferenceValue as Component;
+                if(manager==null||manager.gameObject.scene!=scene)missingManagers++;
+                if(Kind(volume)=="light_volume"&&so.FindProperty("Bake")?.boolValue==true&&
+                    new[]{"Texture0","Texture1","Texture2"}.Any(field=>so.FindProperty(field)?.objectReferenceValue==null))
+                    incompleteBakedVolumes++;
+            }
+            return new JObject {
+                ["path"]=scene.path, ["dirty"]=scene.isDirty, ["normal_loaded_scene_count"]=ToolCatalog.EditorScenes().Count(),
+                ["manager_count"]=managerCount, ["volume_count"]=volumes.Length, ["invalid_manager_references"]=missingManagers,
+                ["bake_enabled_volumes_missing_textures"]=incompleteBakedVolumes
             };
         }
         // Exact field allowlist. Never expose arbitrary reflection or generated registries/atlas data.
@@ -104,29 +127,39 @@ namespace TimingPlanet.ProjectBridge
             {
                 case "bakery_direct":case "bakery_point":case "bakery_sky":case "bakery_mesh":
                     return new[]{"color","intensity","indirectIntensity","samples","bitmask"};
-                case "bakery_volume":return new[]{"voxelsPerUnit","adaptiveResolution","denoise"};
+                case "bakery_volume":return new[]{"voxelsPerUnit","adaptiveRes","denoise","enableBaking","resolutionX","resolutionY","resolutionZ","encoding","shadowmaskEncoding"};
                 case "bakery_settings":return new[]{"renderSettingsBounces","renderSettingsGISamples","renderSettingsTexelsPerUnit","renderSettingsDenoise","renderSettingsFixSeams"};
                 case "volume_manager":return new[]{"BakingMode","VolumeBitmask","ProbeBitmask","Denoise","AutoUpdateVolumes","AutoUpdateTextures","ForceSceneLighting","AdditiveMaxOverdraw"};
                 case "light_volume":return new[]{"Color","Intensity","IsDynamic","IsAdditive","SmoothBlending","Bake","AdaptiveResolution","VoxelsPerUnit"};
                 case "point_light_volume":return new[]{"Color","Intensity","IsDynamic","LightType","ShadingStrength"};
-                case "volume_audiolink":return new[]{"Delay","SmoothingEnabled","Smoothing","Invert","MinimumAdd","MaximumAdd","MinimumMultiply","MaximumMultiply","Color","NormalizeColors","SetBaseColor","MaterialsIntensity"};
+                case "volume_audiolink":return new[]{"AudioBand","ColorMode","Delay","SmoothingEnabled","Smoothing","Invert","MinimumAdd","MaximumAdd","MinimumMultiply","MaximumMultiply","Color","NormalizeColors","SetBaseColor","MaterialsIntensity"};
                 default:return Array.Empty<string>();
             }
         }
-        static bool Supported(SerializedProperty p) => p!=null&&!p.isArray&&(p.propertyType==SerializedPropertyType.Boolean||p.propertyType==SerializedPropertyType.Integer||p.propertyType==SerializedPropertyType.Float||p.propertyType==SerializedPropertyType.Color);
+        static bool Supported(SerializedProperty p) => p!=null&&!p.isArray&&(p.propertyType==SerializedPropertyType.Boolean||p.propertyType==SerializedPropertyType.Integer||p.propertyType==SerializedPropertyType.Float||p.propertyType==SerializedPropertyType.Color||p.propertyType==SerializedPropertyType.Enum);
         static JToken Value(SerializedProperty p)
         {
             switch(p.propertyType)
             {
                 case SerializedPropertyType.Boolean:return new JValue(p.boolValue);
+                case SerializedPropertyType.Enum:return new JValue(p.enumValueIndex);
                 case SerializedPropertyType.Integer:return new JValue(p.intValue);
                 case SerializedPropertyType.Float:return new JValue(p.floatValue);
                 case SerializedPropertyType.Color:return EditorOps.ColorJson(p.colorValue);
                 default:throw new ArgumentException("Unsupported serialized value");
             }
         }
+        internal static int EnumIndex(JToken value, int count)
+        {
+            if(value.Type!=JTokenType.Integer)throw new ArgumentException("Enum selection requires an integer index");
+            long index=value.Value<long>();
+            if(index<0||index>=count)throw new ArgumentException("Enum index is outside the installed package's available options");
+            return (int)index;
+        }
         static void Assign(SerializedProperty p,JToken value)
         {
+            if(p.propertyType==SerializedPropertyType.Enum)
+            { p.enumValueIndex=EnumIndex(value,p.enumNames.Length);return; }
             if(p.propertyType==SerializedPropertyType.Boolean)
             { if(value.Type!=JTokenType.Boolean)throw new ArgumentException(p.name+" requires boolean");p.boolValue=value.Value<bool>();return; }
             if(p.propertyType==SerializedPropertyType.Color)
@@ -144,6 +177,7 @@ namespace TimingPlanet.ProjectBridge
                 case "Delay":max=127;break;
                 case "AdditiveMaxOverdraw":max=32;break;
                 case "voxelsPerUnit":case "VoxelsPerUnit":min=0.1f;max=32;break;
+                case "resolutionX":case "resolutionY":case "resolutionZ":min=1;max=256;break;
                 case "samples":case "renderSettingsGISamples":min=1;max=4096;break;
                 case "renderSettingsBounces":max=16;break;
                 case "renderSettingsTexelsPerUnit":min=0.1f;max=256;break;
@@ -171,10 +205,10 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject Inspect(Component c)
         {
-            var kind=Kind(c);var so=new SerializedObject(c);var values=new JObject();var missing=new JArray();
-            foreach(var key in Fields(kind)){var p=so.FindProperty(key);if(Supported(p))values[key]=Value(p);else missing.Add(key);}
+            var kind=Kind(c);var so=new SerializedObject(c);var values=new JObject();var missing=new JArray();var enums=new JObject();
+            foreach(var key in Fields(kind)){var p=so.FindProperty(key);if(!Supported(p)){missing.Add(key);continue;}values[key]=Value(p);if(p.propertyType==SerializedPropertyType.Enum)enums[key]=new JArray(p.enumNames);}
             var bounds=c.transform.lossyScale;
-            var result=new JObject{["kind"]=kind,["id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["type"]=c.GetType().FullName,["hierarchy_path"]=ToolCatalog.HierarchyPath(c.gameObject),["settings"]=values,["unsupported_fields"]=missing,["world_scale"]=ToolCatalog.V(bounds),["note"]="Serialized authoring values only; effective lighting, Udon synchronization and generated assets require verification."};
+            var result=new JObject{["kind"]=kind,["id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["type"]=c.GetType().FullName,["hierarchy_path"]=ToolCatalog.HierarchyPath(c.gameObject),["settings"]=values,["unsupported_fields"]=missing,["enum_options"]=enums,["world_scale"]=ToolCatalog.V(bounds),["note"]="Serialized authoring values only; effective lighting, runtime lighting and audio response require verification."};
             if(kind=="light_volume"||kind=="point_light_volume")
             {
                 var manager=so.FindProperty("LightVolumeManager");if(manager!=null&&manager.propertyType==SerializedPropertyType.ObjectReference)result["manager_id"]=manager.objectReferenceValue==null?0:manager.objectReferenceValue.GetInstanceID();
@@ -187,6 +221,28 @@ namespace TimingPlanet.ProjectBridge
                     if(p.propertyType==SerializedPropertyType.ObjectReference)result[key]=p.objectReferenceValue==null?0:p.objectReferenceValue.GetInstanceID();
                     else if(p.isArray){var ids=new JArray();for(int i=0;i<Math.Min(p.arraySize,128);i++){var element=p.GetArrayElementAtIndex(i);if(element.propertyType==SerializedPropertyType.ObjectReference)ids.Add(element.objectReferenceValue==null?0:element.objectReferenceValue.GetInstanceID());}result[key]=ids;}
                 }
+            }
+            if(UdonIntegration.IsProxy(c))result["backing_udon_id"]=UdonIntegration.Backing(c)?.GetInstanceID() ?? 0;
+            var textureFields = kind=="volume_manager" ? new[]{"LightVolumeAtlasBase","LightVolumeAtlas"}
+                : kind=="light_volume" ? new[]{"Texture0","Texture1","Texture2"}
+                : kind=="bakery_volume" ? new[]{"bakedTexture0","bakedTexture1","bakedTexture2","bakedTexture3","bakedMask"}
+                : Array.Empty<string>();
+            if(textureFields.Length>0)
+            {
+                var textures=new JObject();
+                foreach(var field in textureFields)
+                {
+                    var property=so.FindProperty(field);
+                    if(property==null||property.propertyType!=SerializedPropertyType.ObjectReference)continue;
+                    var texture=property.objectReferenceValue as Texture;
+                    textures[field]=texture==null ? JValue.CreateNull() : (JToken)new JObject {
+                        ["asset_path"]=AssetDatabase.GetAssetPath(texture), ["width"]=texture.width, ["height"]=texture.height,
+                        ["depth"]=texture is Texture3D volume ? (JToken)new JValue(volume.depth) : JValue.CreateNull(),
+                        ["graphics_format"]=texture.graphicsFormat.ToString(),
+                        ["estimated_editor_memory_bytes"]=UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(texture)
+                    };
+                }
+                result["generated_textures"]=textures;
             }
             return result;
         }
@@ -216,6 +272,23 @@ namespace TimingPlanet.ProjectBridge
         {
             return ToolCatalog.EditorScenes().SelectMany(ComponentsIn).Where(c=>Kind(c)=="volume_manager").ToArray();
         }
+        static void ApplyLightingChange(Component c, SerializedObject so, string label)
+        {
+            if(UdonIntegration.IsProxy(c))
+            {
+                var backing=UdonIntegration.Backing(c);
+                if(backing==null)throw new InvalidOperationException("Lighting proxy has no backing UdonBehaviour");
+                Undo.RecordObjects(new UnityEngine.Object[]{c,backing},label);
+                so.ApplyModifiedProperties();
+                UdonIntegration.SyncProxy(c,backing);
+            }
+            else
+            {
+                Undo.RecordObject(c,label);
+                so.ApplyModifiedProperties();
+                EditorOps.Dirty(c);
+            }
+        }
         static JObject Add(JObject a)
         {
             CheckEdit(a,false);string kind=ToolCatalog.Required(a,"kind");var t=ComponentType(kind);
@@ -231,12 +304,12 @@ namespace TimingPlanet.ProjectBridge
                 if(kind!="volume_manager"&&(managers.Length!=1||managers[0].gameObject.scene!=go.scene))throw new InvalidOperationException("Require exactly one Light Volume Manager in the active scene first");
             }
             return EditorOps.Atomic("TP-MCP add optional lighting component",()=>{
-                var c=Undo.AddComponent(go,t);if(c==null)throw new InvalidOperationException("Package component creation failed");
+                var c=UdonIntegration.IsProxyType(t)?UdonIntegration.AddProxy(go,t):Undo.AddComponent(go,t);if(c==null)throw new InvalidOperationException("Package component creation failed");
                 if(kind=="light_volume"||kind=="point_light_volume")
                 {
                     var manager=Managers().Single();var so=new SerializedObject(c);var p=so.FindProperty("LightVolumeManager");
                     if(p==null||p.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Installed volume manager reference API unavailable");
-                    p.objectReferenceValue=manager;if(p.objectReferenceValue!=manager)throw new InvalidOperationException("Manager reference is not assignable");so.ApplyModifiedProperties();
+                    p.objectReferenceValue=manager;if(p.objectReferenceValue!=manager)throw new InvalidOperationException("Manager reference is not assignable");ApplyLightingChange(c,so,"Assign Light Volume Manager");
                 }
                 EditorOps.Dirty(c);return Inspect(c);
             });
@@ -255,7 +328,7 @@ namespace TimingPlanet.ProjectBridge
                 if(pair.Name=="BakingMode"&&pair.Value.Type==JTokenType.Integer&&pair.Value.Value<int>()==1&&RendererType()==null)throw new InvalidOperationException("Bakery is not detected");
                 Assign(p,pair.Value);
             }
-            return EditorOps.Atomic("TP-MCP configure optional lighting",()=>{Undo.RecordObject(c,"Configure optional lighting");so.ApplyModifiedProperties();EditorOps.Dirty(c);return Inspect(c);});
+            return EditorOps.Atomic("TP-MCP configure optional lighting",()=>{ApplyLightingChange(c,so,"Configure optional lighting");return Inspect(c);});
         }
         static JObject BindAudio(JObject a)
         {
@@ -274,7 +347,7 @@ namespace TimingPlanet.ProjectBridge
             if(source.objectReferenceValue!=audio)throw new ArgumentException("AudioLink reference not assignable");
             Action<SerializedProperty,Component[]> assign=(p,rows)=>{p.arraySize=rows.Length;for(int i=0;i<rows.Length;i++){var e=p.GetArrayElementAtIndex(i);if(e.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Target array incompatible");e.objectReferenceValue=rows[i];if(e.objectReferenceValue!=rows[i])throw new ArgumentException("Target not assignable");}};
             assign(regular,components.Where(x=>Kind(x)=="light_volume").ToArray());assign(point,components.Where(x=>Kind(x)=="point_light_volume").ToArray());
-            return EditorOps.Atomic("TP-MCP bind volume AudioLink",()=>{Undo.RecordObject(c,"Bind AudioLink");so.ApplyModifiedProperties();EditorOps.Dirty(c);return Inspect(c);});
+            return EditorOps.Atomic("TP-MCP bind volume AudioLink",()=>{ApplyLightingChange(c,so,"Bind AudioLink");return Inspect(c);});
         }
         static void Unsubscribe()
         {

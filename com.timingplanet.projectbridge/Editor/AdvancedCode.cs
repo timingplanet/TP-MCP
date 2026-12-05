@@ -15,6 +15,8 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class AdvancedCode
     {
+        internal static bool IsLegacyEngineReference(string path) =>
+            string.Equals(Path.GetFileName(path), "UnityEngine.dll", StringComparison.OrdinalIgnoreCase);
         private const string Key = "TimingPlanet.ProjectBridge.AdvancedCode.v1";
         private const int MaxJobs = 12;
         private const int MaxSourceBytes = 65536;
@@ -114,10 +116,20 @@ namespace TimingPlanet.ProjectBridge
                 builder = new AssemblyBuilder(DllPath(id), new[] { SourcePath(id) });
                 builder.flags = AssemblyBuilderFlags.EditorAssembly;
                 var defaults = builder.defaultReferences ?? Array.Empty<string>();
-                var existingReferences = new System.Collections.Generic.HashSet<string>(defaults.Where(File.Exists).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
-                // UnityEditor.CoreModule signatures depend on UnityEngine.CoreModule (CS0012 in live 0.20.1 QA).
-                builder.additionalReferences = new[]{typeof(UnityEditor.GameObjectUtility).Assembly.Location, typeof(UnityEditor.Editor).Assembly.Location, typeof(UnityEngine.GameObject).Assembly.Location, typeof(UnityEngine.Object).Assembly.Location}
-                    .Where(path=>!string.IsNullOrEmpty(path)&&File.Exists(path)&&existingReferences.Add(Path.GetFileName(path))).ToArray();
+                var engineCore = typeof(UnityEngine.GameObject).Assembly.Location;
+                var modularEngine = Path.GetFileName(engineCore) == "UnityEngine.CoreModule.dll" && File.Exists(engineCore);
+                // A legacy aggregate and the runtime modules can define the same UnityEngine types.
+                var exclusions = modularEngine ? defaults.Where(IsLegacyEngineReference).ToArray() : Array.Empty<string>();
+                builder.excludeReferences = exclusions;
+                var existingReferences = new System.Collections.Generic.HashSet<string>(
+                    defaults.Except(exclusions).Where(File.Exists).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+                var engineModules = modularEngine
+                    ? Directory.GetFiles(Path.GetDirectoryName(engineCore), "UnityEngine.*Module.dll")
+                    : new[] { engineCore };
+                builder.additionalReferences = new[] { typeof(UnityEditor.GameObjectUtility).Assembly.Location, typeof(UnityEditor.Editor).Assembly.Location }
+                    .Concat(engineModules).Where(path => !string.IsNullOrEmpty(path) && File.Exists(path)
+                        && existingReferences.Add(Path.GetFileName(path))).ToArray();
+                job["excluded_legacy_references"] = new JArray(exclusions.Select(Path.GetFileName));
                 job["additional_editor_references"] = new JArray(builder.additionalReferences.Select(Path.GetFileName));
                 job["core_reference_candidates"] = new JArray(defaults.Concat(builder.additionalReferences).Where(path=>!string.IsNullOrEmpty(path)&&Path.GetFileName(path).EndsWith("CoreModule.dll",StringComparison.OrdinalIgnoreCase)).Select(path=>new JObject{["name"]=Path.GetFileName(path),["exists"]=File.Exists(path),["additional"]=builder.additionalReferences.Contains(path)})); Save();
                 builder.buildFinished += (path, messages) => Completions.Enqueue(new Completion { Id = id, Messages = messages });

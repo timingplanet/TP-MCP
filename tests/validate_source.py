@@ -381,3 +381,7 @@ print("0.21.0 optional lighting source guards passed (source only).")
 for needle in ["ObserveBakery", "EditorApplication.delayCall", "NeedsReview", "ReviewUnknownLocally", "scene.handle!=job.Value<int>", "renderSettingsBounces", "LightVolumeManager"]:
     assert needle in lighting,needle
 assert "BakeryObservationNeverInventsCompletion" in (pkg/"Tests/Editor/CatalogTests.cs").read_text(encoding="utf-8")
+
+assert "builder.excludeReferences = exclusions" in (pkg/"Editor/AdvancedCode.cs").read_text(encoding="utf-8")
+for needle in ["adaptiveRes", "EnumIndex", "SyncProxy", "generated_textures", "scene_readiness"]:
+    assert needle in lighting,needle
