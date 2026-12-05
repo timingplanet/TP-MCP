@@ -240,6 +240,13 @@ namespace TimingPlanet.ProjectBridge
             c=Card(body,"Powered by Poly Haven");Text(c,PolyHavenOps.Enabled?"Network access enabled":"Network access disabled");c.Add(ButtonOf("Open asset library",()=>ShowPage("Asset library"),true));
             c=Card(body,"Installed tool extensions");Text(c,"Available extension tools: "+BridgeExtensions.Count);foreach(string name in BridgeExtensions.Names)Text(c,name);foreach(string issue in BridgeExtensions.Issues)Text(c,issue);c.Add(ButtonOf("Manage permissions",()=>ShowPage("Permissions")));
             c=Card(body,"Optional VRChat packages");foreach(var entry in IntegrationOps.Status())Text(c,entry.Value<string>("integration")+": "+(entry.Value<bool>("installed")?entry.Value<string>("version"):"Not installed"));Text(c,"Use integrations MCP actions for package components, prefabs and Modular Avatar merge animator authoring.",true);
+            c=Card(body,"Lighting integrations (experimental)");var lighting=(JObject)OptionalLightingOps.Run("lighting_status",new JObject());
+            Text(c,"Unity Progressive: built in");Text(c,"Bakery: "+(lighting.Value<bool>("bakery_detected")?"Detected":"Not detected"));
+            Text(c,"VRC Light Volumes: "+(lighting.Value<string>("light_volumes_version")??"Not installed"));
+            Text(c,"AudioLink: "+(lighting.Value<string>("audiolink_version")??"Not installed"));
+            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Volume baking/atlas generation is not automated.",true);
+            c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));
+            c.Add(ButtonOf("VRC Light Volumes documentation",()=>Application.OpenURL("https://github.com/REDSIM/VRCLightVolumes")));
             c=Card(body,"Models provided by Sketchfab");ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Search public or authenticated model metadata. Downloads/imports are not implemented.",true);
             Text(c,SketchfabCredential.Get()==null?"No personal API token configured":"Personal API token configured (hidden)",true);
             Text(c,SketchfabCredential.PersistentAvailable?"Stored in Windows Credential Manager, outside your Unity project.":"Session only: token must be reentered after domain reload.",true);

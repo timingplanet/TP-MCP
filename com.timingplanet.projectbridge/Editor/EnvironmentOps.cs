@@ -21,6 +21,7 @@ namespace TimingPlanet.ProjectBridge
             if(ActiveJob){bake["state"]="interrupted";bake["note"]="Domain reloaded before outcome could be verified; inspect Unity Lighting window.";Persist();}
             Lightmapping.bakeStarted+=OnBakeStarted;Lightmapping.bakeCompleted+=OnBakeCompleted;EditorApplication.update+=TrackBake;
         }
+        internal static bool NativeBakePending=>ActiveJob;
         static bool ActiveJob=>new[]{"queued","running","cancel_requested"}.Contains(bake.Value<string>("state"));
         static string LightingPath()=>AssetDatabase.GetAssetPath(Lightmapping.lightingDataAsset)??"";
         static void Persist()=>SessionState.SetString(BakeKey,bake.ToString(Newtonsoft.Json.Formatting.None));

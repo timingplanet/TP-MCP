@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "0.20.1";
+        internal const string Version = "0.21.0";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;

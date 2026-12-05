@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.20.1'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.21.0'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.20.1: +AssemblyInfo, EditorWake, RequestGuard
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 0.20.1: +AssemblyInfo, EditorWake, RequestGuard
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -365,3 +365,14 @@ assert "ToolCatalog.IsNdmfPreviewScene(s)" in env
 assert "nadena.dev.ndmf.preview.NDMFPreviewSceneManager" in catalog
 assert '["ndmf_preview"]=IsNdmfPreviewScene(s)' in catalog
 print("Follow-up compiler reference and NDMF diagnostic guards passed (source only).")
+
+# 0.21.0 optional lighting adapter source guards (not Unity qualification).
+lighting=(pkg/"Editor/OptionalLightingOps.cs").read_text(encoding="utf-8")
+for needle in ["ftRenderLightmap", "bakeInProgress", "RenderButton", "RenderLightProbesButton", "RenderReflectionProbesButton", "VRCLightVolumes.LightVolumeInstance", "red.sim.lightvolumes", "Undo.AddComponent", "ApplyModifiedProperties", "allow_existing_lighting", "expected_job_id", "NativeBakePending", "TargetLightVolumes", "TargetPointLightVolumes", "completion_event_observed", "dispatch_outcome_unknown"]:
+    assert needle in lighting,needle
+assert "scenes.Length!=1" in lighting and "CloseScene(" not in lighting
+assert "OptionalLightingOps.BlocksWrites()" in catalog
+assert "OptionalLightingOps.Run(action,a)" in (pkg/"Editor/IntegrationOps.cs").read_text(encoding="utf-8")
+assert "bakery_start" in catalog and "lighting_bind_audiolink" in catalog
+assert "bakery" not in manifest["dependencies"] and "red.sim.lightvolumes" not in manifest["dependencies"]
+print("0.21.0 optional lighting source guards passed (source only).")

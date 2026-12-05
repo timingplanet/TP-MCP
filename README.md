@@ -1,4 +1,4 @@
-# TP-MCP 0.20.1 — VRChat-first Unity MCP
+# TP-MCP 0.21.0 — VRChat-first Unity MCP (development)
 
 TP-MCP is an independently developed MIT-licensed native C# Unity Editor MCP server, maintained by TimingPlanet. It connects local MCP clients to Unity for VRChat world and avatar authoring. [0.20.1 is available as a public preview](https://github.com/timingplanet/TP-MCP/releases/tag/v0.20.1), not a stable 1.0 release. Final live qualification remains pending. See [RELEASE-GATES.md](RELEASE-GATES.md) for evidence and outstanding gates, [TESTING.md](TESTING.md) for focused verification, and [CLAUDE-HANDOFF.md](CLAUDE-HANDOFF.md) for independent review context. Historical capability descriptions and design decisions are preserved in [docs/archive/0.19.1-README.md](docs/archive/0.19.1-README.md); their historical validation claims are not current status.
 
@@ -21,6 +21,10 @@ See [CONTRIBUTORS.md](CONTRIBUTORS.md) for detailed credits and commit attributi
 4. Fully reconnect/re-add the MCP client connection and start a new session after installing or changing extension access. Check `project.status` for the correct project and version, and `project.schema` for current definitions. One default Codex entry points at one project; use distinct ports and unique client entries manually for simultaneous Unity projects. Stop a server before changing its port. If port binding fails, inspect other Unity instances.
 
 For VCC local/hosted installation and releases, see [PUBLISHING.md](PUBLISHING.md). The package-only ZIP under `dist/` is distinct from the outer development ZIP. The GitHub preview release is published; VCC distribution and the in-editor update workflow are not yet live-qualified.
+
+## Experimental lighting expansion (0.21.0 development)
+
+Use the existing `integrations` tool: `lighting_status`, `lighting_components`, `lighting_inspect`, `lighting_add`, `lighting_configure`, `lighting_bind_audiolink`, `bakery_status` and `bakery_start`. The optional packages must already be installed. No package code is bundled. See [Lighting integration](docs/LIGHTING.md) for supported actions, safety limits and qualification plan. These are source candidates, not a new published package.
 
 ## Capabilities and limitations
 

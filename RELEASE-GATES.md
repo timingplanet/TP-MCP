@@ -34,3 +34,10 @@ Before RC/stable: compile 0.20.1 in Unity 2022.3.22f1 and pass its EditMode test
 - Trusted editor API compilation still returned CS0012 for UnityEngine.CoreModule. Pending source change adds explicit engine module candidates and diagnostics; live retest required.
 - NDMF 1.15.1 opens its own additive preview scene and exposes `NDMFPreviewSceneManager.IsPreviewScene(Scene)`. Unity-native preview classification alone cannot identify it. Pending source change reports the package identity while deliberately retaining the global bake block; no bake lifecycle is qualified. Investigate isolation or document the unsupported combination before claiming full bake support.
 - Follow-up source changes are candidates, not a new published release or Unity-tested fixes. The tagged 0.20.1 ZIP remains unchanged.
+
+## 0.21.0 lighting development branch gates
+
+- Compile on Unity 2022.3.22f1 with no optional packages installed first; 35 tools and existing native lighting behavior must remain available.
+- Verify actual Bakery API signatures, component field types, no concurrent native/external bake, overwrite acknowledgements, single-scene guard, all three dispatch modes, completion evidence and error/reload handling on a disposable project. No cancel support claimed.
+- Test Light Volumes authoring, manager uniqueness, scene IDs, allowlisted values, point/spot/area type selection, and AudioLink binding with the installed package. Verify native inspector values and actual Udon proxy/runtime behavior separately. No volume atlas/bake automation claimed yet.
+- Existing NDMF additive-preview rejection is intentional. No automatic package scene closure. Complete remaining 0.20.1 live gates or explicitly de-scope them.
