@@ -1,0 +1,26 @@
+# RC Control Center review
+
+0.22.0 source candidate. The prepared 0.21.0 preview remains unchanged. This is a UI-only milestone, not a final release candidate or a claim of visual qualification.
+
+## Navigation
+
+- Workspace: Overview, Connections, Tools.
+- Create: Asset library (Poly Haven / Sketchfab), Lighting, Integrations.
+- Manage: Permissions, Activity, Updates, Settings.
+- Narrow windows below 620 logical pixels use a page selector instead of a sidebar; wider windows retain grouped navigation. Resize without recreating page controls.
+- Notices remain visible outside the scrolling page and can be dismissed. The header describes local server state, not client connection status.
+
+## Focused Unity acceptance checklist
+
+1. Compile in Unity 2022.3.22f1; inspect Console. Verify menu, classic fallback and 35 built-in tools.
+2. Open every page at 320, 480, 620, 800 and 1200 logical pixels, both docked and floating. Check light/dark themes, focus, keyboard navigation, scroll, text wrapping and no clipped controls. Resize across the breakpoint with unsaved search text.
+3. Overview: start/stop server; configure client; inspect project identity. Connections: default approval stays off, copy operations work, token is not displayed, cancel rotation and configuration dialogs without side effects.
+4. Tools: filter, search, select a tool, copy schema. Integrations must not be classified as an extension.
+5. Asset library: switch providers; search Poly Haven, paginate, select job, review plan and cancel download/import; test existing job selection and notices. Sketchfab: optional credential foldout, masked token field, search, metadata, next page and auth test. Verify disabled providers cannot initiate requests. No Sketchfab download claim.
+6. Lighting: inspect package availability, clean/dirty scene readiness and tracked Bakery status; refresh after changes. Preserve existing uncertain-result review guard. Do not launch new bakes solely for UI testing.
+7. Permissions: dependent toggles and confirmation dialogs; confirm disabled trusted features cannot be enabled without the existing local gates. Activity: inspect, copy diagnostics, clear. Updates: check GitHub status and checksum action, planned VCC links clearly marked unhosted. Settings: change port only while stopped, copy setup diagnostics.
+8. Verify that the old 0.21.0 package, public releases and draft assets are unaffected. Record screenshots of narrow/wide layouts and actual defects, not mockups. No need to repeat full Worlds or Avatar QA unless a regression is observed.
+
+## Boundaries
+
+No RPC tools, authorization rules, asset operations, optional vendor APIs or transport paths are changed by the dashboard refactor. The server version and manifest are bumped together to distinguish this unpublished package from the prepared 0.21.0 bytes. Source guards are not Unity API compilation or visual verification.

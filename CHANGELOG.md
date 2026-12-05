@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0 — RC usability source candidate (unpublished)
+
+- Grouped responsive dashboard navigation, dedicated Lighting page, provider switcher for Poly Haven and Sketchfab, persistent notices, stacked form labels, clearer setup and advanced configuration controls.
+- No new tools or permission changes. Final Unity compile and visual qualification pending; see [RC UI checklist](docs/RC-UI-CHECKLIST.md).
+
 ## 0.21.0 — lighting expansion (preview candidate, unpublished)
 
 - Optional Bakery component discovery, guarded authoring and experimental tracked lightmap/probe/reflection-probe dispatch using vendor public APIs.
