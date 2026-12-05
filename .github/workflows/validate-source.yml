@@ -28,7 +28,15 @@ jobs:
         run: python tests/validate_source.py
       - name: Packaging tests
         run: python -m unittest discover -s tests -p 'test_*.py'
-      - name: Build unpublished package
-        run: python tools/build_vpm.py --output dist
+      - name: Build unpublished package and checksum
+        run: python -c "import json,pathlib,sys; sys.path.insert(0,'tools'); import prepare_release as p; m=json.loads((p.PACKAGE/'package.json').read_text(encoding='utf-8')); p.prepare(pathlib.Path('dist'),'v'+m['version'])"
       - name: Verify archive integrity
         run: python -c "import pathlib,zipfile; archives=list(pathlib.Path('dist').glob('*.zip')); assert len(archives)==1; z=zipfile.ZipFile(archives[0]); assert z.testzip() is None; assert 'package.json' in z.namelist(); print('Package archive passed')"
+      - name: Upload tested package candidate
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tp-mcp-package-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,15 +1,31 @@
-# TP-MCP release process (not yet published)
+# TP-MCP release and distribution
 
-Proposed repository: `https://github.com/TimingPlanet/TP-MCP`. Planned VCC listing: `https://timingplanet.github.io/TP-MCP/index.json`. Neither is assumed to exist. Preserve the legacy package ID `com.timingplanet.projectbridge`.
+Repository: https://github.com/timingplanet/TP-MCP. v0.20.1 is published as a GitHub preview. Preserve the legacy package ID `com.timingplanet.projectbridge`.
 
-1. Create the GitHub repository when ready, and add the source tree from this archive (not the enclosing directory). Exclude generated `dist/`, `release-staging/`, Python caches and all Unity project data. Never upload access tokens, Codex configuration, or private project files. Keep the MIT license.
-2. After satisfying the current release gates in RELEASE-GATES.md, commit the reviewed source with matching version in `package.json` and `BridgeServer.Version`. Run `.github/workflows/prepare-release.yml` manually from that commit, entering the matching `vX.Y.Z` tag. This workflow has read-only repository access and only produces artifacts. It neither tags nor publishes. Alternatively, from the source root run `python tools/prepare_release.py --tag v0.20.0 --output release-staging`.
-3. Download the workflow artifact, verify the checksum, and create a GitHub draft release targeting the exact tested commit. Upload the **package-root** `com.timingplanet.projectbridge-X.Y.Z.zip` and `SHA256SUMS.txt` (not the outer source archive). Add accurate changelogs and testing limitations. Mark pre-1.0 releases as prereleases. Review before publishing. Never replace an already published version's ZIP; bump the version instead.
-4. For VCC distribution, choose when a version is suitable for the public feed. Set repository variable `VPM_AUTHOR_EMAIL` to a real public maintainer contact if you want the workflow to generate a listing. Do not use a private email without consent. Run the workflow with `prepare_listing` selected, or locally run `python tools/prepare_release.py --tag v0.20.0 --output release-staging --author-email YOUR_PUBLIC_EMAIL --previous-listing docs/index.json` (omit `--previous-listing` for first publication only). Verify the candidate listing's exact ZIP URL and SHA-256 against the already uploaded asset. Reuse the previous committed listing and preserve all previous versions. Commit `index.proposed.json` as `docs/index.json` only after the matching release asset is publicly reachable. Configure GitHub Pages to publish the repository's main branch `/docs` folder. Check the listing URL from a browser and add it through VCC Settings > Packages > Add Repository. Do not list a plain numeric development version in a stable feed just because GitHub calls it a prerelease: VCC version selection and GitHub release flags are separate. A separate preview VCC feed is not implemented.
-5. For updates or rollback: stop AI operations, save and back up the Unity project, close Unity, then use VCC Manage Packages to choose an available version. Disk-installed packages need deliberate migration, without a duplicate installation; consult README. Do not overwrite the active package. Older package code may not be compatible with newer generated project data, so keep a project backup.
+## Release assets
+
+1. Review release gates and merge approved changes. Source version and server version must match. Never commit Unity project data, credentials, caches, generated ZIPs or private configuration.
+2. Use the successful **Validate TP-MCP source** push workflow on the exact final commit. Download the Linux job's `tp-mcp-package-<sha>` artifact containing the package-root ZIP and SHA256SUMS.txt. Alternatively run Prepare TP-MCP release for that commit and matching tag, or run `python tools/prepare_release.py --tag v0.21.0 --output release-staging`. Workflows are read-only and never publish.
+3. Verify the ZIP against SHA256SUMS.txt; create a GitHub draft release targeting the exact tested commit. Upload the package ZIP and checksum, add accurate release notes, mark 0.x as prerelease and publish only after maintainer approval. Never replace a published version's ZIP.
+4. Confirm published asset name, URL and digest. Source archives are not package-root release ZIPs.
+
+## Creator Companion distribution
+
+Two independent channels are planned:
+
+- Preview: https://timingplanet.github.io/TP-MCP/preview/index.json (repository ID com.timingplanet.projectbridge.repository.preview). Contains only pre-1.0 or SemVer prerelease versions. Adding this feed explicitly opts into previews; a numeric 0.x version can be selected without VCC's prerelease toggle.
+- Stable: https://timingplanet.github.io/TP-MCP/index.json (repository ID com.timingplanet.projectbridge.repository). Only final versions 1.0.0 and later. Do not add both feeds until source/version selection is qualified.
+
+Neither feed is hosted yet. VRChat documents author email as a required VPM manifest field. Set repository variable VPM_AUTHOR_EMAIL to a real public maintainer-approved contact; no private or fabricated email. Run Prepare TP-MCP release with prepare_listing=true and channel=preview or stable. The generator preserves all previous version entries from the corresponding listing. Local alternative: `python tools/prepare_release.py --tag v0.21.0 --output release-staging --channel preview --author-email YOUR_PUBLIC_EMAIL`; add `--previous-listing docs/preview/index.json` after first publication.
+
+Verify each listing entry against its already public release asset, including name, version, ZIP URL and SHA-256. Copy index.proposed.json to docs/preview/index.json for preview or docs/index.json for stable only after verification. Configure GitHub Pages on main /docs. Verify HTTPS URL before advertising it. In VCC Settings > Packages > Add Repository, paste the appropriate URL and review the package list. Manage the project, select TP-MCP and install. Never seed the stable feed from the preview index.
+
+## Installation and recovery
+
+See [Install and troubleshoot](docs/INSTALL.md). Back up and close Unity before changing package source or version. Never keep disk-installed and VCC-managed copies simultaneously; do not delete user-generated Assets/ProjectBridge content. Older code may not read newer authored data. Restore a full backup if needed.
 
 ## In-editor behavior
 
-Updates page reads public GitHub releases, up to 100 results (displays 20). Requires the expected uploaded package ZIP, excludes drafts, supports numeric version and SemVer prerelease comparison. All 0.x versions are preview. Automatic checks are optional, dashboard-only, hourly while open and idle (manual requests have a 15-second throttle); no request is made by default. Network failures and missing repositories are shown as unavailable, not up-to-date. Checks are domain-local and never use GitHub account credentials. Users can inspect changelogs, open releases, copy ZIP URLs and verify a local ZIP against the SHA-256 digest returned by GitHub when provided. No update download, install, VCC mutation or self-overwrite occurs inside the editor. The copyable VCC URL is planned until hosted. Package verification is a checksum check, not a signature or guarantee of trust.
+Updates page reads public GitHub releases (up to 100, displays 20), excludes drafts and requires expected ZIP name. All 0.x count as previews; enable Include preview releases. Optional dashboard-only hourly checks while open and idle; manual requests have a 15-second throttle. No request by default. Failure is unavailable, not up-to-date. No credentials, automatic download/install, VCC mutation or live overwrite. Checksum comparison is not a signature.
 
-References: https://docs.github.com/en/rest/releases/releases ; https://vcc.docs.vrchat.com/guides/community-repositories/ ; https://vcc.docs.vrchat.com/guides/create-listing/ .
+References: https://docs.github.com/en/rest/releases/releases ; https://vcc.docs.vrchat.com/guides/community-repositories/ ; https://vcc.docs.vrchat.com/vpm/packages/ ; https://vcc.docs.vrchat.com/vpm/repos/ .

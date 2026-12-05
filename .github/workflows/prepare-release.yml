@@ -11,6 +11,14 @@ on:
         required: true
         type: boolean
         default: false
+      channel:
+        description: 'VCC listing channel (preview or stable)'
+        required: true
+        type: choice
+        options:
+          - preview
+          - stable
+        default: preview
 permissions:
   contents: read
 jobs:
@@ -30,16 +38,17 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           MAKE_LISTING: ${{ inputs.prepare_listing }}
           AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
+          CHANNEL: ${{ inputs.channel }}
         shell: bash
         run: |
           set -euo pipefail
-          args=(--tag "$RELEASE_TAG" --output release-staging)
+          args=(--tag "$RELEASE_TAG" --output release-staging --channel "$CHANNEL")
           if [[ "$MAKE_LISTING" == "true" ]]; then
             : "${AUTHOR_EMAIL:?Set VPM_AUTHOR_EMAIL first}"
             args+=(--author-email "$AUTHOR_EMAIL")
-            if [[ -f docs/index.json ]]; then
-              args+=(--previous-listing docs/index.json)
-            fi
+            previous=docs/index.json
+            if [[ "$CHANNEL" == "preview" ]]; then previous=docs/preview/index.json; fi
+            if [[ -f "$previous" ]]; then args+=(--previous-listing "$previous"); fi
           fi
           python tools/prepare_release.py "${args[@]}"
       - uses: actions/upload-artifact@v4
