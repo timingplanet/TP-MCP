@@ -5,9 +5,13 @@ Repository: https://github.com/timingplanet/TP-MCP. v0.20.1 is published as a Gi
 ## Release assets
 
 1. Review release gates and merge approved changes. Source version and server version must match. Never commit Unity project data, credentials, caches, generated ZIPs or private configuration.
-2. Use the successful **Validate TP-MCP source** push workflow on the exact final commit. Download the Linux job's `tp-mcp-package-<sha>` artifact containing the package-root ZIP and SHA256SUMS.txt. Alternatively run Prepare TP-MCP release for that commit and matching tag, or run `python tools/prepare_release.py --tag v0.21.0 --output release-staging`. Workflows are read-only and never publish.
+2. Use the successful **Validate TP-MCP source** push workflow on the exact final commit. Download the Linux job's `tp-mcp-package-<sha>` artifact containing the package-root ZIP and SHA256SUMS.txt. Alternatively run Prepare TP-MCP release for that commit and matching tag, or run `python tools/prepare_release.py --tag v0.21.0 --output release-staging`. The existing preparation and validation workflows are read-only and never publish.
 3. Verify the ZIP against SHA256SUMS.txt; create a GitHub draft release targeting the exact tested commit. Upload the package ZIP and checksum, add accurate release notes, mark 0.x as prerelease and publish only after maintainer approval. Never replace a published version's ZIP.
 4. Confirm published asset name, URL and digest. Source archives are not package-root release ZIPs.
+
+### Optional assisted draft creation
+
+After the exact main push validation passes, open Actions → Draft TP-MCP preview release → Run workflow (main) and enter the successful validation run ID. The manually triggered workflow downloads that exact CI artifact, verifies checksums and every packaged file against the checked-out source, rejects an existing tag, and creates a prerelease draft with the two assets. It does not publish, update a published release, or change either VCC feed. Review the draft and final qualification evidence before clicking Publish release. The initial notes file is for 0.21.0; revise it for future versions before running the workflow.
 
 ## Creator Companion distribution
 

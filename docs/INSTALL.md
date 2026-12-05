@@ -1,26 +1,58 @@
-# Install and troubleshoot TP-MCP
+# Install TP-MCP
 
-Tested Unity 2022.3.22f1 and VRChat SDK Worlds/Base 3.10.6. Optional packages are never installed automatically. Back up the project.
+## Requirements
 
-## Disk installation (available now)
+- Unity 2022.3 LTS (tested with 2022.3.22f1).
+- A compatible MCP client, such as Codex or Claude Code.
+- VRChat SDK for world and avatar features (tested with SDK 3.10.6).
 
-Download an official preview from https://github.com/timingplanet/TP-MCP/releases. Extract the package-root ZIP to a permanent directory; package.json is at its root. For a GitHub source archive, select the nested com.timingplanet.projectbridge/package.json. Unity > Window > Package Manager > + > Add package from disk > package.json. Upgrade the same reference rather than adding a second copy. Wait for compilation. Tools > TP-MCP > Control Center: verify project identity and listener, then Connections > Configure Codex (or copy Claude configuration). Keep the token-bearing endpoint private. Reconnect the client and verify project.status version and 35 built-ins. Never change packages while a bake, play transition or script execution is in progress.
+Optional packages such as ProBuilder, Bakery and VRC Light Volumes must be installed separately.
 
-## VCC (planned; not hosted or qualified)
+## Install from GitHub
 
-After publication, VCC Settings > Packages > Add Repository > advertised preview or stable URL. Review and add it; then Manage Packages for the project. Disk-to-VCC migration requires a backup: stop bridge, save and close Unity, remove only the old package dependency using the appropriate package manager, install the VCC package with the same ID, reopen. Do not remove scene assets, generated Udon assets or Assets/ProjectBridge. Confirm one package, compile, reconnect and verify version. Roll back to a previous version where available or restore backup; do not assume authored data is backwards compatible.
+1. Back up your Unity project.
+2. Download the package ZIP from [Releases](https://github.com/timingplanet/TP-MCP/releases), not GitHub's automatic source archive.
+3. Extract it to a permanent folder.
+4. In Unity, open **Window → Package Manager → + → Add package from disk**.
+5. Select the extracted `package.json` and wait for compilation.
+6. Open **Tools → TP-MCP → Control Center**.
+
+If installing from a source checkout instead, select `com.timingplanet.projectbridge/package.json`.
+
+## Connect your assistant
+
+- Check that Control Center shows the correct project and a listening server.
+- Open **Connections → Configure Codex**, or copy the appropriate Claude configuration.
+- Reconnect the MCP client and start a new session.
+- Ask the assistant to check `project.status` and confirm the project, version and 35 built-in tools.
+
+Use the exact private connection URL shown in Unity. Keep its token secret. No external bridge server, Python runtime or separate TP-MCP CLI is required. Multiple Unity projects need distinct listener ports and distinct client configuration entries; stop the server before changing its port.
+
+## Update or roll back
+
+Save your work, stop the bridge and close Unity before replacing a package. Keep a backup of the project and the previous package. Install the new version using the existing package reference, not alongside it. Reopen Unity, wait for compilation and reconnect your client.
+
+The **Updates** page checks GitHub releases; preview versions require the preview channel to be enabled. It does not automatically install packages. To roll back, restore the previous package reference or the full project backup if needed. Newer authored data is not guaranteed to be backwards compatible.
+
+## Creator Companion
+
+VCC distribution is planned but not hosted or qualified yet. Once an official feed is announced, add its URL in **VCC → Settings → Packages → Add Repository**, then install TP-MCP from Manage Packages.
+
+For disk-to-VCC migration, back up and close Unity first. Remove only the old package dependency and install the VCC package with the same ID (`com.timingplanet.projectbridge`). Never keep both copies installed or delete existing scene assets, generated Udon assets or `Assets/ProjectBridge`.
 
 ## Troubleshooting
 
-| Symptom | Action |
+| Symptom | What to do |
 | --- | --- |
-| No menu | Inspect Unity Console compile errors; verify one package and supported Unity version. |
-| Client cannot connect | Check listener/port; use exact private 127.0.0.1 URL. Stop conflicting servers or choose separate ports. Never paste endpoint in issues. |
-| Missing tool actions | Fully reconnect and start a new client session; compare project.schema with live discovery. |
-| Writes refused | Review local Permissions and editor state. Confirmation arguments are not independent authorization. |
-| Bake refused | Save explicitly, verify scene identity and loaded scene count; do not discard edits or close NDMF previews automatically. |
-| Bakery uncertain | Inspect vendor UI, console and generated assets. When both backends are idle use local Integrations review. Acknowledgement is not success. |
-| Missing package | Install separately from trusted distributor and inspect supported capabilities. |
-| Updates unavailable | Verify network and official release assets; preview builds default to showing previews unless an existing preference disables them. No auto-install. |
+| No TP-MCP menu | Check Unity Console for compile errors; verify only one copy is installed. |
+| Client cannot connect | Check the listener and project identity; use the exact private 127.0.0.1 URL. Resolve port conflicts. |
+| Missing actions | Reconnect and start a new session; compare discovery with `project.schema`. |
+| Edits refused | Review local Permissions and editor state. Client confirmation is not human authorization. |
+| Bake refused | Save explicitly and check loaded scenes; do not discard changes or close NDMF previews automatically. |
+| Bakery result uncertain | Inspect vendor UI, Console and generated assets. Use local Integrations review when idle. |
+| Missing integration | Install the optional package separately from its trusted distributor. |
+| Updates unavailable | Check network access, release assets and preview settings. Unavailable does not mean up to date. |
 
-Report version, Unity/SDK/optional package versions, reproduction and redacted Console messages at https://github.com/timingplanet/TP-MCP/issues. Remove tokens, private endpoints, usernames, paths and project assets.
+Report issues [on GitHub](https://github.com/timingplanet/TP-MCP/issues). Include TP-MCP, Unity and SDK versions, reproduction steps and redacted Console messages. Do not share tokens, private URLs or project assets.
+
+See also [technical documentation](TECHNICAL.md) and [lighting integrations](LIGHTING.md).
