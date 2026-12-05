@@ -76,7 +76,7 @@ namespace TimingPlanet.ProjectBridge
                 if (navScroll.style.display.value != sidebar) navScroll.style.display = sidebar;
                 Pad(body, compact ? 10 : 14);
             };
-            resizeCallback=evt=>responsive(evt.newRect.width);root.RegisterCallback(resizeCallback);
+            resizeCallback=evt=>responsive(evt.newRect.width);root.RegisterCallback<GeometryChangedEvent>(resizeCallback);
             responsive(position.width);
             ShowPage(page); ticker = root.schedule.Execute(Tick).Every(1000); Tick();
         }
