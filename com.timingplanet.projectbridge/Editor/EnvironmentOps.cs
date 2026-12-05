@@ -57,6 +57,9 @@ namespace TimingPlanet.ProjectBridge
                 // miscounting it as a second normal scene (0.20.0 rejected with a misleading message).
                 if(scenes.Any(s=>!s.IsValid()))throw new InvalidOperationException("Scene setup contains an invalid scene handle; reopen the saved scene before requesting a bake. "+ToolCatalog.SceneStatus().ToString(Newtonsoft.Json.Formatting.None));
                 var normal=scenes.Where(s=>!EditorSceneManager.IsPreviewScene(s)).ToArray();
+                // NDMF uses an additive asset scene, not necessarily a Unity-native preview. Do not
+                // silently exempt it from the global BakeAsync safety gate or close package scenes.
+                if(normal.Any(s=>ToolCatalog.IsNdmfPreviewScene(s)))throw new InvalidOperationException("NDMF owns an additive preview scene. Global lighting bake is not qualified with this scene loaded; no bake started or scene closed. "+ToolCatalog.SceneStatus().ToString(Newtonsoft.Json.Formatting.None));
                 if(normal.Length!=1||normal[0]!=active||!active.IsValid()||!active.isLoaded||active.isDirty||EditorSceneManager.IsPreviewScene(active)||UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()!=null)
                     throw new InvalidOperationException("Open only one saved clean normal scene before requesting a bake. Unity-classified preview scenes are excluded; no preview is closed. "+ToolCatalog.SceneStatus().ToString(Newtonsoft.Json.Formatting.None));
                 if(Lightmapping.giWorkflowMode!=Lightmapping.GIWorkflowMode.OnDemand)throw new InvalidOperationException("Disable Auto Generate in Unity Lighting settings first");

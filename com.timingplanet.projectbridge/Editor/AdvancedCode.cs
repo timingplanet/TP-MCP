@@ -113,10 +113,13 @@ namespace TimingPlanet.ProjectBridge
                 // Unity compiles outside Assets; no AssetDatabase import or generated editor startup hook.
                 builder = new AssemblyBuilder(DllPath(id), new[] { SourcePath(id) });
                 builder.flags = AssemblyBuilderFlags.EditorAssembly;
-                var existingReferences = new System.Collections.Generic.HashSet<string>((builder.defaultReferences ?? Array.Empty<string>()).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
-                builder.additionalReferences = new[]{typeof(UnityEditor.GameObjectUtility).Assembly.Location, typeof(UnityEditor.Editor).Assembly.Location}
+                var defaults = builder.defaultReferences ?? Array.Empty<string>();
+                var existingReferences = new System.Collections.Generic.HashSet<string>(defaults.Where(File.Exists).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+                // UnityEditor.CoreModule signatures depend on UnityEngine.CoreModule (CS0012 in live 0.20.1 QA).
+                builder.additionalReferences = new[]{typeof(UnityEditor.GameObjectUtility).Assembly.Location, typeof(UnityEditor.Editor).Assembly.Location, typeof(UnityEngine.GameObject).Assembly.Location, typeof(UnityEngine.Object).Assembly.Location}
                     .Where(path=>!string.IsNullOrEmpty(path)&&File.Exists(path)&&existingReferences.Add(Path.GetFileName(path))).ToArray();
-                job["additional_editor_references"] = new JArray(builder.additionalReferences.Select(Path.GetFileName)); Save();
+                job["additional_editor_references"] = new JArray(builder.additionalReferences.Select(Path.GetFileName));
+                job["core_reference_candidates"] = new JArray(defaults.Concat(builder.additionalReferences).Where(path=>!string.IsNullOrEmpty(path)&&Path.GetFileName(path).EndsWith("CoreModule.dll",StringComparison.OrdinalIgnoreCase)).Select(path=>new JObject{["name"]=Path.GetFileName(path),["exists"]=File.Exists(path),["additional"]=builder.additionalReferences.Contains(path)})); Save();
                 builder.buildFinished += (path, messages) => Completions.Enqueue(new Completion { Id = id, Messages = messages });
                 if (!builder.Build()) throw new InvalidOperationException("Unity declined the assembly build");
             }

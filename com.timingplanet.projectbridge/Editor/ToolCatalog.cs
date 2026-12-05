@@ -253,12 +253,25 @@ namespace TimingPlanet.ProjectBridge
             int limit = Limit(a, 200, 1000); IEnumerable<GameObject> candidates=Objects(); if(action=="find"){string query=Required(a,"query");candidates=candidates.Where(go=>go.name.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0 || string.Equals(HierarchyPath(go),query,StringComparison.Ordinal));} else if(action=="selection")candidates=Selection.gameObjects.Where(go=>go!=null && go.scene==scene && !EditorUtility.IsPersistent(go)); var objects = candidates.Take(limit + 1).ToArray(); return new JObject { ["name"] = scene.name, ["path"] = scene.path, ["dirty"] = scene.isDirty, ["truncated"] = objects.Length > limit, ["objects"] = new JArray(objects.Take(limit).Select(ObjectInfo)) };
         }
         internal static UnityEngine.SceneManagement.Scene[] EditorScenes()=>Enumerable.Range(0,SceneManager.sceneCount).Select(i=>SceneManager.GetSceneAt(i)).ToArray();
+        // Read-only optional integration: NDMF 1.15.1 exposes this public identity predicate.
+        // Do not call GetPreviewScene (it can create/open a scene), and never trust a name alone.
+        internal static bool IsNdmfPreviewScene(UnityEngine.SceneManagement.Scene scene)
+        {
+            if(!scene.IsValid())return false;
+            try
+            {
+                var type=VrchatTools.FindType("nadena.dev.ndmf.preview.NDMFPreviewSceneManager");
+                var method=type?.GetMethod("IsPreviewScene",System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static,null,new[]{typeof(UnityEngine.SceneManagement.Scene)},null);
+                return method!=null&&method.ReturnType==typeof(bool)&&(bool)method.Invoke(null,new object[]{scene});
+            }
+            catch(Exception){return false;} // unknown integration state retains the ordinary conservative guard
+        }
         internal static JObject SceneStatus()
         {
             var scenes=EditorScenes();var active=SceneManager.GetActiveScene();var blockers=new JArray();
             if(PrefabStageUtility.GetCurrentPrefabStage()!=null)blockers.Add("prefab_mode");if(Lightmapping.isRunning)blockers.Add("lighting_bake_running");if(EditorApplication.isPlayingOrWillChangePlaymode)blockers.Add("play_mode_or_transition");
             foreach(var s in scenes){if(!s.IsValid()||EditorSceneManager.IsPreviewScene(s))blockers.Add("non_normal_scene:"+s.handle);else if(s.isDirty||string.IsNullOrEmpty(s.path))blockers.Add("dirty_or_unsaved_scene:"+s.handle);}
-            return new JObject{["active_handle"]=active.handle,["active_path"]=active.path,["scene_count"]=scenes.Length,["preview_scene_count"]=EditorSceneManager.previewSceneCount,["scenes"]=new JArray(scenes.Select(s=>new JObject{["handle"]=s.handle,["path"]=s.path,["name"]=s.name,["loaded"]=s.isLoaded,["dirty"]=s.isDirty,["valid"]=s.IsValid(),["preview"]=s.IsValid()&&EditorSceneManager.IsPreviewScene(s),["active"]=s==active})),["switch_blockers"]=blockers,["multi_scene_confirmation_required"]=scenes.Length>1,["note"]="Preview scene count is diagnostic; package previews are never explicitly closed. Save individual normal scenes or resolve listed blockers before switching."};
+            return new JObject{["active_handle"]=active.handle,["active_path"]=active.path,["scene_count"]=scenes.Length,["preview_scene_count"]=EditorSceneManager.previewSceneCount,["scenes"]=new JArray(scenes.Select(s=>new JObject{["handle"]=s.handle,["path"]=s.path,["name"]=s.name,["loaded"]=s.isLoaded,["dirty"]=s.isDirty,["valid"]=s.IsValid(),["preview"]=s.IsValid()&&EditorSceneManager.IsPreviewScene(s),["ndmf_preview"]=IsNdmfPreviewScene(s),["active"]=s==active})),["switch_blockers"]=blockers,["multi_scene_confirmation_required"]=scenes.Length>1,["note"]="Preview scene count is diagnostic; package previews are never explicitly closed. Save individual normal scenes or resolve listed blockers before switching."};
         }
         private static JObject SceneLifecycle(string action,JObject a,UnityEngine.SceneManagement.Scene scene)
         {
