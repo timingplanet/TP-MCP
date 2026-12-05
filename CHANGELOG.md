@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1 — Screenshot-driven UI correction (unpublished)
+
+- Keep grouped sidebar at normal docked widths, including the reported 579-pixel window; compact selector only below 400 logical pixels.
+- Use neutral dark/light palette, outlined cards, compact header/footer, simpler navigation and overview. Keep server controls in summary instead of a duplicated full-width panel.
+- Preserve 0.22.0 functionality. Live visual acceptance pending.
+
 ## 0.22.0 — RC usability source candidate (unpublished)
 
 - Grouped responsive dashboard navigation, dedicated Lighting page, provider switcher for Poly Haven and Sketchfab, persistent notices, stacked form labels, clearer setup and advanced configuration controls.

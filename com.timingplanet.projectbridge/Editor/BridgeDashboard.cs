@@ -24,7 +24,7 @@ namespace TimingPlanet.ProjectBridge
         private bool approve;
         private string selectedJob, notice, fingerprint;
         private bool noticeError, dark;
-        private const float CompactWidth = 620f;
+        private const float CompactWidth = 400f;
         private VisualElement nav, body, live, compactBar, noticeBar;
         private PopupField<string> compactPage;
         private ScrollView scroll;
@@ -43,30 +43,32 @@ namespace TimingPlanet.ProjectBridge
             if (!Pages.Contains(page)) page = Pages[0];
             if (assetProvider != "Poly Haven" && assetProvider != "Sketchfab") assetProvider = "Poly Haven";
             dark = EditorGUIUtility.isProSkin;
-            bg = dark ? Hex(0x20242A) : Hex(0xE8EDF1); panel = dark ? Hex(0x2B3139) : Color.white;
-            border = dark ? Hex(0x424B55) : Hex(0xCAD3DB); ink = dark ? Hex(0xE6EDF3) : Hex(0x25313C);
-            muted = dark ? Hex(0xA6B3C0) : Hex(0x536677); accent = dark ? Hex(0x79D6C9) : Hex(0x176D66);
-            good = dark ? Hex(0x91D6A9) : Hex(0x207442); warn = dark ? Hex(0xEDC282) : Hex(0x875413); bad = dark ? Hex(0xFFAAAA) : Hex(0xA52222);
+            bg = dark ? Hex(0x202020) : Hex(0xF1F1F1); panel = dark ? Hex(0x252525) : Color.white;
+            border = dark ? Hex(0x414141) : Hex(0xD2D2D2); ink = dark ? Hex(0xECECEC) : Hex(0x252525);
+            muted = dark ? Hex(0xB7B7B7) : Hex(0x5A5A5A); accent = dark ? Hex(0x8BCB94) : Hex(0x256737);
+            good = dark ? Hex(0x92D29B) : Hex(0x207442); warn = dark ? Hex(0xEDC282) : Hex(0x875413); bad = dark ? Hex(0xFFAAAA) : Hex(0xA52222);
             var root = rootVisualElement; if(resizeCallback!=null)root.UnregisterCallback(resizeCallback); root.Clear(); root.style.flexGrow = 1; root.style.backgroundColor = bg; root.style.color = ink;
-            var head = Row(); Pad(head, 14); head.style.backgroundColor = panel; head.style.flexShrink = 0;
+            var head = Row(); Pad(head, 10); head.style.backgroundColor = bg; head.style.flexShrink = 0;
+            head.style.borderBottomWidth=1; head.style.borderBottomColor=border;
             var brand = new VisualElement(); brand.style.flexGrow = 1; brand.style.minWidth = 0;
-            brand.Add(LabelOf("TP-MCP", 23, accent, true)); brand.Add(LabelOf("UNITY / VRCHAT   •   " + BridgeServer.Version, 10, muted)); head.Add(brand);
+            brand.Add(LabelOf("TP-MCP", 17, accent, true)); head.Add(brand);
+            var version=LabelOf(BridgeServer.Version,11,muted);version.style.marginRight=10;head.Add(version);
             headerState = LabelOf("", 11, good, true); headerState.style.alignSelf = Align.Center; head.Add(headerState); root.Add(head);
             compactBar = new VisualElement(); Pad(compactBar, 8); compactBar.style.backgroundColor = panel; compactBar.style.flexShrink = 0;
             compactPage = new PopupField<string>(Pages.ToList(), Array.IndexOf(Pages, page));
             compactPage.tooltip = "Choose a TP-MCP page"; compactPage.RegisterValueChangedCallback(evt => ShowPage(evt.newValue));
             compactBar.Add(compactPage); root.Add(compactBar);
             var workspace = Row(); workspace.style.alignItems=Align.Stretch; workspace.style.flexGrow = 1; workspace.style.minHeight = 0; root.Add(workspace);
-            var navScroll = new ScrollView(ScrollViewMode.Vertical); navScroll.style.flexShrink=0; navScroll.style.width=156; navScroll.style.backgroundColor=panel; workspace.Add(navScroll);
-            nav = new VisualElement(); nav.style.justifyContent=Justify.FlexStart; nav.style.flexGrow=1; Pad(nav, 8); navScroll.Add(nav);
+            var navScroll = new ScrollView(ScrollViewMode.Vertical); navScroll.style.flexShrink=0; navScroll.style.width=124; navScroll.style.backgroundColor=bg; navScroll.style.borderRightWidth=1;navScroll.style.borderRightColor=border; workspace.Add(navScroll);
+            nav = new VisualElement(); nav.style.justifyContent=Justify.FlexStart; nav.style.flexGrow=1; Pad(nav, 7); navScroll.Add(nav);
             scroll = new ScrollView(ScrollViewMode.Vertical); scroll.style.flexGrow = 1; scroll.style.minWidth = 0; workspace.Add(scroll);
-            body = new VisualElement(); body.style.minWidth = 0; Pad(body, 14); scroll.Add(body);
+            body = new VisualElement(); body.style.minWidth = 0; Pad(body, 10); scroll.Add(body);
             noticeBar = Row(); Pad(noticeBar, 8); noticeBar.style.backgroundColor = panel; noticeBar.style.flexShrink = 0;
             noticeLabel = LabelOf("", 12, ink); noticeLabel.style.flexGrow = 1; noticeLabel.style.minWidth = 0; noticeBar.Add(noticeLabel);
             var dismiss = ButtonOf("Dismiss", () => { notice = null; UpdateNotice(); }); dismiss.style.marginLeft = 8; noticeBar.Add(dismiss); root.Add(noticeBar);
-            var footer = Row(); Pad(footer, 7); footer.style.backgroundColor = panel; footer.style.flexShrink = 0;
+            var footer = Row(); Pad(footer, 5); footer.style.backgroundColor = bg; footer.style.flexShrink = 0;footer.style.borderTopWidth=1;footer.style.borderTopColor=border;
             var byline = LabelOf("TIMINGPLANET  /  MIT", 10, muted); byline.style.flexGrow = 1; footer.Add(byline);
-            footer.Add(ButtonOf("Classic view", () => EditorApplication.ExecuteMenuItem("Tools/TP-MCP/Classic Control Center"))); root.Add(footer);
+            var classic=ButtonOf("Classic view", () => EditorApplication.ExecuteMenuItem("Tools/TP-MCP/Classic Control Center"));classic.style.minHeight=22;footer.Add(classic); root.Add(footer);
             Action<float> responsive = width => {
                 bool compact = width < CompactWidth;
                 var mode = compact ? DisplayStyle.Flex : DisplayStyle.None;
@@ -74,7 +76,9 @@ namespace TimingPlanet.ProjectBridge
                 // Change layout without rebuilding a page or losing input focus.
                 if (compactBar.style.display.value != mode) compactBar.style.display = mode;
                 if (navScroll.style.display.value != sidebar) navScroll.style.display = sidebar;
-                Pad(body, compact ? 10 : 14);
+                float navWidth=width<700?124:150;
+                if(navScroll.style.width.value.value!=navWidth)navScroll.style.width=navWidth;
+                Pad(body, 10);
             };
             resizeCallback=evt=>responsive(evt.newRect.width);root.RegisterCallback<GeometryChangedEvent>(resizeCallback);
             responsive(position.width);
@@ -88,7 +92,7 @@ namespace TimingPlanet.ProjectBridge
             var l=new Label(text ?? "") { enableRichText=false }; l.style.fontSize=size; l.style.color=color; l.style.whiteSpace=WhiteSpace.Normal; l.style.flexShrink=1; l.style.minWidth=0;
             if(bold)l.style.unityFontStyleAndWeight=FontStyle.Bold; return l;
         }
-        private void Text(VisualElement parent, string text, bool subtle=false) { if(string.IsNullOrWhiteSpace(text))return; var l=LabelOf(text,12,subtle?muted:ink); l.style.marginBottom=6; parent.Add(l); }
+        private void Text(VisualElement parent, string text, bool subtle=false) { if(string.IsNullOrWhiteSpace(text))return; var l=LabelOf(text,12,subtle?muted:ink); l.style.marginBottom=4; parent.Add(l); }
         private void AddField<T>(VisualElement parent, BaseField<T> field)
         {
             field.style.flexDirection=FlexDirection.Column; field.style.alignItems=Align.Stretch;
@@ -101,15 +105,21 @@ namespace TimingPlanet.ProjectBridge
         { var key=page+"/"+name; var fold=new Foldout{text=name,value=expandedDetails.TryGetValue(key,out bool open)&&open}; fold.RegisterValueChangedCallback(evt=>expandedDetails[key]=evt.newValue); fold.style.marginTop=5; parent.Add(fold); return fold; }
         private VisualElement Card(VisualElement parent, string title)
         {
-            var v=new VisualElement(); v.style.backgroundColor=panel; Pad(v,12); v.style.marginBottom=10;
+            var v=new VisualElement(); v.style.backgroundColor=panel; Pad(v,8); v.style.marginBottom=7;
+            Outline(v,border,1);
             v.style.borderTopLeftRadius=6; v.style.borderTopRightRadius=6; v.style.borderBottomLeftRadius=6; v.style.borderBottomRightRadius=6;
             v.style.minWidth=0; parent.Add(v);
-            var label=LabelOf(title,14,ink,true);label.style.marginBottom=8;v.Add(label);return v;
+            var label=LabelOf(title,13,ink,true);label.style.marginBottom=4;v.Add(label);return v;
+        }
+        private static void Outline(VisualElement v,Color color,float width)
+        {
+            v.style.borderTopWidth=width;v.style.borderBottomWidth=width;v.style.borderLeftWidth=width;v.style.borderRightWidth=width;
+            v.style.borderTopColor=color;v.style.borderBottomColor=color;v.style.borderLeftColor=color;v.style.borderRightColor=color;
         }
         private Button ButtonOf(string name, Action action, bool primary=false)
         {
-            var b=new Button(()=>Run(action)) { text=name }; b.style.minHeight=28; b.style.flexShrink=1; b.style.marginTop=3; b.style.marginBottom=3; b.style.marginLeft=0; b.style.marginRight=0; b.style.whiteSpace=WhiteSpace.Normal;
-            var fill=primary?(dark?Hex(0x176A60):Hex(0xC9EAE2)):(dark?Hex(0x303B46):Hex(0xF0F4F7));
+            var b=new Button(()=>Run(action)) { text=name }; b.style.minHeight=25; b.style.flexShrink=1; b.style.marginTop=2; b.style.marginBottom=2; b.style.marginLeft=0; b.style.marginRight=0; b.style.whiteSpace=WhiteSpace.Normal;
+            var fill=primary?(dark?Hex(0x141414):Hex(0xDCE9DD)):(dark?Hex(0x292929):Hex(0xF7F7F7));
             b.style.backgroundColor=fill;b.style.color=primary&&dark?Color.white:ink;
             b.style.borderTopWidth=1;b.style.borderBottomWidth=1;b.style.borderLeftWidth=1;b.style.borderRightWidth=1;
             b.style.borderTopColor=border;b.style.borderBottomColor=border;b.style.borderLeftColor=border;b.style.borderRightColor=border;
@@ -130,22 +140,28 @@ namespace TimingPlanet.ProjectBridge
             page=value;notice=null;nav.Clear();compactPage?.SetValueWithoutNotify(page);
             foreach(string name in Pages){
                 string group=name=="Overview"?"WORKSPACE":name=="Asset library"?"CREATE":name=="Permissions"?"MANAGE":null;
-                if(group!=null){var section=LabelOf(group,10,muted,true);section.style.marginTop=10;section.style.marginBottom=4;nav.Add(section);}
-                string target=name;bool active=target==page;var b=ButtonOf(name,()=>ShowPage(target),active);b.style.unityTextAlign=TextAnchor.MiddleLeft;b.style.paddingLeft=10;b.style.minHeight=34;b.style.borderLeftWidth=active?3:1;b.style.borderLeftColor=active?accent:border;
-                if(!active){b.style.backgroundColor=Color.clear;b.RegisterCallback<MouseLeaveEvent>(_=>b.style.backgroundColor=Color.clear);}
+                if(group!=null){
+                    if(name!="Overview"){var line=new VisualElement();line.style.height=1;line.style.backgroundColor=border;line.style.marginTop=6;line.style.marginBottom=6;nav.Add(line);}
+                    var section=LabelOf(group,10,muted,true);section.style.marginTop=4;section.style.marginBottom=3;nav.Add(section);}
+                string target=name;bool active=target==page;var fill=active?(dark?Hex(0x353535):Hex(0xE0E8E0)):Color.clear;
+                var b=new Button(()=>Run(()=>ShowPage(target))){text=name};b.style.color=ink;b.style.fontSize=12;b.style.unityTextAlign=TextAnchor.MiddleLeft;
+                b.style.paddingLeft=6;b.style.minHeight=25;b.style.marginTop=1;b.style.marginBottom=1;b.style.marginLeft=0;b.style.marginRight=0;b.style.whiteSpace=WhiteSpace.Normal;
+                Outline(b,Color.clear,0);b.style.borderLeftWidth=active?2:0;b.style.borderLeftColor=accent;
+                b.style.backgroundColor=fill;if(active)b.style.unityFontStyleAndWeight=FontStyle.Bold;
+                b.RegisterCallback<MouseEnterEvent>(_=>b.style.backgroundColor=dark?Hex(0x383838):Hex(0xE3E8E3));b.RegisterCallback<MouseLeaveEvent>(_=>b.style.backgroundColor=fill);
                 nav.Add(b);}
             scroll.scrollOffset=Vector2.zero; RefreshPage();
         }
         private void RefreshPage()
         {
             if(body==null)return;body.Clear();fingerprint=null;live=null;
-            body.Add(LabelOf(page,21,ink,true)); UpdateNotice();
+            var heading=LabelOf(page,17,ink,true);heading.style.marginBottom=5;body.Add(heading); UpdateNotice();
             try { switch(page) {case "Overview": Overview();break;case "Connections": Connections();break;case "Tools": Tools();break;case "Asset library": Assets();break;case "Lighting": Lighting();break;case "Integrations": Integrations();break;case "Permissions": Permissions();break;case "Activity": Activity();break;case "Updates": Updates();break;case "Settings": Settings();break;} }
             catch(Exception ex){Notify(ex.GetBaseException().Message,true);} Tick();
         }
         private void Tick()
         {
-            if(headerState==null)return;headerState.text=BridgeServer.Running?"● SERVER ONLINE":BridgeServer.DesiredRunning?"● RECOVERING":"○ SERVER OFFLINE";headerState.style.color=BridgeServer.Running?good:BridgeServer.DesiredRunning?warn:muted;
+            if(headerState==null)return;headerState.text=BridgeServer.Running?"● Online":BridgeServer.DesiredRunning?"● Recovering":"○ Offline";headerState.style.color=BridgeServer.Running?good:BridgeServer.DesiredRunning?warn:muted;
             if(ReleaseUpdates.Auto) ReleaseUpdates.Check(false);
             if(live==null)return;
             try {
@@ -158,20 +174,21 @@ namespace TimingPlanet.ProjectBridge
         }
         private bool Changed(JToken data) { string next=data.ToString(Newtonsoft.Json.Formatting.None);if(next==fingerprint)return false;fingerprint=next;return true; }
         private void Overview(){Text(body,"Connect your AI assistant to this Unity project.",true);
-            var setup=Card(body,"Get started");Text(setup,"Start the local server, configure your client, then choose what it can edit.");
+            var setup=Card(body,"Get started");
             setup.Add(ButtonOf("Configure a client",()=>ShowPage("Connections"),true));setup.Add(ButtonOf("Review permissions",()=>ShowPage("Permissions")));
             live=new VisualElement();body.Add(live);}
         private void RenderOverview(JObject p)
         {
             live.Clear();var summary=Row();summary.style.alignItems=Align.Stretch;live.Add(summary);
-            var statusCard=Card(summary,"SERVER");statusCard.style.flexGrow=1;statusCard.style.flexBasis=0;statusCard.style.marginRight=6;
-            statusCard.Add(LabelOf(p.Value<bool>("running")?"Online":p.Value<bool>("desired")?"Recovering":"Offline",20,p.Value<bool>("running")?good:muted,true));Text(statusCard,"127.0.0.1:"+p.Value<int>("port"),true);
-            var toolsCard=Card(summary,"TOOLS");toolsCard.style.flexGrow=1;toolsCard.style.flexBasis=0;toolsCard.Add(LabelOf(p.Value<int>("tools").ToString(),20,ink,true));Text(toolsCard,"Advertised groups",true);
-            var c=Card(live,"Local MCP server");Text(c,p.Value<string>("status"));
-            c.Add(ButtonOf(BridgeServer.DesiredRunning?"Stop server":"Start server",()=>{if(BridgeServer.DesiredRunning){BridgeServer.AutoStart=false;BridgeServer.Stop();}else{BridgeServer.AutoStart=true;BridgeServer.Start();}Tick();},true));
-            c.Add(ButtonOf("View activity and diagnostics",()=>ShowPage("Activity")));
-            c=Card(live,"Editor status");Text(c,EditorApplication.isCompiling?"Compiling scripts":EditorApplication.isUpdating?"Importing assets":EditorApplication.isPlaying?"Play Mode":"Ready in Edit Mode");Text(c,"Project: "+BridgeServer.ProjectFolder);Text(c,"Unity "+Application.unityVersion+"   •   Last compilation: "+p.Value<string>("compilation"),true);
-            c=Card(live,"VRChat environment");foreach(var sdk in (JArray)p["sdk_packages"])Text(c,sdk.Value<string>("name")+"  "+sdk.Value<string>("version")); if(!((JArray)p["sdk_packages"]).Any())Text(c,"No VRChat SDK packages detected.",true);c.Add(ButtonOf("View integrations",()=>ShowPage("Integrations")));
+            var statusCard=Card(summary,"Server");statusCard.style.flexGrow=1;statusCard.style.flexBasis=0;statusCard.style.marginRight=6;
+            statusCard.Add(LabelOf(p.Value<bool>("running")?"Online":p.Value<bool>("desired")?"Recovering":"Offline",16,p.Value<bool>("running")?good:p.Value<bool>("desired")?warn:muted,true));Text(statusCard,"127.0.0.1:"+p.Value<int>("port"),true);
+            var toolsCard=Card(summary,"Available tools");toolsCard.style.flexGrow=1;toolsCard.style.flexBasis=0;toolsCard.Add(LabelOf(p.Value<int>("tools").ToString(),16,ink,true));Text(toolsCard,"MCP tool groups",true);
+            statusCard.Add(ButtonOf(BridgeServer.DesiredRunning?"Stop server":"Start server",()=>{if(BridgeServer.DesiredRunning){BridgeServer.AutoStart=false;BridgeServer.Stop();}else{BridgeServer.AutoStart=true;BridgeServer.Start();}Tick();}));
+            toolsCard.Add(ButtonOf("Browse tools",()=>ShowPage("Tools")));
+            var c=Card(live,"Editor status");Text(c,EditorApplication.isCompiling?"Compiling scripts":EditorApplication.isUpdating?"Importing assets":EditorApplication.isPlaying?"Play Mode":"Ready in Edit Mode");Text(c,"Project: "+BridgeServer.ProjectFolder);Text(c,"Unity "+Application.unityVersion+"   •   Last compilation: "+p.Value<string>("compilation"),true);
+            var details=Details(c,"Project environment");Text(details,p.Value<string>("status"),true);
+            foreach(var sdk in (JArray)p["sdk_packages"])Text(details,sdk.Value<string>("name")+"  "+sdk.Value<string>("version")); if(!((JArray)p["sdk_packages"]).Any())Text(details,"No VRChat SDK packages detected.",true);
+            details.Add(ButtonOf("View integrations",()=>ShowPage("Integrations")));details.Add(ButtonOf("View activity and diagnostics",()=>ShowPage("Activity")));
         }
         private void Connections()
         {
