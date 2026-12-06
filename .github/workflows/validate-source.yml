@@ -30,7 +30,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: |
-          Get-ChildItem tests/Test-*.ps1 | ForEach-Object {
+          @(Get-ChildItem tests/Test-*.ps1; Get-Item com.timingplanet.projectbridge/Editor/TPMCP-Stdio.ps1) | ForEach-Object {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null

@@ -2,7 +2,7 @@
 
 **AI-assisted Unity and VRChat development.**
 
-TP-MCP connects AI assistants like Codex and Claude to the Unity Editor, allowing them to create, edit and test worlds and avatars directly in your project.
+TP-MCP connects Claude Desktop, Claude Code, Codex, Cursor, VS Code, Copilot and other compatible MCP clients to the Unity Editor, allowing them to create, edit and test worlds and avatars directly in your project.
 
 Built in native C#, free and open source. No separate bridge server required.
 
@@ -26,7 +26,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 2. In Unity, open **Window → Package Manager → + → Add package from disk**.
 3. Select the extracted `package.json`.
 4. Open **Tools → TP-MCP → Control Center**.
-5. Use **Connections** to configure your MCP client.
+5. Use **Connections** to configure your chosen MCP client. See the installation guide for platform and transport details.
 
 [Full installation guide](docs/INSTALL.md)
 

@@ -3,7 +3,7 @@
 ## Requirements
 
 - Unity 2022.3 LTS (tested with 2022.3.22f1).
-- A compatible MCP client, such as Codex or Claude Code.
+- A compatible MCP client, such as Claude Desktop (bundled adapter on Windows), Claude Code, Codex, Cursor, VS Code or local Copilot.
 - VRChat SDK for world and avatar features (tested with SDK 3.10.6).
 
 Optional packages such as ProBuilder, Bakery and VRC Light Volumes must be installed separately.
@@ -22,11 +22,26 @@ If installing from a source checkout instead, select `com.timingplanet.projectbr
 ## Connect your assistant
 
 - Check that Control Center shows the correct project and a listening server.
-- Open **Connections → Configure Codex**, or copy the appropriate Claude configuration.
+- Open **Connections**, choose your client, fully close the client, and click its Configure button. The existing configuration is backed up; only `project-bridge` is changed. Use the file chooser for nonstandard profiles or Copy JSON/TOML for custom configurations.
 - Reconnect the MCP client and start a new session.
 - Ask the assistant to check `project.status` and confirm the project, version and 35 built-in tools.
 
 Use the exact private connection URL shown in Unity. Keep its token secret. No external bridge server, Python runtime or separate TP-MCP CLI is required. Multiple Unity projects need distinct listener ports and distinct client configuration entries; stop the server before changing its port.
+
+## Client setup and local transport
+
+| Client | Default configuration | Transport |
+| --- | --- | --- |
+| Claude Desktop (Windows) | %APPDATA%/Claude/claude_desktop_config.json | Bundled Windows PowerShell stdio adapter |
+| Claude Code | ~/.claude.json (user scope) | HTTP |
+| Codex | ~/.codex/config.toml or CODEX_HOME | HTTP |
+| Cursor | ~/.cursor/mcp.json | HTTP |
+| VS Code | default local Code/User/mcp.json profile | HTTP |
+| Copilot | ~/.copilot/mcp-config.json or COPILOT_HOME | HTTP |
+
+Claude Desktop local MCP servers are not cloud connectors. Do not enter a private loopback endpoint into the web connector UI or publish it through a tunnel. Start the Unity listener, choose Configure Claude Desktop, then fully quit and reopen Claude Desktop. The adapter is launched by Claude using the installed package script and Windows PowerShell; it uses a process-only execution policy, no admin rights, network downloads, global policy changes or extra runtimes. It forwards newline-delimited JSON-RPC only to the exact private loopback endpoint, with redirects/proxies disabled. It does not automatically retry an unknown write. If Claude uses a different configuration path, open its Developer/local MCP settings, locate the actual file and select it from Unity. The bundled desktop adapter is Windows-only in 1.0.1; other OSes require a compatible local adapter or a native HTTP client.
+
+For all clients, configure only the intended profile and restart or reload the client. Existing unrelated settings are retained; ambiguous JSON, JSON with comments and custom project-bridge entries are refused rather than overwritten. Keep backups and copied endpoint-bearing configurations private. A successful configuration is not proof of connection: ask for project.status and inspect the live tool catalog. For simultaneous Unity projects, use distinct ports and unique client entries manually. Reconfigure after token rotation or if the installed package moves. Client permissions/trust prompts remain client-controlled; Unity permissions are unchanged. VS Code and Copilot user configuration are separate; choose the actual local host/profile, not a remote workspace. Live qualification is tracked separately in RELEASE-GATES.md.
 
 ## Update or roll back
 

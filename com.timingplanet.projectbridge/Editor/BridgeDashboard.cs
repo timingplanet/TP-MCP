@@ -220,6 +220,7 @@ namespace TimingPlanet.ProjectBridge
         private void Connections()
         {
             Text(body,"Configure your assistant, then reconnect it to Unity. Server status does not indicate an active client session.",true);
+            JsonClientCard("Claude Desktop","Local stdio adapter included for Windows. No Node, npm, external bridge server or Claude Code required.");
             var c=Card(body,"Codex");Text(c,"Configure directly with a backup. No CLI installation required.");
             Text(c,"This project: "+BridgeServer.ProjectFolder+" • Port "+BridgeServer.Port);
             var advanced=Details(c,"Configuration details");Text(advanced,ClientConfig.PathName,true);Text(advanced,"One default project-bridge entry is replaced on configuration. For simultaneous projects use distinct ports and unique client entries manually.",true);
@@ -228,11 +229,66 @@ namespace TimingPlanet.ProjectBridge
             var configure=ButtonOf(approve?"Configure Codex (auto-approve ON)":"Configure Codex",()=>{if(EditorUtility.DisplayDialog("Configure Codex?","Update only the legacy project-bridge MCP entry? Close Codex first if possible."+(approve?" Automatic approval will be enabled.":""),"Configure","Cancel"))Notify(ClientConfig.Apply(BridgeServer.Endpoint,approve));},true);
             t.RegisterValueChangedCallback(evt=>{approve=evt.newValue;configure.text=approve?"Configure Codex (auto-approve ON)":"Configure Codex";});c.Add(configure);
             advanced.Add(ButtonOf("Copy TOML configuration",()=>Copy(ClientConfig.Entry(BridgeServer.Endpoint,approve))));advanced.Add(ButtonOf("Copy Codex CLI command",()=>Copy("codex mcp add project-bridge --url "+BridgeServer.Endpoint)));
-            c=Card(body,"Other clients");c.Add(ButtonOf("Claude Code — copy command",()=>Copy("claude mcp add --transport http project-bridge "+BridgeServer.Endpoint)));
-            c.Add(ButtonOf("Cursor — copy JSON",()=>Copy(new JObject{["mcpServers"]=new JObject{["project-bridge"]=new JObject{["url"]=BridgeServer.Endpoint}}}.ToString())));
-            c.Add(ButtonOf("VS Code — copy JSON",()=>Copy(new JObject{["servers"]=new JObject{["project-bridge"]=new JObject{["type"]="http",["url"]=BridgeServer.Endpoint}}}.ToString())));
+            JsonClientCard("Claude Code","User-scope HTTP configuration. Use the file chooser for a custom config location.");
+            JsonClientCard("Cursor","Global HTTP configuration for local Cursor sessions.");
+            JsonClientCard("VS Code","HTTP configuration for the default local VS Code profile; choose the actual mcp.json for another profile.");
+            JsonClientCard("Copilot","Local Copilot user configuration for clients using the portable MCP configuration.");
             c=Card(body,"Private local endpoint");Text(c,"The access token is intentionally hidden. Configuration is not proof of an active client connection.",true);c.Add(ButtonOf("Copy MCP endpoint",()=>Copy(BridgeServer.Endpoint)));c.Add(ButtonOf("Rotate token",()=>{if(EditorUtility.DisplayDialog("Rotate access token?","All existing clients must be configured again.","Rotate","Cancel")){BridgeServer.RotateToken();Notify("Token rotated. Reconfigure your clients.");}}));
         }
+
+        private static string ClientPath(string client)
+        {
+            string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string roaming=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if(Application.platform==RuntimePlatform.OSXEditor)roaming=Path.Combine(home,"Library","Application Support");
+            if(client=="Claude Code"&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")))
+                return Path.Combine(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),".claude.json");
+            if(client=="Copilot"&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COPILOT_HOME")))
+                return Path.Combine(Environment.GetEnvironmentVariable("COPILOT_HOME"),"mcp-config.json");
+            return JsonClientConfig.DefaultPath(client,home,roaming);
+        }
+        private static JObject ClientEntry(string client)
+        {
+            if(client!="Claude Desktop")return JsonClientConfig.Server(client,BridgeServer.Endpoint);
+            if(Application.platform!=RuntimePlatform.WindowsEditor)throw new InvalidOperationException("Bundled Claude Desktop stdio adapter currently supports Windows only");
+            string powershell=Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe");
+            var package=UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(BridgeDashboard).Assembly);
+            if(package==null)throw new InvalidOperationException("Cannot locate TP-MCP package. Install through Unity Package Manager or VCC.");
+            string adapter=Path.Combine(package.resolvedPath,"Editor","TPMCP-Stdio.ps1");
+            if(!File.Exists(powershell)||!File.Exists(adapter))throw new InvalidOperationException("Windows PowerShell or bundled adapter missing");
+            return JsonClientConfig.Server(client,BridgeServer.Endpoint,powershell,adapter);
+        }
+        private void ConfigureJsonClient(string client,bool choose)
+        {
+            try
+            {
+                var entry=ClientEntry(client);
+                string path=ClientPath(client);
+                if(choose)
+                {
+                    path=EditorUtility.OpenFilePanel("Choose "+client+" configuration",Path.GetDirectoryName(path),"json");
+                    if(string.IsNullOrEmpty(path))return;
+                }
+                if(!EditorUtility.DisplayDialog("Configure "+client+"?","Fully close the client first. Update only project-bridge in:\n"+path+
+                    "\nExisting configuration will be backed up. Keep the private URL and backups secret."+ (client=="Claude Desktop"?"\nClaude Desktop will start the bundled local PowerShell adapter with a process-only execution policy; no downloads, admin rights or global policy changes.":""),
+                    "Configure","Cancel"))return;
+                Notify(JsonClientConfig.Apply(path,client,entry));
+            }
+            catch(Exception ex){Notify(ex.GetBaseException().Message,true);}
+        }
+        private void JsonClientCard(string client,string description)
+        {
+            var c=Card(body,client);Text(c,description,true);
+            bool available=client!="Claude Desktop"||Application.platform==RuntimePlatform.WindowsEditor;
+            if(!available){Text(c,"Bundled local adapter currently supports Windows. Use a compatible local stdio adapter manually on other platforms.",true);return;}
+            c.Add(ButtonOf("Configure "+client,()=>ConfigureJsonClient(client,false),true));
+            var details=Details(c,"Configuration details");
+            Text(details,ClientPath(client),true);
+            details.Add(ButtonOf("Choose existing configuration file",()=>ConfigureJsonClient(client,true)));
+            details.Add(ButtonOf("Copy JSON",()=>{try{Copy(JsonClientConfig.Entry(client,ClientEntry(client)));}catch(Exception ex){Notify(ex.GetBaseException().Message,true);}}));
+            if(client=="Claude Code")details.Add(ButtonOf("Copy CLI command",()=>Copy("claude mcp add --scope user --transport http project-bridge "+BridgeServer.Endpoint)));
+        }
+
         private static string Category(string name)
         {
             if(new[]{"project","scene","gameobject","component","console","diagnostics","batch","editor_code"}.Contains(name))return "Editor";

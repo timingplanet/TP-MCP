@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.0'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.1'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
@@ -445,3 +445,11 @@ transport_fixture=(pkg/'Tests/Editor/TransportGuardTests.cs').read_text(encoding
 assert transport_fixture.count('.GetAwaiter().GetResult()')==4
 assert 'finally { stream.PendingRead.TrySetResult(0); }' in transport_fixture
 print('Unity-compatible transport fixture guards passed.')
+
+# Client setup parity; runtime transport and permissions remain unchanged.
+for guard in ['DuplicatePropertyNameHandling.Error','JsonClientConfig','File.Replace','CanonicalEndpoint','TPMCP_ENDPOINT']:
+    assert guard in (pkg/'Editor/ClientConfig.cs').read_text(encoding='utf-8')
+for client in ['Claude Desktop','Claude Code','Cursor','VS Code','Copilot']:
+    assert 'JsonClientCard("'+client+'"' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding='utf-8')
+for guard in ['$request.Proxy = $null','$request.AllowAutoRedirect = $false','$request.Timeout = 45000','TPMCP_ENDPOINT','[Console]::Out.WriteLine']:
+    assert guard in (pkg/'Editor/TPMCP-Stdio.ps1').read_text(encoding='utf-8')

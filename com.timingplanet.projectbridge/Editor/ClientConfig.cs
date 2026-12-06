@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace TimingPlanet.ProjectBridge
 {
@@ -52,4 +54,118 @@ namespace TimingPlanet.ProjectBridge
             return "Configured TP-MCP (project-bridge). Fully close and reopen Codex. Existing config backed up if present. Per-tool or project-level approval overrides may still take precedence.";
         }
     }
+    // Local-only JSON client configuration. No client process launch, network access or downloads.
+    internal static class JsonClientConfig
+    {
+        internal const string ServerName = "project-bridge";
+        internal static string RootKey(string client)
+        {
+            switch(client) {
+                case "Claude Desktop": case "Claude Code": case "Cursor": case "Copilot": return "mcpServers";
+                case "VS Code": return "servers";
+                default: throw new ArgumentException("Unknown client");
+            }
+        }
+        internal static string DefaultPath(string client, string home, string roaming)
+        {
+            switch(client) {
+                case "Claude Desktop": return Path.Combine(roaming,"Claude","claude_desktop_config.json");
+                case "Claude Code": return Path.Combine(home,".claude.json");
+                case "Cursor": return Path.Combine(home,".cursor","mcp.json");
+                case "VS Code": return Path.Combine(roaming,"Code","User","mcp.json");
+                case "Copilot": return Path.Combine(home,".copilot","mcp-config.json");
+                default: throw new ArgumentException("Unknown client");
+            }
+        }
+        internal static bool CanonicalEndpoint(string endpoint) =>
+            endpoint!=null && Regex.IsMatch(endpoint,@"\Ahttp://127\.0\.0\.1:[0-9]{1,5}/mcp/[a-f0-9]{32}/\z") &&
+            Uri.TryCreate(endpoint,UriKind.Absolute,out var uri) && uri.Port>0 && uri.Port<=65535;
+
+        internal static JObject Server(string client,string endpoint,string powershell=null,string adapter=null)
+        {
+            RootKey(client);
+            if(!CanonicalEndpoint(endpoint))throw new ArgumentException("Invalid private local endpoint");
+            if(client=="Claude Desktop")
+            {
+                if(string.IsNullOrEmpty(powershell)||string.IsNullOrEmpty(adapter)||!Path.IsPathRooted(powershell)||!Path.IsPathRooted(adapter))
+                    throw new InvalidOperationException("Claude Desktop needs the bundled Windows stdio adapter and Windows PowerShell");
+                return new JObject{
+                    ["command"]=powershell,
+                    ["args"]=new JArray("-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",adapter),
+                    ["env"]=new JObject{["TPMCP_ENDPOINT"]=endpoint}
+                };
+            }
+            var result=new JObject{["url"]=endpoint};
+            if(client!="Cursor")result["type"]="http";
+            return result;
+        }
+        internal static string Entry(string client,JObject server) =>
+            new JObject{[RootKey(client)]=new JObject{[ServerName]=server.DeepClone()}}.ToString(Formatting.Indented)+"\n";
+
+        internal static string Patch(string original,string client,JObject server)
+        {
+            var key=RootKey(client);
+            if(original==null||original.Length>4*1024*1024)throw new InvalidOperationException("Configuration is too large or unavailable");
+            JObject root;
+            if(string.IsNullOrWhiteSpace(original))root=new JObject();
+            else
+            {
+                try
+                {
+                    // Never strip comments silently, collapse duplicate properties, or coerce dates.
+                    using(var scan=new JsonTextReader(new StringReader(original)){DateParseHandling=DateParseHandling.None,MaxDepth=64})
+                        while(scan.Read())if(scan.TokenType==JsonToken.Comment)throw new InvalidOperationException("Configuration contains comments; use Copy JSON and merge manually");
+                    using(var reader=new JsonTextReader(new StringReader(original)){DateParseHandling=DateParseHandling.None,MaxDepth=64})
+                    {
+                        root=JObject.Load(reader,new JsonLoadSettings{DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error});
+                        if(reader.Read())throw new InvalidOperationException("Unexpected trailing configuration content");
+                    }
+                }
+                catch(JsonException){throw new InvalidOperationException("Configuration is not unambiguous JSON; no changes made. Use Copy JSON and merge manually.");}
+            }
+            if(root[key]==null)root[key]=new JObject();
+            if(!(root[key] is JObject servers))throw new InvalidOperationException("Existing server configuration is not an object; no changes made");
+            if(servers[ServerName]!=null && !(servers[ServerName] is JObject))
+                throw new InvalidOperationException("Existing project-bridge entry is not an object; no changes made");
+            if(servers[ServerName] is JObject prior)
+            {
+                // Preserve per-client customization: refuse to replace any unknown or unrelated entry.
+                bool http=CanonicalEndpoint(prior.Value<string>("url"))&&prior.Properties().All(p=>p.Name=="url"||p.Name=="type")&&
+                    (prior["type"]==null||prior.Value<string>("type")=="http");
+                bool stdio=client=="Claude Desktop"&&prior["env"] is JObject env&&env.Count==1&&CanonicalEndpoint(env.Value<string>("TPMCP_ENDPOINT"))&&
+                    prior["args"] is JArray args&&args.Count==7&&args[0]?.ToString()=="-NoLogo"&&args[1]?.ToString()=="-NoProfile"&&
+                    args[2]?.ToString()=="-NonInteractive"&&args[3]?.ToString()=="-ExecutionPolicy"&&args[4]?.ToString()=="Bypass"&&
+                    args[5]?.ToString()=="-File"&&args[6]?.ToString().EndsWith("TPMCP-Stdio.ps1",StringComparison.OrdinalIgnoreCase)==true&&
+                    prior.Properties().All(p=>p.Name=="command"||p.Name=="args"||p.Name=="env");
+                if(!http&&!stdio)throw new InvalidOperationException("Existing project-bridge entry has custom settings. Back up and merge the copied configuration manually.");
+                if(JToken.DeepEquals(prior,server))return original;
+            }
+            servers[ServerName]=server.DeepClone();
+            return root.ToString(Formatting.Indented)+"\n";
+        }
+        internal static string Apply(string path,string client,JObject server)
+        {
+            if(!Path.IsPathRooted(path))throw new ArgumentException("Choose an absolute client configuration path");
+            bool exists=File.Exists(path);
+            if(exists && new FileInfo(path).Length>4*1024*1024)throw new InvalidOperationException("Client configuration is too large");
+            string before=exists?File.ReadAllText(path):"";
+            string after=Patch(before,client,server);
+            if(before==after)return client+" configuration already matches. Reopen the client if needed.";
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                File.WriteAllText(temp,after,new UTF8Encoding(false));
+                if(exists)
+                {
+                    if(File.ReadAllText(path)!=before)throw new IOException("Client configuration changed; close the client and retry");
+                    File.Replace(temp,path,path+"."+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"."+Guid.NewGuid().ToString("N")+".bak");
+                }
+                else File.Move(temp,path);
+            }
+            finally { if(File.Exists(temp))File.Delete(temp); }
+            return client+" configured. Reopen the client, enable TP-MCP if prompted and test project.status. Existing configuration backed up if present.";
+        }
+    }
+
 }

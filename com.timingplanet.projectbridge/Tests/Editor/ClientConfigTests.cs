@@ -1,6 +1,7 @@
 using System;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 
 namespace TimingPlanet.ProjectBridge.Tests
 {
@@ -80,5 +81,51 @@ namespace TimingPlanet.ProjectBridge.Tests
         {
             Assert.Throws<ArgumentException>(() => ClientConfig.Patch("", endpoint, false));
         }
+        [TestCase("Claude Code","mcpServers")]
+        [TestCase("Cursor","mcpServers")]
+        [TestCase("VS Code","servers")]
+        [TestCase("Copilot","mcpServers")]
+        public void JsonClientsPreserveUnrelatedConfig(string client,string key)
+        {
+            var entry=JsonClientConfig.Server(client,Endpoint);
+            var original=new JObject{["unrelated"]="2025-01-01T00:00:00Z",[key]=new JObject{["other"]=new JObject{["command"]="other"},["project-bridge"]=new JObject{["url"]=Old}}};
+            var changed=JObject.Parse(JsonClientConfig.Patch(original.ToString(),client,entry),new JsonLoadSettings{DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error});
+            Assert.AreEqual("other",changed[key]["other"].Value<string>("command"));
+            Assert.AreEqual(Endpoint,changed[key]["project-bridge"].Value<string>("url"));
+            Assert.IsTrue(JToken.DeepEquals(original[key]["other"],changed[key]["other"]));
+            string once=JsonClientConfig.Patch(original.ToString(),client,entry);
+            Assert.AreEqual(once,JsonClientConfig.Patch(once,client,entry));
+            StringAssert.Contains("2025-01-01T00:00:00Z",once);
+        }
+        [Test]
+        public void DesktopUsesLocalStdioAndEnvironmentNotUrlArguments()
+        {
+            string dir=System.IO.Path.GetFullPath("adapter");
+            var entry=JsonClientConfig.Server("Claude Desktop",Endpoint,System.IO.Path.Combine(dir,"powershell.exe"),System.IO.Path.Combine(dir,"TPMCP-Stdio.ps1"));
+            Assert.IsNull(entry["url"]);
+            Assert.AreEqual(Endpoint,entry["env"].Value<string>("TPMCP_ENDPOINT"));
+            StringAssert.DoesNotContain(Endpoint,entry["args"].ToString());
+            var once=JsonClientConfig.Patch("{}","Claude Desktop",entry);
+            Assert.AreEqual(once,JsonClientConfig.Patch(once,"Claude Desktop",entry));
+        }
+        [TestCase("{\"mcpServers\":{},\"mcpServers\":{}}")]
+        [TestCase("{\"mcpServers\":[]}")]
+        [TestCase("{\"mcpServers\":{\"project-bridge\":{\"command\":\"unrelated\"}}}")]
+        [TestCase("{\"mcpServers\":{\"project-bridge\":{\"url\":\"https://example.invalid\"}}}")]
+        [TestCase("{/* keep me */\"mcpServers\":{}}")]
+        [TestCase("{\"mcpServers\":{}} trailing")]
+        public void JsonRefusesAmbiguousOrCustomConfig(string original)
+        {
+            Assert.Throws<InvalidOperationException>(()=>JsonClientConfig.Patch(original,"Cursor",JsonClientConfig.Server("Cursor",Endpoint)));
+        }
+        [TestCase("http://localhost:8765/mcp/0123456789abcdef0123456789abcdef/")]
+        [TestCase("http://127.0.0.1:0/mcp/0123456789abcdef0123456789abcdef/")]
+        [TestCase("http://127.0.0.1:99999/mcp/0123456789abcdef0123456789abcdef/")]
+        [TestCase("http://127.0.0.1:8765/mcp/0123456789abcdef0123456789abcdef/?x=1")]
+        public void JsonRefusesNonCanonicalEndpoints(string endpoint)
+        {
+            Assert.Throws<ArgumentException>(()=>JsonClientConfig.Server("Cursor",endpoint));
+        }
+
     }
 }

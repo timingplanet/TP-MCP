@@ -122,3 +122,7 @@ The maintainer explicitly requested publication without another stable-version s
 ## 1.0.0 public release and stable listing
 
 Publication workflow 47606014264 succeeded. GitHub API confirms v1.0.0 is public, not draft or prerelease, with package digest 0134712d501a914c50b4852b536f63b4fdfc68195bb064ec2320ccb1b0372cad. Stable listing artifact 15969152537 passed public asset verification; its exact JSON (SHA-256 41dba2b2b86e147d0200bbc94b7a2cccb5e345fff62a6b0f5149a789bbd202ea) is committed as docs/index.json. Existing preview index and package bytes are unchanged. Pages deployment and live stable VCC installation are distinct from verified listing generation; no independent stable installation or smoke pass is claimed.
+
+## 1.0.1 client compatibility source candidate
+
+Maintainer identified the missing Claude Desktop configuration and overemphasis on Codex. Add backed-up JSON configuration for Claude Desktop (Windows), Claude Code, Cursor, VS Code and local Copilot, preserve Codex configuration and all 35 tools. The bundled Windows PowerShell adapter forwards stdio JSON-RPC to the fixed private loopback URL; no external downloads, redirects, proxy, automatic retries or global policy changes. It is not a cloud connector. No non-Windows bundled desktop adapter claimed. Exact CI, Windows adapter mock transport tests and at least a live Claude Desktop initialize/catalog/read check are release gates; other clients require their own live qualification before claiming tested support.

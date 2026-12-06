@@ -2,13 +2,13 @@
 
 **AI-assisted Unity and VRChat development.**
 
-Connect Codex, Claude and compatible MCP clients to the Unity Editor to create, edit and test worlds and avatars.
+Connect Claude Desktop (Windows), Claude Code, Codex, Cursor, VS Code, Copilot and compatible MCP clients to the Unity Editor to create, edit and test worlds and avatars.
 
 ## Get started
 
 1. Open your Unity 2022.3 project.
 2. Go to **Tools → TP-MCP → Control Center**.
-3. Open **Connections** and configure your MCP client.
+3. Open **Connections**, choose your client, close it and configure its local settings. Existing config is backed up. Claude Desktop on Windows uses the bundled PowerShell stdio adapter; no external package is downloaded. For alternate profiles, select the actual configuration file. Restart the client and verify project.status.
 4. Reconnect the client after upgrading or changing extension access.
 
 Optional integrations require their own installed packages. TP-MCP does not install them automatically.
