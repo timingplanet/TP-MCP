@@ -1,4 +1,4 @@
-name: Draft TP-MCP release candidate
+name: Draft TP-MCP 1.0 release
 on:
   workflow_dispatch:
     inputs:
@@ -6,11 +6,15 @@ on:
         description: Successful Validate TP-MCP source push run ID for this exact main commit
         required: true
         type: string
+      tested_sha256:
+        description: SHA-256 of the exact 1.0.0 package ZIP tested locally
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: tp-mcp-rc-draft
+  group: tp-mcp-stable-draft
   cancel-in-progress: false
 jobs:
   draft:
@@ -22,6 +26,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VALIDATION_RUN: ${{ inputs.validation_run }}
+      TESTED_SHA256: ${{ inputs.tested_sha256 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,6 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           python tools/verify_release_candidate.py --directory release-staging --output "$RUNNER_TEMP/tp-tag.txt"
+          [[ "$TESTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(sha256sum release-staging/com.timingplanet.projectbridge-1.0.0.zip | cut -d ' ' -f 1)" == "$TESTED_SHA256" ]]
       - name: Create draft only
         shell: bash
         run: |
@@ -60,8 +67,14 @@ jobs:
             code=$?
             [[ "$code" == 2 ]] || exit "$code"
           fi
+          # A draft may exist without a Git tag. Fail closed rather than create duplicates.
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.0") | .id')"
+          if [[ -n "$existing" ]]; then
+            echo "Stable release or draft already exists; refusing to create a duplicate."
+            exit 1
+          fi
           # Do not edit or replace an existing release, even a draft.
           gh release create "$tag" "release-staging/com.timingplanet.projectbridge-${tag#v}.zip" release-staging/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "TP-MCP ${tag#v}" \
-            --draft --prerelease --notes-file docs/PREVIEW-RELEASE-NOTES.md
+            --draft --notes-file docs/PREVIEW-RELEASE-NOTES.md
           echo "Draft created. Review release notes and assets before publishing." >> "$GITHUB_STEP_SUMMARY"

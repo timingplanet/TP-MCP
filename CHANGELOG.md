@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.0.0-rc.1 — Release candidate (unpublished)
+## 1.0.0 — Stable promotion candidate
+
+- Promote the qualified RC with the corrected Bakery queue-expiry test. Runtime code is identical except for the version constant.
+- Document disk-to-VCC migration and stale Unity cache recovery.
+- Preserve the legacy package ID and all 35 built-ins. Stable package and VCC verification pending publication.
+
+## 1.0.0-rc.1 — Release candidate (published)
 
 - Promote the 0.22.4 test compatibility fix into the first stable candidate, with the accepted 0.22.3 Control Center and all 35 MCP groups.
 - Add approved public package author contact and correct VCC repository labels.
@@ -12,7 +18,7 @@
 - Rename the stalled stream member to avoid hiding MemoryStream.Read.
 - No runtime changes except the package/server version. Live VCC compile and EditMode tests pending.
 
-## 0.22.3 — Native input styling (unpublished)
+## 0.22.3 — Native input styling (published preview)
 
 - Match existing dropdown and text/number field input surfaces to the blue-gray dashboard palette, with teal focus outlines and consistent labels.
 - Keep Unity-native control behavior and the screenshot-confirmed Overview layout. Place the Poly Haven website action below search.
