@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       prepare_listing:
-        description: 'Prepare candidate VCC index (requires VPM_AUTHOR_EMAIL repository variable)'
+        description: 'Prepare candidate VCC index (uses configured public author contact)'
         required: true
         type: boolean
         default: false
@@ -37,14 +37,14 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           MAKE_LISTING: ${{ inputs.prepare_listing }}
-          AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
           CHANNEL: ${{ inputs.channel }}
         shell: bash
         run: |
           set -euo pipefail
           args=(--tag "$RELEASE_TAG" --output release-staging --channel "$CHANNEL")
           if [[ "$MAKE_LISTING" == "true" ]]; then
-            : "${AUTHOR_EMAIL:?Set VPM_AUTHOR_EMAIL first}"
+            AUTHOR_EMAIL="$(cat docs/vpm-author-email.txt)"
+            : "${AUTHOR_EMAIL:?Public maintainer contact is missing}"
             args+=(--author-email "$AUTHOR_EMAIL")
             previous=docs/index.json
             if [[ "$CHANNEL" == "preview" ]]; then previous=docs/preview/index.json; fi

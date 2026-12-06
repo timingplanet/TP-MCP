@@ -6,6 +6,7 @@ on:
         description: One or more space-separated published tags (e.g. v0.20.1 v0.21.0 v0.22.3)
         required: true
         type: string
+        default: 'v0.20.1 v0.21.0 v0.22.3'
       channel:
         description: Listing channel
         required: true
@@ -33,11 +34,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAGS: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
-          AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
         shell: bash
         run: |
           set -euo pipefail
-          : "${AUTHOR_EMAIL:?Configure a public maintainer email in VPM_AUTHOR_EMAIL}"
+          AUTHOR_EMAIL="$(cat docs/vpm-author-email.txt)"
+          : "${AUTHOR_EMAIL:?Public maintainer contact is missing}"
           mkdir -p published-release listing-staging
           python -c 'import sys; sys.path.insert(0,"tools"); from verify_published_listing import parse_tags; print(*parse_tags(sys.argv[1],sys.argv[2]),sep="\n")' "$RELEASE_TAGS" "$CHANNEL" > published-release/tags.txt
           previous=docs/index.json
