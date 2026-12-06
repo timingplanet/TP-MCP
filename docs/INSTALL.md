@@ -36,7 +36,7 @@ The **Updates** page checks GitHub releases; preview versions require the previe
 
 ## Creator Companion
 
-The [preview VCC repository](https://timingplanet.github.io/TP-MCP/preview/index.json) is hosted for testing. Use the stable repository URL `https://timingplanet.github.io/TP-MCP/index.json` only once the verified stable listing is published. Add the appropriate URL in **VCC → Settings → Packages → Add Repository**, then install TP-MCP from Manage Packages. Do not add both feeds until source selection has been qualified.
+The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified public 1.0.0 package. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate for testing. Stable VCC installation has not yet been independently tested. Add the appropriate URL in **VCC → Settings → Packages → Add Repository**, then install TP-MCP from Manage Packages. Do not add both feeds until source selection has been qualified.
 
 For disk-to-VCC migration, back up and close Unity first. Remove only the old package dependency and install the VCC package with the same ID (`com.timingplanet.projectbridge`). Never keep both copies installed or delete existing scene assets, generated Udon assets or `Assets/ProjectBridge`.
 

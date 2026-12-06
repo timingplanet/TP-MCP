@@ -32,7 +32,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 
 ## Project status
 
-See [Releases](https://github.com/timingplanet/TP-MCP/releases) for the latest available version. The [VCC preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) is available for testing; see the installation guide for stable distribution status.
+[TP-MCP 1.0.0](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.0) is the first stable release. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified published package; see the installation guide. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate. Stable VCC installation has not yet been independently tested.
 
 Some integrations have limitations; see the [lighting guide](docs/LIGHTING.md) and [technical documentation](docs/TECHNICAL.md).
 
