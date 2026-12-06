@@ -78,6 +78,14 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void DomainGuardRejectsOldTokens()
+        {
+            Assert.DoesNotThrow(()=>ToolCatalog.RequireDomain(null,"new"));
+            Assert.DoesNotThrow(()=>ToolCatalog.RequireDomain("same","same"));
+            Assert.Throws<ToolCatalog.DomainMismatchException>(()=>ToolCatalog.RequireDomain("old","new"));
+        }
+
+        [Test]
         public void RevolvedHemisphereHasOpenBaseAndNondegeneratePoles()
         {
             var profile=ProBuilderOps.HemisphereProfile(2,8);

@@ -30,7 +30,7 @@ namespace TimingPlanet.ProjectBridge
         private static int acceptFailedEpoch;
         private static int consecutiveFailures;
         private static double nextStart, nextHealth;
-        private static readonly string Domain = Guid.NewGuid().ToString("N");
+        internal static readonly string Domain = Guid.NewGuid().ToString("N");
         private const string LifecycleKey = "TimingPlanet.ProjectBridge.Lifecycle.v1";
         private static string healthJson = "{}";
         private static string transitionJson = "{}";

@@ -125,7 +125,7 @@ for guard in ['SessionState.SetString(Key','playModeStateChanged+=OnState','job[
     assert guard in runtime, guard
 assert runtime.index('job["state"]="dispatched"') < runtime.index('EditorApplication.isPlaying=target')
 assert 'PlayTransitions.Request(action == "play")' in catalog
-assert catalog.count('Action("local","world")')==7
+assert catalog.count('Action("local","world")')==8
 assert 'world_position' in catalog and 'anchored_position' in catalog
 assert 'ToolCatalog.Place(go.transform,pos,rot,a)' in (pkg/'Editor/VrchatTools.cs').read_text(encoding="utf-8")
 assert 'ToolCatalog.UiObject' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
