@@ -435,10 +435,10 @@ namespace TimingPlanet.ProjectBridge
             Vector3? scale = a["scale"] != null ? Vector(a["scale"]) : (Vector3?)null;
             bool? active = a.Value<bool?>("active"); string objectName = a.Value<string>("name");
             if(action!="create"&&(a["material_path"]!=null||a["collider"]!=null))throw new ArgumentException("material_path and collider are creation options");
-            if(action=="create"&&objectName!=null&&a.Value<bool?>("unique_name")==true)objectName=CreationName(objectName,parent,a);
             var material=a["material_path"]==null?null:EditorOps.Load<Material>(a,"material_path");
             if(material!=null&&(a.Value<string>("primitive")??"empty")=="empty")throw new ArgumentException("material_path requires a rendered primitive");
             int? parentId = a.Value<int?>("parent_id"); var parent = parentId.HasValue && parentId.Value != 0 ? FindObject(parentId.Value).transform : null;
+            if(action=="create"&&objectName!=null&&a.Value<bool?>("unique_name")==true)objectName=CreationName(objectName,parent,a);
             return EditorOps.Atomic("TP-MCP edit object",()=>{
             if (action == "create")
             {
