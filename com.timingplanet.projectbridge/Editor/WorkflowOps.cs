@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -12,9 +15,203 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Batch(JObject a)
         {
             var calls=a["calls"] as JArray; if(calls==null||calls.Count<1||calls.Count>25)throw new ArgumentException("Provide 1 to 25 calls");
-            foreach(var x in calls) { if(!(x is JObject o)||!(o["arguments"] is JObject))throw new ArgumentException("Each batch call requires tool and arguments object"); if(!ToolCatalog.IsBuiltIn(o.Value<string>("tool")))throw new ArgumentException("Unknown or extension batch tool: "+o.Value<string>("tool")); if((o.Value<string>("tool")=="terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}.Contains(o["arguments"].Value<string>("action")))||(o.Value<string>("tool")=="assets"&&o["arguments"].Value<string>("action")=="trash")||new[]{"environment","model_materials"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="scene"&&(new[]{"save_as","create_isolated","open","restore_setup"}.Contains(o["arguments"].Value<string>("action"))||(o["arguments"].Value<string>("action")=="save"&&o["arguments"]["scene_handle"]!=null)))||new[]{"batch","capture","project","udonsharp","udon_behaviour","runtime_test","editor_code","polyhaven","asset_importer","sketchfab","integrations"}.Contains(o.Value<string>("tool")))throw new ArgumentException("Batch cannot contain nested batches, captures, project transitions, runtime tests, Udon operations editor code, online asset or extension tools"); }
-            var result=new JArray(); for(int i=0;i<calls.Count;i++) { var call=(JObject)calls[i]; string name=call.Value<string>("tool");try {result.Add(new JObject{["index"]=i,["tool"]=name,["result"]=ToolCatalog.Call(name,(JObject)call["arguments"])});} catch(Exception e) {return new JObject{["completed"]=i,["failed_index"]=i,["error"]=e.GetBaseException().Message,["results"]=result,["note"]="Previous successful changes remain. Inspect before retrying."};} }
-            return new JObject{["completed"]=calls.Count,["results"]=result};
+            foreach(var x in calls) { if(!(x is JObject o)||o["tool"]?.Type!=JTokenType.String||!(o["arguments"] is JObject)||o.Properties().Any(p=>p.Name!="tool"&&p.Name!="arguments"))throw new ArgumentException("Each batch call requires only tool and arguments object"); if(!ToolCatalog.IsBuiltIn(o.Value<string>("tool")))throw new ArgumentException("Unknown or extension batch tool: "+o.Value<string>("tool")); if((o.Value<string>("tool")=="terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}.Contains(o["arguments"].Value<string>("action")))||(o.Value<string>("tool")=="assets"&&o["arguments"].Value<string>("action")=="trash")||new[]{"environment","model_materials"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="scene"&&(new[]{"save_as","create_isolated","open","restore_setup"}.Contains(o["arguments"].Value<string>("action"))||(o["arguments"].Value<string>("action")=="save"&&o["arguments"]["scene_handle"]!=null)))||new[]{"batch","capture","project","udonsharp","udon_behaviour","runtime_test","editor_code","polyhaven","asset_importer","sketchfab","integrations","author"}.Contains(o.Value<string>("tool")))throw new ArgumentException("Batch cannot contain nested batches, captures, project transitions, runtime tests, Udon operations editor code, online asset or extension tools"); }
+            var result=new JArray();var errors=new JArray();bool validate=a.Value<bool?>("validate_only")==true,keepGoing=a.Value<string>("on_error")=="continue";
+            if(validate)
+            {
+                for(int i=0;i<calls.Count;i++){var call=(JObject)calls[i];try{ToolCatalog.ValidateBuiltInCall(call.Value<string>("tool"),(JObject)call["arguments"]);}catch(Exception e){errors.Add(new JObject{["index"]=i,["code"]="INVALID_ARGUMENT",["error"]=e.GetBaseException().Message});}}
+                return new JObject{["ok"]=errors.Count==0,["validated"]=calls.Count-errors.Count,["errors"]=errors,["note"]="Schema validation only; no calls executed."};
+            }
+            for(int i=0;i<calls.Count;i++)
+            {
+                var call=(JObject)calls[i];string name=call.Value<string>("tool");
+                try{result.Add(new JObject{["index"]=i,["tool"]=name,["result"]=ToolCatalog.Call(name,(JObject)call["arguments"])});}
+                catch(Exception e)
+                {
+                    if(!keepGoing)return new JObject{["completed"]=i,["failed_index"]=i,["error"]=e.GetBaseException().Message,["results"]=result,["note"]="Previous successful changes remain. Inspect before retrying."};
+                    errors.Add(new JObject{["index"]=i,["tool"]=name,["error"]=e.GetBaseException().Message});
+                }
+            }
+            var summary=new JObject{["completed"]=result.Count,["results"]=result};if(keepGoing){summary["ok"]=errors.Count==0;summary["errors"]=errors;}return summary;
+        }
+
+        // Scene-only build planner; never dispatch arbitrary tool names or asset-mutating actions.
+        // Validation is bounded and nonmutating. The normal tool implementations remain the write boundary.
+        sealed class AuthorItem
+        {
+            internal int Index,PatternIndex;internal string Tool,Reference,ParentReference;internal JObject Args;
+        }
+        static void OnlyKeys(JObject a,params string[] allowed)
+        {
+            foreach(var p in a.Properties())if(!allowed.Contains(p.Name))throw new ArgumentException("Unknown argument: "+p.Name);
+        }
+        static int PatternCount(JObject p)
+        {
+            if(p["count"]?.Type!=JTokenType.Integer)throw new ArgumentException("pattern.count must be an integer");
+            int n=p.Value<int>("count");if(n<1||n>256)throw new ArgumentException("pattern.count must be 1–256");return n;
+        }
+        static float PatternNumber(JObject p,string key,float fallback)
+        {
+            return p[key]==null?fallback:EditorOps.Number(p[key]);
+        }
+        // Pure deterministic pattern expansion, with no scene or editor dependencies.
+        internal static JArray ExpandPattern(JObject p)
+        {
+            string type=ToolCatalog.Required(p,"type");var output=new JArray();
+            if(type=="points")
+            {
+                OnlyKeys(p,"type","positions");
+                if(!(p["positions"] is JArray points)||points.Count<1||points.Count>256)throw new ArgumentException("pattern.positions must contain 1–256 vectors");
+                foreach(var pos in points)output.Add(new JObject{["position"]=ToolCatalog.V(ToolCatalog.Vector(pos))});
+                return output;
+            }
+            if(type=="linear")
+            {
+                OnlyKeys(p,"type","count","start","step");int n=PatternCount(p);
+                Vector3 start=ToolCatalog.Vector(p["start"]),step=ToolCatalog.Vector(p["step"]);
+                for(int i=0;i<n;i++)output.Add(new JObject{["position"]=ToolCatalog.V(start+step*i)});
+                return output;
+            }
+            if(type=="radial")
+            {
+                OnlyKeys(p,"type","count","center","radius","start_deg","end_deg","orient");int n=PatternCount(p);
+                var center=ToolCatalog.Vector(p["center"]);float radius=PatternNumber(p,"radius",-1),start=PatternNumber(p,"start_deg",0),end=PatternNumber(p,"end_deg",start+360);
+                if(radius<=0||radius>100000||Mathf.Abs(start)>36000||Mathf.Abs(end)>36000||end<=start||end-start>360)throw new ArgumentException("radial pattern requires positive radius <=100000 and an increasing sweep of at most 360 degrees");
+                string orient=p.Value<string>("orient")??"none";if(!new[]{"none","radial","tangent"}.Contains(orient))throw new ArgumentException("orient must be none, radial or tangent");
+                bool full=Mathf.Abs(end-start-360)<.0001f;
+                for(int i=0;i<n;i++)
+                {
+                    float deg=start+(end-start)*i/(full?n:Math.Max(1,n-1)),r=deg*Mathf.Deg2Rad;
+                    var pos=center+new Vector3(Mathf.Cos(r)*radius,0,Mathf.Sin(r)*radius);
+                    var row=new JObject{["position"]=ToolCatalog.V(pos)};
+                    if(orient!="none")row["rotation"]=ToolCatalog.V(new Vector3(0,90-deg+(orient=="tangent"?-90:0),0));
+                    output.Add(row);
+                }
+                return output;
+            }
+            if(type=="grid")
+            {
+                OnlyKeys(p,"type","counts","start","step");if(!(p["counts"] is JArray counts)||counts.Count!=3||counts.Any(x=>x.Type!=JTokenType.Integer))throw new ArgumentException("grid.counts requires three positive integers");
+                var n=counts.Values<int>().ToArray();if(n.Any(x=>x<1||x>256)||(long)n[0]*n[1]*n[2]>256)throw new ArgumentException("Grid may expand to at most 256 objects");
+                var start=ToolCatalog.Vector(p["start"]);var step=ToolCatalog.Vector(p["step"]);
+                for(int z=0;z<n[2];z++)for(int y=0;y<n[1];y++)for(int x=0;x<n[0];x++)output.Add(new JObject{["position"]=ToolCatalog.V(start+new Vector3(x*step.x,y*step.y,z*step.z))});
+                return output;
+            }
+            throw new ArgumentException("pattern.type must be linear, radial, grid or points");
+        }
+        static string FormatName(string name,int index)=>name.Replace("{i:02}",index.ToString("D2",CultureInfo.InvariantCulture)).Replace("{i}",index.ToString(CultureInfo.InvariantCulture));
+        static JObject AuthorError(int index,int patternIndex,string code,string message)=>new JObject{["index"]=index,["pattern_index"]=patternIndex,["code"]=code,["error"]=message};
+        static int ExistingParent(JToken token,ILookup<string,GameObject> paths)
+        {
+            if(token.Type==JTokenType.Integer){int id=token.Value<int>();if(id==0)return 0;var go=ToolCatalog.FindObject(id);if(go.scene!=UnityEngine.SceneManagement.SceneManager.GetActiveScene())throw new ArgumentException("Parent must be in the active scene");return id;}
+            if(token.Type!=JTokenType.String)throw new ArgumentException("parent must be a path, instance ID or earlier $ref");
+            string path=token.Value<string>();var matches=paths[path].Take(2).ToArray();
+            if(matches.Length!=1)throw new ArgumentException(matches.Length==0?"Parent path not found: "+path:"Ambiguous parent path: "+path);
+            return matches[0].GetInstanceID();
+        }
+        internal static JObject Author(JObject a)
+        {
+            var items=(JArray)a["items"];var defaults=a["defaults"] as JObject??new JObject();
+            if(defaults["ref"]!=null||defaults["pattern"]!=null||defaults["action"]!=null||defaults["id"]!=null)throw new ArgumentException("defaults cannot contain ref, pattern, action or id");
+            bool validate=a.Value<string>("action")=="validate"||a.Value<bool?>("validate_only")==true;
+            bool keepGoing=a.Value<string>("on_error")=="continue";string detail=a.Value<string>("response_detail")??"compact";
+            var plan=new List<AuthorItem>();var errors=new JArray();var declared=new HashSet<string>(StringComparer.Ordinal);
+            var paths=ToolCatalog.Objects().ToLookup(ToolCatalog.HierarchyPath,StringComparer.Ordinal);
+            int expanded=0;
+            for(int i=0;i<items.Count;i++)
+            {
+                try
+                {
+                    var row=items[i] as JObject??throw new ArgumentException("item must be an object");
+                    if(row["action"]!=null||row["id"]!=null||row["response_detail"]!=null)throw new ArgumentException("Author items cannot specify action, id or response_detail");
+                    var args=(JObject)defaults.DeepClone();foreach(var field in row.Properties())args[field.Name]=field.Value.DeepClone();
+                    string kind=args.Value<string>("kind")??"primitive";args.Remove("kind");
+                    string reference=args.Value<string>("ref");args.Remove("ref");
+                    if(reference!=null&&!Regex.IsMatch(reference,@"^[A-Za-z_][A-Za-z0-9_]{0,63}$"))throw new ArgumentException("ref must be a simple identifier");
+                    var rawPattern=args["pattern"];args.Remove("pattern");
+                    var pattern=rawPattern==null?new JArray(new JObject()):ExpandPattern(rawPattern as JObject??throw new ArgumentException("pattern must be an object"));
+                    expanded+=pattern.Count;if(expanded>256)throw new InvalidOperationException("Build exceeds 256 expanded objects");
+                    if(rawPattern!=null&&args["position"]!=null)throw new ArgumentException("pattern supplies position; omit item/default position");
+                    var rawParent=args["parent"];args.Remove("parent");
+                    if(rawParent!=null&&args["parent_id"]!=null)throw new ArgumentException("Choose parent or parent_id");
+                    if(rawParent==null)rawParent=args["parent_id"];
+                    args.Remove("parent_id");
+                    string parentRef=null;int parentId=0;
+                    if(rawParent!=null)
+                    {
+                        if(rawParent.Type==JTokenType.String&&rawParent.Value<string>().StartsWith("$",StringComparison.Ordinal))
+                        {
+                            parentRef=rawParent.Value<string>().Substring(1);if(!declared.Contains(parentRef))throw new ArgumentException("Parent ref must identify an earlier item: $"+parentRef);
+                        }
+                        else parentId=ExistingParent(rawParent,paths);
+                    }
+                    string tool,action="create";
+                    switch(kind)
+                    {
+                        case "empty":tool="gameobject";if(args["primitive"]!=null&&args.Value<string>("primitive")!="empty")throw new ArgumentException("empty kind cannot specify a non-empty primitive");args["primitive"]="empty";break;
+                        case "primitive":tool="gameobject";if(args["primitive"]==null)args["primitive"]="cube";break;
+                        case "probuilder":tool="probuilder";if(args["shape"]==null)args["shape"]="cube";break;
+                        case "prefab":tool="prefab";action="instantiate";break;
+                        case "light":tool="lighting";break;
+                        default:throw new ArgumentException("Unknown author kind: "+kind);
+                    }
+                    // The existing creation APIs own material/geometry and permission validation.
+                    args["action"]=action;args["response_detail"]=detail=="full"?"full":"compact";
+                    var pending=new List<AuthorItem>();var keys=new HashSet<string>(StringComparer.Ordinal);
+                    for(int j=0;j<pattern.Count;j++)
+                    {
+                        var item=(JObject)args.DeepClone();var pose=(JObject)pattern[j];
+                        if(pose["position"]!=null)item["position"]=pose["position"].DeepClone();
+                        if(pose["rotation"]!=null){if(item["rotation"]!=null)throw new ArgumentException("pattern orient supplies rotation; omit explicit rotation");item["rotation"]=pose["rotation"].DeepClone();}
+                        if(item["name"]!=null)
+                        {
+                            if(item["name"].Type!=JTokenType.String)throw new ArgumentException("name must be a string");
+                            string name=item.Value<string>("name"),formatted=FormatName(name,j);
+                            item["name"]=pattern.Count>1&&name==formatted?name+"_"+j.ToString(CultureInfo.InvariantCulture):formatted;
+                        }
+                        if(parentId!=0||parentRef!=null)item["parent_id"]=parentId;
+                        string key=reference==null?null:rawPattern==null?reference:reference+"["+j.ToString(CultureInfo.InvariantCulture)+"]";
+                        if(key!=null&&(!keys.Add(key)||declared.Contains(key)))throw new ArgumentException("Duplicate ref: "+key);
+                        ToolCatalog.ValidateBuiltInCall(tool,item);
+                        if(item["position"]!=null)ToolCatalog.Vector(item["position"]);
+                        if(item["rotation"]!=null)ToolCatalog.Vector(item["rotation"]);
+                        if(item["scale"]!=null)ToolCatalog.Vector(item["scale"]);
+                        if(item["material_path"]!=null)EditorOps.Load<Material>(item,"material_path");
+                        if(tool=="prefab"){var asset=EditorOps.Load<GameObject>(item,"path");if(!PrefabUtility.IsPartOfPrefabAsset(asset))throw new ArgumentException("Prefab asset required");}
+                        pending.Add(new AuthorItem{Index=i,PatternIndex=j,Tool=tool,Args=item,Reference=key,ParentReference=parentRef});
+                    }
+                    plan.AddRange(pending);declared.UnionWith(keys);
+                }
+                catch(Exception e){errors.Add(AuthorError(i,-1,"INVALID_ARGUMENT",e.GetBaseException().Message));}
+            }
+            // Enforce the global limit even in continue mode; never execute an oversized plan.
+            if(expanded>256)return new JObject{["ok"]=false,["created"]=0,["errors"]=errors,["note"]="Expanded object limit exceeded; no mutations performed."};
+            if(validate||(!keepGoing&&errors.Count>0))return new JObject{["ok"]=errors.Count==0,["validated"]=plan.Count,["created"]=0,["errors"]=errors,["note"]="Preflight only; no mutations performed. Runtime constraints are checked on execution."};
+            ToolCatalog.Write();string label=a.Value<string>("undo_group")??"TP-MCP author build";if(label.Length>120)throw new ArgumentException("undo_group max length is 120");
+            Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(label);
+            var refs=new JObject();var ids=new JArray();var results=new JArray();var resolved=new Dictionary<string,int>(StringComparer.Ordinal);int created=0,attempted=0;
+            try
+            {
+                foreach(var item in plan)
+                {
+                    attempted++;
+                    try
+                    {
+                        if(item.ParentReference!=null){if(!resolved.TryGetValue(item.ParentReference,out int parent))throw new ArgumentException("Dependency was not created: $"+item.ParentReference);item.Args["parent_id"]=parent;}
+                        var result=ToolCatalog.Call(item.Tool,item.Args) as JObject??throw new InvalidOperationException("Unexpected creation result");
+                        int id=item.Tool=="probuilder"?result["object"].Value<int>("id"):item.Tool=="lighting"?(result.Value<int?>("object_id")??result["object"].Value<int>("id")):result.Value<int>("id");
+                        created++;
+                        if(item.Reference!=null){resolved.Add(item.Reference,id);refs[item.Reference]=id;}
+                        if(detail=="ids")ids.Add(id);
+                        if(detail=="full")results.Add(new JObject{["index"]=item.Index,["pattern_index"]=item.PatternIndex,["result"]=result});
+                    }
+                    catch(Exception e){errors.Add(AuthorError(item.Index,item.PatternIndex,"CREATE_FAILED",e.GetBaseException().Message));if(!keepGoing)break;}
+                }
+            }
+            finally{Undo.CollapseUndoOperations(group);}
+            var summary=new JObject{["ok"]=errors.Count==0,["created"]=created,["failed"]=errors.Count,["not_attempted"]=plan.Count-attempted,["refs"]=refs,["errors"]=errors};
+            if(detail=="ids")summary["ids"]=ids;if(detail=="full")summary["results"]=results;
+            return summary;
         }
         internal static JObject Capture(JObject a)
         {

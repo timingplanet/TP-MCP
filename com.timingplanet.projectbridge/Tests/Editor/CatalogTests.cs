@@ -35,11 +35,11 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
-        public void BuiltInCatalogHas35StrictObjectSchemas()
+        public void BuiltInCatalogHas36StrictObjectSchemas()
         {
             var builtIns = ToolCatalog.Describe().OfType<JObject>().Where(t => ToolCatalog.IsBuiltIn(t.Value<string>("name"))).ToArray();
-            Assert.AreEqual(35, builtIns.Length);
-            Assert.AreEqual(35, builtIns.Select(t => t.Value<string>("name")).Distinct().Count());
+            Assert.AreEqual(36, builtIns.Length);
+            Assert.AreEqual(36, builtIns.Select(t => t.Value<string>("name")).Distinct().Count());
             foreach (var tool in builtIns)
             {
                 var schema = (JObject)tool["inputSchema"];
@@ -75,6 +75,28 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.IsTrue(tools["material"]["inputSchema"]["properties"]["response_detail"]["enum"].Values<string>().Contains("compact"));
             Assert.IsTrue(tools["probuilder"]["inputSchema"]["properties"]["pivot_mode"]["enum"].Values<string>().Contains("arc_center"));
             Assert.IsTrue(tools["vrchat_world"]["inputSchema"]["properties"]["action"]["enum"].Values<string>().Contains("set_spawns"));
+        }
+
+        [Test]
+        public void NativeAuthorPatternsAreBoundedAndDeterministic()
+        {
+            var p=WorkflowOps.ExpandPattern(new JObject{["type"]="linear",["start"]=new JArray(1,2,3),["step"]=new JArray(2,0,-1),["count"]=3});
+            Assert.AreEqual(3,p.Count);Assert.AreEqual(5f,p[2]["position"][0].Value<float>());Assert.AreEqual(1f,p[2]["position"][2].Value<float>());
+            var r=WorkflowOps.ExpandPattern(new JObject{["type"]="radial",["center"]=new JArray(0,1,0),["radius"]=2,["count"]=4,["orient"]="radial"});
+            Assert.AreEqual(4,r.Count);Assert.AreEqual(2f,r[0]["position"][0].Value<float>(),.001f);Assert.AreEqual(2f,r[1]["position"][2].Value<float>(),.001f);Assert.AreEqual(-2f,r[2]["position"][0].Value<float>(),.001f);
+            var grid=WorkflowOps.ExpandPattern(new JObject{["type"]="grid",["counts"]=new JArray(2,1,3),["start"]=new JArray(0,0,0),["step"]=new JArray(1,1,2)});
+            Assert.AreEqual(6,grid.Count);Assert.AreEqual(4f,grid[5]["position"][2].Value<float>());
+            Assert.Throws<ArgumentException>(()=>WorkflowOps.ExpandPattern(new JObject{["type"]="linear",["count"]=257,["start"]=new JArray(0,0,0),["step"]=new JArray(1,0,0)}));
+            Assert.Throws<ArgumentException>(()=>WorkflowOps.ExpandPattern(new JObject{["type"]="grid",["counts"]=new JArray(16,16,2),["start"]=new JArray(0,0,0),["step"]=new JArray(1,1,1)}));
+        }
+
+        [Test]
+        public void BatchDryRunRejectsUnknownArgumentsWithoutCreating()
+        {
+            var result=WorkflowOps.Batch(new JObject{["validate_only"]=true,["calls"]=new JArray(
+                new JObject{["tool"]="gameobject",["arguments"]=new JObject{["action"]="create",["name"]="DryRunOnly"}},
+                new JObject{["tool"]="gameobject",["arguments"]=new JObject{["action"]="create",["typo"]=true}})});
+            Assert.IsFalse(result.Value<bool>("ok"));Assert.AreEqual(1,result.Value<int>("validated"));Assert.AreEqual(1,((JArray)result["errors"]).Count);
         }
 
         [Test]

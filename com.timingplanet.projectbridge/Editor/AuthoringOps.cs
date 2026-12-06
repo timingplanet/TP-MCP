@@ -31,15 +31,35 @@ namespace TimingPlanet.ProjectBridge
         {
             if(action=="list")return Page(SceneComponents<Light>(),a,LightInfo);
             if(action=="environment")return new JObject{["scene"]=SceneManager.GetActiveScene().path,["ambient_mode"]=RenderSettings.ambientMode.ToString(),["ambient_intensity"]=RenderSettings.ambientIntensity,["ambient_light"]=EditorOps.ColorJson(RenderSettings.ambientLight),["skybox"]=AssetDatabase.GetAssetPath(RenderSettings.skybox),["fog"]=RenderSettings.fog,["fog_mode"]=RenderSettings.fogMode.ToString(),["fog_color"]=EditorOps.ColorJson(RenderSettings.fogColor),["fog_density"]=RenderSettings.fogDensity,["reflection_intensity"]=RenderSettings.reflectionIntensity,["baking"]=Lightmapping.isRunning};
+            if(action=="create")
+            {
+                ToolCatalog.Write();int parentId=a.Value<int?>("parent_id")??0;
+                var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;
+                if(parent!=null&&parent.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Parent must be in the active scene");
+                var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);
+                var rot=a["rotation"]==null?Vector3.zero:ToolCatalog.Vector(a["rotation"]);
+                return EditorOps.Atomic("TP-MCP create light",()=>{
+                    var go=new GameObject(ToolCatalog.CreationName(a.Value<string>("name")??"Light",parent,a));
+                    Undo.RegisterCreatedObjectUndo(go,"Create light");
+                    if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent light");
+                    ToolCatalog.Place(go.transform,pos,rot,a);
+                    var created=Undo.AddComponent<Light>(go);if(created==null)throw new InvalidOperationException("Light creation failed");
+                    ApplyLight(created,a);return LightMutation(created,a);
+                });
+            }
             var l=ToolCatalog.ResolveComponent<Light>(ToolCatalog.RequiredId(a,"id"));if(action=="inspect")return LightInfo(l);
             return EditorOps.Atomic("TP-MCP configure light",()=>{
-                Undo.RecordObject(l,"Configure light");
+                Undo.RecordObject(l,"Configure light");ApplyLight(l,a);return LightMutation(l,a);
+            });
+        }
+        static JObject LightMutation(Light l,JObject a)=>a.Value<string>("response_detail")=="full"?LightInfo(l):new JObject{["id"]=l.GetInstanceID(),["object_id"]=l.gameObject.GetInstanceID(),["name"]=l.gameObject.name};
+        static void ApplyLight(Light l,JObject a)
+        {
                 if(a["type"]!=null)l.type=EnumArg<LightType>(a,"type");if(a["color"]!=null)l.color=EditorOps.ColorValue(a["color"]);
                 if(a["intensity"]!=null)l.intensity=Num(a,"intensity",0,100000);if(a["range"]!=null)l.range=Num(a,"range",0.001f,100000);
                 if(a["spot_angle"]!=null)l.spotAngle=Num(a,"spot_angle",1,179);if(a["shadows"]!=null)l.shadows=EnumArg<LightShadows>(a,"shadows");
                 if(a["shadow_strength"]!=null)l.shadowStrength=Num(a,"shadow_strength",0,1);if(a["bake_type"]!=null)l.lightmapBakeType=EnumArg<LightmapBakeType>(a,"bake_type");
-                if(a["enabled"]!=null)l.enabled=a.Value<bool>("enabled");if(a["culling_mask"]!=null)l.cullingMask=a.Value<int>("culling_mask");EditorOps.Dirty(l);return LightInfo(l);
-            });
+                if(a["enabled"]!=null)l.enabled=a.Value<bool>("enabled");if(a["culling_mask"]!=null)l.cullingMask=a.Value<int>("culling_mask");EditorOps.Dirty(l);
         }
         static JObject AudioInfo(AudioSource s)=>new JObject{["id"]=s.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(s.gameObject),["clip"]=AssetDatabase.GetAssetPath(s.clip),["enabled"]=s.enabled,["volume"]=s.volume,["pitch"]=s.pitch,["loop"]=s.loop,["play_on_awake"]=s.playOnAwake,["mute"]=s.mute,["spatial_blend"]=s.spatialBlend,["min_distance"]=s.minDistance,["max_distance"]=s.maxDistance,["rolloff"]=s.rolloffMode.ToString(),["priority"]=s.priority,["playing"]=s.isPlaying};
         internal static JObject Audio(string action,JObject a)

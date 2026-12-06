@@ -16,7 +16,7 @@ for f in files:
         elif char in ')]}': assert stack and stack.pop()=={')':'(',']':'[','}':'{'}[char], f
     assert not stack, f
 catalog=(pkg/'Editor/ToolCatalog.cs').read_text(encoding="utf-8")
-expected={'environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
+expected={'author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
 assert set(re.findall(r'Tool\("([a-z_]+)"',catalog))==expected
 assert set(re.findall(r'case "([a-z_]+)": return',catalog))>=expected
 server=(pkg/'Editor/BridgeServer.cs').read_text(encoding="utf-8")
@@ -125,7 +125,7 @@ for guard in ['SessionState.SetString(Key','playModeStateChanged+=OnState','job[
     assert guard in runtime, guard
 assert runtime.index('job["state"]="dispatched"') < runtime.index('EditorApplication.isPlaying=target')
 assert 'PlayTransitions.Request(action == "play")' in catalog
-assert catalog.count('Action("local","world")')==6
+assert catalog.count('Action("local","world")')==7
 assert 'world_position' in catalog and 'anchored_position' in catalog
 assert 'ToolCatalog.Place(go.transform,pos,rot,a)' in (pkg/'Editor/VrchatTools.cs').read_text(encoding="utf-8")
 assert 'ToolCatalog.UiObject' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")

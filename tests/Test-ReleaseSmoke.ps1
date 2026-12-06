@@ -65,7 +65,7 @@ try {
     Assert-Status $notice 202 'Initialized notification'
     $catalog = (Rpc 'tools/list').tools
     $schema = Tool 'project' @{action='schema'}
-    if ($schema.built_in_count -ne 35 -or (Compare-Object @($catalog.name | Sort-Object) @($schema.tools.name | Sort-Object))) { throw 'Tool inventory mismatch.' }
+    if ($schema.built_in_count -ne 36 -or (Compare-Object @($catalog.name | Sort-Object) @($schema.tools.name | Sort-Object))) { throw 'Tool inventory mismatch.' }
     $health = Tool 'project' @{action='health'}
     $status = Tool 'project' @{action='status'}
     if (-not $health.transport_reachable -or $health.snapshot_stale -or $status.bridge_version -ne $ExpectedVersion -or $status.compiling -or $status.playing) { throw 'Expected idle Edit Mode and fresh health.' }
@@ -75,7 +75,7 @@ try {
     if ($directHealth.version -ne $ExpectedVersion -or -not $directHealth.running) { throw 'Health GET identity mismatch.' }
     $lighting = Tool 'integrations' @{action='lighting_status'}
     if ($lighting.direct_atlas_enabled -ne $false -or $lighting.direct_shadow_enabled -ne $false) { throw 'Unqualified direct lighting automation exposed.' }
-    Write-Host "PASS: $ExpectedVersion, 35 built-ins, live catalog, health, optional lighting inspection."
+    Write-Host "PASS: $ExpectedVersion, 36 built-ins, live catalog, health, optional lighting inspection."
     $ping = $utf8.GetBytes('{"jsonrpc":"2.0","id":900,"method":"ping"}')
     $origin = Send-Local $Endpoint 'POST' $ping 'application/json' 'https://example.invalid'
     Assert-Status $origin 403 'Browser Origin guard'
