@@ -32,7 +32,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 
 ## Project status
 
-TP-MCP is in public preview. Version 0.21.0 adds Bakery, VRC Light Volumes and expanded AudioLink support and is awaiting publication. VCC installation is planned.
+TP-MCP is in public preview. See [Releases](https://github.com/timingplanet/TP-MCP/releases) for the latest available version. VCC installation is planned.
 
 Some integrations have limitations; see the [lighting guide](docs/LIGHTING.md) and [technical documentation](docs/TECHNICAL.md).
 

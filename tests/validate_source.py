@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.21.0'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.3'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 0.21.0: +OptionalLightingOps
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -36,7 +36,7 @@ assert "ScriptImports.Status(sourcePath)" in (pkg/"Editor/UdonIntegration.cs").r
 assert "EventSystem" in catalog and "sdk_packages" in catalog
 print("Script import, diagnostic and duplicate EventSystem source guards passed.")
 
-for name, guards in {"ClientConfig.cs":["File.Replace", "CODEX_HOME", "default_tools_approval_mode", "File.ReadAllText(path)!=before"], "BridgeActivity.cs":["SessionState", "rows.Count>60"], "BridgeWindow.cs":["Configure Codex", "Automatically approve Bridge tools", "Recent"], "WorkflowOps.cs":["ensure_interaction", "m_PersistentCalls.m_Calls", "m_RaycastTarget"], "ScriptImports.cs":["awaiting_domain_reload", "compilation_finished_after_dispatch"]}.items():
+for name, guards in {"ClientConfig.cs":["File.Replace", "CODEX_HOME", "default_tools_approval_mode", "File.ReadAllText(path)!=before"], "BridgeActivity.cs":["SessionState", "rows.Count>60"], "BridgeDashboard.cs":["Configure Codex", "Automatically approve TP-MCP tools", "Recent"], "WorkflowOps.cs":["ensure_interaction", "m_PersistentCalls.m_Calls", "m_RaycastTarget"], "ScriptImports.cs":["awaiting_domain_reload", "compilation_finished_after_dispatch"]}.items():
     text=(pkg/'Editor'/name).read_text(encoding="utf-8")
     for guard in guards: assert guard.lower() in text.lower(), (name,guard)
 print("0.3.0 setup, activity, UI and import guard checks passed.")
@@ -79,7 +79,7 @@ assert advanced.index('job["state"] = "running";') < advanced.index('Assembly.Lo
 assert advanced.count('method.Invoke(null,null)')==1
 assert 'if (!value) AdvancedCode.Enabled = false' in server
 assert '"runtime_test","editor_code"' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
-assert 'Enable trusted C# execution (this domain)' in (pkg/'Editor/BridgeWindow.cs').read_text(encoding="utf-8")
+assert 'Trusted C# execution (this domain)' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 assert 'case "editor_code": return AdvancedCode.Run(action,a);' in catalog
 print('0.7.0 compile/execute separation, domain interruption, artifact hash, permission and batch source guards passed.')
 
@@ -90,7 +90,7 @@ assert 'if (!IsBuiltIn(name)) return BridgeExtensions.Call(name, a);' in catalog
 assert '!ToolCatalog.IsBuiltIn(o.Value<string>("tool"))' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
 assert 'if (!value) BridgeExtensions.Enabled = false;' in server
 assert 'method == "initialize" || method == "ping")' in server
-assert 'Copy setup diagnostics' in (pkg/'Editor/BridgeWindow.cs').read_text(encoding="utf-8")
+assert 'Copy setup diagnostics' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 assert manifest['vpmDependencies']=={}
 print('0.8.0 extension permissions, main-thread catalog, batch exclusion and VPM metadata guards passed.')
 
@@ -112,7 +112,7 @@ print('0.9.0 input validation, compiler totals, bounded import wait and generati
 for guard in ['desired = AutoStart', 'EditorApplication.delayCall += TickServer', 'TickServer();', 'nextStart = now + delay', 'beforeAssemblyReload += BeforeReload', 'shuttingDown = true', 'acceptFailedEpoch', 'response.KeepAlive = false', 'path + "/health"', 'Volatile.Read(ref healthJson)', 'Task.Delay(25000)', 'SessionState.SetString(LifecycleKey', 'Record("reload_begin")', 'Record("listening")']: assert guard in server, guard
 assert server.index('shuttingDown = true; Record("reload_begin")') < server.index('private static void CloseListener()')
 assert 'if (desired && !Running && !EditorApplication.isCompiling && !EditorApplication.isUpdating && now >= nextStart)' in server
-assert 'Copy reload diagnostics' in (pkg/'Editor/BridgeWindow.cs').read_text(encoding="utf-8")
+assert 'Copy reload diagnostics' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 assert '["server_recovery"] = BridgeServer.Recovery()' in catalog
 assert 'TotalSeconds < 1' in imports
 print('0.9.1 reload watchdog, health snapshot, shutdown, bounded queue and diagnostics source guards passed.')
@@ -199,12 +199,12 @@ print('0.12.0 planner aliases, mesh revision and authoring source guards passed.
 dash=(pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 for label in ['Overview','Connections','Tools','Asset library','Integrations','Permissions','Activity','Updates','Settings']:
     assert f'case "{label}":' in dash, label
-for guard in ['UnityEngine.UIElements','public void CreateGUI()','ticker?.Pause()','Every(1000)','ToolCatalog.Describe()','inputSchema','ClientConfig.Apply','BridgeServer.RotateToken','EditorUtility.DisplayDialog','BridgeServer.AllowWrites','BridgeServer.AllowSourceWrites','AdvancedCode.Enabled','BridgeExtensions.Enabled','PolyHavenOps.Run("search"','PolyHavenOps.Run("plan"','PolyHavenOps.Run("download"','PolyHavenOps.Run("import"','["confirm"]=true','SearchPage(resultType,resultQuery','Copy setup diagnostics','Classic Control Center','enableRichText=false','ReleaseUpdates.Snapshot()']:
+for guard in ['UnityEngine.UIElements','public void CreateGUI()','ticker?.Pause()','Every(1000)','ToolCatalog.Describe()','inputSchema','ClientConfig.Apply','BridgeServer.RotateToken','EditorUtility.DisplayDialog','BridgeServer.AllowWrites','BridgeServer.AllowSourceWrites','AdvancedCode.Enabled','BridgeExtensions.Enabled','PolyHavenOps.Run("search"','PolyHavenOps.Run("plan"','PolyHavenOps.Run("download"','PolyHavenOps.Run("import"','["confirm"]=true','SearchPage(resultType,resultQuery','Copy setup diagnostics','enableRichText=false','ReleaseUpdates.Snapshot()']:
     assert guard in dash, guard
-assert 'BridgeDashboard.Open()' in (pkg/'Editor/BridgeWindow.cs').read_text(encoding="utf-8")
+assert '[MenuItem("Tools/TP-MCP/Control Center")]' in dash and '[MenuItem("Tools/Project Bridge/Control Center")]' in dash
 assert '["asset_type"]=type,["query"]=query,["limit"]=limit' in poly
 assert 'HttpWebRequest' not in dash and 'File.WriteAll' not in dash and 'Task.Run' not in dash
-print('0.13.0 dashboard routing, shared jobs, permission and fallback source guards passed.')
+print('0.13.0 dashboard routing, shared jobs and permission source guards passed.')
 
 # 0.14.0 read-only update checks, fixed source and user-controlled package management.
 updates=(pkg/'Editor/ReleaseUpdates.cs').read_text(encoding="utf-8")
@@ -405,3 +405,35 @@ assert 'MaxActiveHandlers = 96' in server and 'Interlocked.Decrement(ref activeH
 assert 'RequestGuard.ReadBody(req.InputStream' in server and 'BodyDeadline = TimeSpan.FromSeconds(10)' in server
 assert 'Task.WhenAny(read,deadline)' in guard and 'new UTF8Encoding(false,true)' in guard
 assert 'IsJsonContentType(req.ContentType)' in server
+
+# 0.22.0 RC UI information architecture and safety regression checks (source only).
+for label in ['Lighting','Asset library','Integrations']:
+    assert f'case "{label}":' in dash
+for guard in ['CompactWidth = 400f','compactPage?.SetValueWithoutNotify(page)','root.RegisterCallback<GeometryChangedEvent>','assetProvider=="Sketchfab"','OpenAssetProvider("Sketchfab")','private void Lighting()','Refresh lighting status','noticeBar.style.display','AddField<T>','Planned repository URLs (not hosted)']:
+    assert guard in dash,guard
+assert 'else if(page=="Integrations") { var data=SketchfabOps.Run' not in dash
+assert 'if(name=="integrations")return "Integrations"' in dash
+print('0.22.0 responsive navigation and UI workflow source guards passed.')
+
+# RC follow-up: keep real provider cursor criteria, display authorization state and protect port edits.
+for needle in ['StartSketchSearch(query,cursor,limit,downloadable)','result.Value<bool?>("downloadable_only")','["downloadable"]=downloadable','var history=Card(live,"Discovery jobs")','CanImportAssets()','download.SetEnabled(CanImportAssets())','import.SetEnabled(CanImportAssets())','ButtonOf("Apply port"','UnregisterCallback(resizeCallback)','expandedDetails.TryGetValue','Configure Codex (auto-approve ON)']:
+    assert needle in dash,needle
+assert 'port.value<1024||port.value>65535' in dash and 'if(BridgeServer.DesiredRunning||BridgeServer.Running||port.value' in dash
+print('RC asset navigation and port editing source guards passed.')
+
+assert 'width<700?124:150' in dash and 'Outline(v,border,1)' in dash
+assert 'Card(live,"Local MCP server")' not in dash
+assert 'Details(c,"Project environment")' in dash
+print('0.22.1 screenshot-driven compact sidebar and overview source guards passed.')
+
+# 0.22.2: only the modern UI remains; preserve legacy entry path and compact geometry.
+assert not (pkg/'Editor/BridgeWindow.cs').exists() and not (pkg/'Editor/BridgeWindow.cs.meta').exists()
+assert 'Classic view' not in dash and 'Classic Control Center' not in dash
+assert 'Hex(0x20242A)' in dash and 'Hex(0x2B3139)' in dash and 'Hex(0x176A60)' in dash
+assert 'CompactWidth = 400f' in dash and 'width<700?124:150' in dash
+print('0.22.2 single dashboard and restored palette source guards passed.')
+
+# 0.22.3: native fields use the dashboard palette without replacing Unity controls.
+for needle in ['StyleInput<T>','unity-base-field__input','StyleInput(field)','StyleInput(compactPage)','FocusInEvent','FocusOutEvent','StyleToggle(t)','Hex(0x202830)']:
+    assert needle in dash,needle
+print('0.22.3 shared native input styling source guards passed.')

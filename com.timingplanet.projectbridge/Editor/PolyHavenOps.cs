@@ -47,7 +47,7 @@ namespace TimingPlanet.ProjectBridge
             ["license"]="CC0", ["website"]="https://polyhaven.com/", ["max_download_bytes"]=MaxBytes,
             ["resolutions"]=new JArray("1k","2k"), ["job_scope"]="current Unity domain; interrupted jobs must be restarted explicitly"
         };
-        private static void RequireNetwork() { if (!Enabled) throw new InvalidOperationException("Enable Poly Haven network access in TP-MCP > Control Center > Access first."); }
+        private static void RequireNetwork() { if (!Enabled) throw new InvalidOperationException("Enable Poly Haven network access in TP-MCP > Control Center > Permissions first."); }
         private static void RequireImport() { RequireNetwork(); ToolCatalog.Write(); if (EditorApplication.isUpdating || EditorApplication.isCompiling || EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Wait for idle Edit Mode before importing."); }
         private static string Slug(string value)
         {

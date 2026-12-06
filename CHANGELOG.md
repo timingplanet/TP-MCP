@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.22.3 — Native input styling (unpublished)
+
+- Match existing dropdown and text/number field input surfaces to the blue-gray dashboard palette, with teal focus outlines and consistent labels.
+- Keep Unity-native control behavior and the screenshot-confirmed Overview layout. Place the Poly Haven website action below search.
+- Live control styling and remaining page checks pending; no MCP tool or permission changes.
+
+## 0.22.2 — Single Control Center and restored palette (unpublished)
+
+- Restore blue-gray surfaces and teal accents with the compact 0.22.1 layout unchanged.
+- Remove the obsolete IMGUI Classic Control Center and its footer button. Both current and legacy menu paths open the same UI Toolkit dashboard.
+- Preserve package identity, dashboard GUID, permissions and all 35 tools. Live palette and full UI review pending.
+
+## 0.22.1 — Screenshot-driven UI correction (unpublished)
+
+- Keep grouped sidebar at normal docked widths, including the reported 579-pixel window; compact selector only below 400 logical pixels.
+- Use neutral dark/light palette, outlined cards, compact header/footer, simpler navigation and overview. Keep server controls in summary instead of a duplicated full-width panel.
+- Preserve 0.22.0 functionality. Live visual acceptance pending.
+
+## 0.22.0 — RC usability source candidate (unpublished)
+
+- Grouped responsive dashboard navigation, dedicated Lighting page, provider switcher for Poly Haven and Sketchfab, persistent notices, stacked form labels, clearer setup and advanced configuration controls.
+- Follow-up: preserve Sketchfab cursor filters and selectable discovery history; gate Poly Haven buttons against existing permissions, prevent intermediate/invalid port writes, and preserve foldouts across refresh.
+- No new tools or permission changes. Final Unity compile and visual qualification pending; see [RC UI checklist](docs/RC-UI-CHECKLIST.md).
+
 ## 0.21.0 — lighting expansion (preview candidate, unpublished)
 
 - Optional Bakery component discovery, guarded authoring and experimental tracked lightmap/probe/reflection-probe dispatch using vendor public APIs.

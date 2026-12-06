@@ -2,9 +2,13 @@ param(
     [Parameter(Mandatory=$true)][string]$Endpoint,
     [string]$Path = 'Assets/ProjectBridge/ProjectBridgeLightToggle.cs',
     [ValidateRange(30,900)][int]$TimeoutSeconds = 180,
-    [switch]$CommentUpdate
+    [switch]$CommentUpdate,
+    [string]$ExpectedVersion
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
+    $ExpectedVersion = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../com.timingplanet.projectbridge/package.json') | ConvertFrom-Json).version
+}
 $Endpoint = $Endpoint.Trim().TrimEnd('/') + '/'
 if ($Endpoint -notmatch '^http://127\.0\.0\.1:\d+/mcp/[0-9a-f]{32}/$') { throw 'Copy the private MCP endpoint from Unity.' }
 $script:id = 0
@@ -22,7 +26,7 @@ function Tool([string]$Name,[hashtable]$Arguments) {
 function Health { Invoke-RestMethod -Uri ($Endpoint+'health') -Method Get -TimeoutSec 4 -DisableKeepAlive }
 try {
     $before = Health
-    if ($before.version -ne '0.9.5' -or -not $before.running -or -not $before.auto_restart) { throw 'Expected running 0.9.5 with auto restart enabled.' }
+    if ($before.version -ne $ExpectedVersion -or -not $before.running -or -not $before.auto_restart) { throw 'Expected requested version running with auto restart enabled.' }
     $project = Tool 'project' @{action='status'}
     $domain = $before.domain
     Write-Host "Baseline: $($project.bridge_version); domain $domain"

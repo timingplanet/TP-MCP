@@ -1,5 +1,8 @@
-param([switch]$ExpectDisabled)
+param([switch]$ExpectDisabled, [string]$ExpectedVersion)
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
+    $ExpectedVersion = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../com.timingplanet.projectbridge/package.json') | ConvertFrom-Json).version
+}
 $secret = Read-Host 'Paste private MCP endpoint (masked; do not share)' -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
 try { $Endpoint = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr).Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
@@ -21,8 +24,8 @@ function Call([string]$name, [hashtable]$arguments, [switch]$Reject) {
     return ($r.result.content[0].text | ConvertFrom-Json)
 }
 try {
-    $init = Rpc 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='tp-mcp-extension-wire-test';version='0.20.1'}}
-    if ($init.result.serverInfo.version -ne '0.20.1' -or $init.result.serverInfo.name -ne 'project-bridge') { throw 'Unexpected server version or identity' }
+    $init = Rpc 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='tp-mcp-extension-wire-test';version=$ExpectedVersion}}
+    if ($init.result.serverInfo.version -ne $ExpectedVersion -or $init.result.serverInfo.name -ne 'project-bridge') { throw 'Unexpected server version or identity' }
     try { Invoke-WebRequest -UseBasicParsing -Uri $Endpoint -Method Post -ContentType 'application/json' -Headers @{Accept='application/json, text/event-stream'} -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}' -TimeoutSec 10 | Out-Null } catch { throw 'Initialization notification failed (URL redacted)' }
     $catalog = (Rpc 'tools/list').result.tools
     $live = Call 'project' @{action='schema'}
