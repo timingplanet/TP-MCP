@@ -342,12 +342,19 @@ namespace TimingPlanet.ProjectBridge
             }
             int x=a.Value<int?>("x")??0,y=a.Value<int?>("y")??0,w=a.Value<int?>("width")??1,h=a.Value<int?>("height")??1;int res=d.heightmapResolution;
             if(x<0||y<0||w<1||h<1||w>64||h>64||x>res-w||y>res-h)throw new ArgumentException("Height patch must fit terrain and be 1–64 samples per axis");
-            if(action=="read_heights")return Heights(d,x,y,w,h);
+            if(action=="read_heights")return Heights(d,x,y,w,h,a.Value<string>("height_format")=="float32_le_base64");
             ToolCatalog.Write();Confirm(a);if(d.heightmapResolution>2049)throw new ArgumentException("Height edits on terrain resolutions above 2049 are not supported by this bounded Undo workflow");if(a.Value<string>("expected_guid")!=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)))throw new ArgumentException("Terrain GUID mismatch");
             if(!(a["heights"] is JArray rows)||rows.Count!=h)throw new ArgumentException("heights must be height rows of width normalized values");var patch=new float[h,w];for(int iy=0;iy<h;iy++){if(!(rows[iy] is JArray row)||row.Count!=w)throw new ArgumentException("Height row width mismatch");for(int ix=0;ix<w;ix++){float n=EditorOps.Number(row[ix]);if(n<0||n>1)throw new ArgumentException("Normalized heights must be 0–1");patch[iy,ix]=n;}}
             return EditorOps.Atomic("TP-MCP terrain height patch",()=>{Undo.RegisterCompleteObjectUndo(d,"Terrain height patch");d.SetHeights(x,y,patch);EditorOps.Dirty(d);return Heights(d,x,y,w,h);});
         }
-        static JObject Heights(TerrainData d,int x,int y,int w,int h){var values=d.GetHeights(x,y,w,h);var rows=new JArray();for(int iy=0;iy<h;iy++){var row=new JArray();for(int ix=0;ix<w;ix++)row.Add(values[iy,ix]);rows.Add(row);}return new JObject{["path"]=AssetDatabase.GetAssetPath(d),["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)),["x"]=x,["y"]=y,["width"]=w,["height"]=h,["heights"]=rows,["units"]="normalized 0–1, rows along terrain Z; shared TerrainData edits affect all users"};}
+        internal static string PackHeights(float[,] heights)
+        {
+            using(var buffer=new MemoryStream())
+            {
+                using(var writer=new BinaryWriter(buffer)){foreach(float value in heights)writer.Write(value);return Convert.ToBase64String(buffer.ToArray());}
+            }
+        }
+        static JObject Heights(TerrainData d,int x,int y,int w,int h,bool packed=false){var values=d.GetHeights(x,y,w,h);if(packed)return new JObject{["path"]=AssetDatabase.GetAssetPath(d),["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)),["x"]=x,["y"]=y,["width"]=w,["height"]=h,["height_format"]="float32_le_base64",["heights_base64"]=PackHeights(values),["units"]="normalized 0–1; row-major Z then X"};var rows=new JArray();for(int iy=0;iy<h;iy++){var row=new JArray();for(int ix=0;ix<w;ix++)row.Add(values[iy,ix]);rows.Add(row);}return new JObject{["path"]=AssetDatabase.GetAssetPath(d),["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)),["x"]=x,["y"]=y,["width"]=w,["height"]=h,["heights"]=rows,["units"]="normalized 0–1, rows along terrain Z; shared TerrainData edits affect all users"};}
         static JObject ImportInfo(AssetImporter i)
         {
             var r=EditorOps.Info(i);r["path"]=i.assetPath;r["guid"]=AssetDatabase.AssetPathToGUID(i.assetPath);

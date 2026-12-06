@@ -93,9 +93,97 @@ namespace TimingPlanet.ProjectBridge
             if(mesh!=null&&Resources.FindObjectsOfTypeAll<MeshFilter>().Any(f=>f!=null&&f!=filter&&f.sharedMesh==mesh))throw new InvalidOperationException("Shared mesh detected; make mesh unique in ProBuilder first");
             Undo.RegisterCompleteObjectUndo(c,"Edit ProBuilder mesh");if(mesh!=null)Undo.RegisterCompleteObjectUndo(mesh,"Edit generated mesh");foreach(var other in c.GetComponents<Component>())if(other!=null&&other!=c&&(other is MeshRenderer||other is MeshFilter||other is Collider))Undo.RegisterCompleteObjectUndo(other,"Edit ProBuilder mesh");
         }
+        // Each face owns its vertex indices, while coincident positions are shared by ProBuilder.
+        // This preserves editable quads and supports an explicit inside surface without degenerate pole faces.
+        internal static void RevolvedGeometry(Vector2[] profile,int segments,bool inward,List<Vector3> vertices,List<int[]> triangles)
+        {
+            if(profile==null||profile.Length<2||profile.Length>64||segments<3||segments>64)throw new ArgumentException("Invalid revolved mesh dimensions");
+            for(int j=0;j<profile.Length;j++)
+            {
+                var p=profile[j];if(float.IsNaN(p.x)||float.IsInfinity(p.x)||float.IsNaN(p.y)||float.IsInfinity(p.y)||p.x<0||p.x>500||Mathf.Abs(p.y)>1000)throw new ArgumentException("Lathe radius must be 0–500 and height -1000–1000");
+                if(j>0&&(p.y<profile[j-1].y||Vector2.Distance(p,profile[j-1])<.000001f||(p.x==0&&profile[j-1].x==0)))throw new ArgumentException("Profile must run bottom to top, with distinct points and no consecutive axis points");
+            }
+            Vector3 At(Vector2 p,int index)
+            {
+                float angle=(index%segments)*2*Mathf.PI/segments;return new Vector3(p.x*Mathf.Cos(angle),p.y,p.x*Mathf.Sin(angle));
+            }
+            void Face(Vector3[] points,int[] indices)
+            {
+                int start=vertices.Count;vertices.AddRange(points);
+                if(inward)Array.Reverse(indices);triangles.Add(indices.Select(x=>x+start).ToArray());
+            }
+            for(int j=0;j<profile.Length-1;j++)for(int i=0;i<segments;i++)
+            {
+                var a=At(profile[j],i);var b=At(profile[j+1],i);var c=At(profile[j+1],i+1);var d=At(profile[j],i+1);
+                if(profile[j].x==0)Face(new[]{a,b,c},new[]{0,1,2});
+                else if(profile[j+1].x==0)Face(new[]{a,b,d},new[]{0,1,2});
+                else Face(new[]{a,b,c,d},new[]{0,1,2,0,2,3});
+            }
+        }
+        internal static Vector2[] HemisphereProfile(float radius,int rings)
+        {
+            if(radius<.001f||radius>500||rings<2||rings>32)throw new ArgumentException("Invalid hemisphere radius or rings");
+            return Enumerable.Range(0,rings+1).Select(i=>i==rings?new Vector2(0,radius):new Vector2(radius*Mathf.Cos(i*Mathf.PI/(2*rings)),radius*Mathf.Sin(i*Mathf.PI/(2*rings)))).ToArray();
+        }
+        static Component Revolved(JObject a,string shape)
+        {
+            Vector2[] profile;
+            if(shape=="hemisphere")profile=HemisphereProfile(Number(a,"radius",.5f,.001f,500),Count(a,"rings",12,2,32));
+            else
+            {
+                if(!(a["profile"] is JArray input)||input.Count<2||input.Count>64)throw new ArgumentException("Lathe requires 2–64 [radius,y] points");
+                profile=input.Select(row=>{if(!(row is JArray pair)||pair.Count!=2)throw new ArgumentException("Each profile point is [radius,y]");return new Vector2(EditorOps.Number(pair[0]),EditorOps.Number(pair[1]));}).ToArray();
+            }
+            int segments=Count(a,"segments",32,3,64);string side=a.Value<string>("faces")??"outward";
+            var positions=new List<Vector3>();var triangles=new List<int[]>();int outside=0;
+            if(side!="inward"){RevolvedGeometry(profile,segments,false,positions,triangles);outside=triangles.Count;}
+            if(side!="outward")RevolvedGeometry(profile,segments,true,positions,triangles);
+            var faceType=Need("Face");var constructor=faceType.GetConstructor(new[]{typeof(IEnumerable<int>)})??faceType.GetConstructor(new[]{typeof(int[])});
+            if(constructor==null)throw new InvalidOperationException("Installed ProBuilder Face constructor unavailable");
+            var faces=Array.CreateInstance(faceType,triangles.Count);
+            for(int i=0;i<triangles.Count;i++)
+            {
+                var face=constructor.Invoke(new object[]{triangles[i]});
+                // Separate inward and outward normal groups so coincident sides do not cancel.
+                Set(face,"smoothingGroup",i<outside?1:2);faces.SetValue(face,i);
+            }
+            var result=Invoke(Need("ProBuilderMesh"),null,"Create",positions.ToArray(),faces) as Component;
+            if(result==null)throw new InvalidOperationException("ProBuilder revolved mesh creation failed");
+            return result;
+        }
+        static void Smooth(Component c,JObject a)
+        {
+            if(a["smoothing_angle"]==null)return;
+            if(a.Value<string>("faces")=="both")throw new ArgumentException("Automatic smoothing on coincident double-sided shells is unsupported; omit smoothing_angle");
+            float angle=Number(a,"smoothing_angle",30,0,180);
+            Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(Faces(c)),angle);
+        }
+        static void MetricUV(Component c,JObject a)
+        {
+            if(a["uv_tile_m"]==null){if(a["uv_space"]!=null)throw new ArgumentException("uv_space requires uv_tile_m");return;}
+            float tile=Number(a,"uv_tile_m",1,.001f,10000);bool world=a.Value<string>("uv_space")=="world";
+            var positions=Positions(c);if(world)positions=positions.Select(c.transform.TransformPoint).ToArray();
+            var values=new Vector2[positions.Length];var used=new bool[positions.Length];var faces=Faces(c);
+            foreach(var f in faces)
+            {
+                var indices=Indices(f);if(indices.Length<3)throw new InvalidOperationException("Face has no triangle");
+                Vector3 normal=Vector3.zero;for(int i=0;i+2<indices.Length;i+=3)normal+=Vector3.Cross(positions[indices[i+1]]-positions[indices[i]],positions[indices[i+2]]-positions[indices[i]]);
+                if(normal.sqrMagnitude<1e-12f)throw new ArgumentException("Degenerate face in metric UV projection");
+                normal.Normalize();var abs=new Vector3(Mathf.Abs(normal.x),Mathf.Abs(normal.y),Mathf.Abs(normal.z));
+                int axis=abs.x>=abs.y&&abs.x>=abs.z?0:abs.y>=abs.z?1:2;
+                foreach(int i in indices)
+                {
+                    var p=positions[i];var uv=(axis==0?new Vector2(p.z,p.y):axis==1?new Vector2(p.x,p.z):new Vector2(p.x,p.y))/tile;
+                    if(used[i]&&(values[i]-uv).sqrMagnitude>1e-8f)throw new ArgumentException("Shared raw vertex needs distinct face UVs; use independent face vertices");
+                    used[i]=true;values[i]=uv;
+                }
+                Set(f,"manualUV",true);
+            }
+            Set(c,"textures",values);
+        }
         static Component Generate(JObject a)
         {
-            var shape=ToolCatalog.Required(a,"shape");var size=Size(a);var pivot=EnumValue("PivotLocation","Center");var generator=Need("ShapeGenerator");object[] args;string method;
+            var shape=ToolCatalog.Required(a,"shape");if(shape=="hemisphere"||shape=="lathe")return Revolved(a,shape);var size=Size(a);var pivot=EnumValue("PivotLocation","Center");var generator=Need("ShapeGenerator");object[] args;string method;
             switch(shape){
                 case "cube":method="GenerateCube";args=new object[]{pivot,size};break;
                 case "prism":method="GeneratePrism";args=new object[]{pivot,size};break;
@@ -147,7 +235,7 @@ namespace TimingPlanet.ProjectBridge
             if(pivotMode=="arc_center"&&ToolCatalog.Required(a,"shape")!="arch")throw new ArgumentException("arc_center is only supported for arch shapes");
             Material mat=ShapeMaterial(a,"material_path");
             string name=ToolCatalog.CreationName(a.Value<string>("name")??a.Value<string>("shape")??"ProBuilder Mesh",parent,a);
-            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");if(pivotMode=="arc_center")ApplyArchPivot(c,a);go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);Rebuild(c);if(a.Value<string>("response_detail")!="full")return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID(),["faces"]=Faces(c).Length};var result=Info(c);string shape=ToolCatalog.Required(a,"shape");result["pivot_mode"]=pivotMode;result["dimension_contract"]=shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
+            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");if(pivotMode=="arc_center")ApplyArchPivot(c,a);go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);if(a.Value<string>("collider")=="none")Set(c,"userCollisions",true);if(a["bevel_width"]!=null){if(a.Value<string>("faces")=="both")throw new ArgumentException("Bevel on coincident double-sided shells is unsupported");float width=Number(a,"bevel_width",.01f,.0001f,100);var edges=Edges(c).Where(e=>e.Faces.Count==2).ToArray();if(edges.Length==0)throw new ArgumentException("No manifold edges to bevel");var beveled=Op("Bevel","BevelEdges",c,TypedEdges(edges),width) as ICollection;if(beveled==null||beveled.Count==0)throw new InvalidOperationException("Native bevel produced no faces");}Smooth(c,a);MetricUV(c,a);Rebuild(c);if(a.Value<string>("collider")=="none")foreach(var collider in go.GetComponents<Collider>())Undo.DestroyObjectImmediate(collider);if(a.Value<string>("response_detail")!="full")return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID(),["faces"]=Faces(c).Length};var result=Info(c);string shape=ToolCatalog.Required(a,"shape");result["pivot_mode"]=pivotMode;result["dimension_contract"]=shape=="hemisphere"?"radius defines open hemisphere above Y=0; size ignored":shape=="lathe"?"profile radius and Y define the revolved surface; size ignored":shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
         }
         // Interior dimensions, floor top at Y=0; wall thickness extends outward.
         static JObject Room(JObject a)
@@ -183,7 +271,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="list"){var all=ToolCatalog.Objects().Select(g=>g.GetComponent(MeshType)).Where(c=>c!=null).ToArray();int offset=Math.Max(0,a.Value<int?>("offset")??0);return new JObject{["total"]=all.Length,["offset"]=offset,["items"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,50,100)).Select(c=>new JObject{["id"]=c.gameObject.GetInstanceID(),["component_id"]=c.GetInstanceID(),["path"]=ToolCatalog.HierarchyPath(c.gameObject)}))};}
             var mesh=Resolve(a);if(action=="inspect")return Info(mesh);if(action=="faces"||action=="vertices")return Page(mesh,a,action=="faces");if(action=="edges")return EdgePage(mesh,a);
             ToolCatalog.Write();if(action!="mesh_collider"||a["expected_revision"]!=null)RequireRevision(mesh,a);var faces=Faces(mesh);var positions=Positions(mesh);int[] ids=null;Array selected=null;int[] vertices=null;
-            if(new[]{"extrude","delete_faces","reverse_faces","triangulate","detach_faces","set_face_material","set_face_color","set_smoothing","select_faces","auto_uv","connect_faces"}.Contains(action)){ids=Selection(a,"face_indices",faces.Length);selected=TypedFaces(ids.Select(i=>faces[i]));}
+            if(new[]{"extrude","delete_faces","reverse_faces","triangulate","detach_faces","set_face_material","set_face_color","set_smoothing","select_faces","auto_uv","connect_faces"}.Contains(action)){bool all=(action=="set_smoothing"&&a["smoothing_angle"]!=null||action=="auto_uv"&&a["uv_tile_m"]!=null)&&a["face_indices"]==null;ids=all?Enumerable.Range(0,faces.Length).ToArray():Selection(a,"face_indices",faces.Length);selected=TypedFaces(ids.Select(i=>faces[i]));}
             if(action=="move_vertices"||action=="select_vertices")vertices=Selection(a,"vertex_indices",positions.Length);
             EdgeRow[] chosenEdges=null;Array typedEdges=null;
             if(new[]{"bevel_edges","bridge_edges","connect_edges","select_edges"}.Contains(action)){
@@ -214,8 +302,8 @@ namespace TimingPlanet.ProjectBridge
                     case "detach_faces":Op("ExtrudeElements","DetachFaces",mesh,selected,true);break;
                     case "set_face_material":Call(mesh,"SetMaterial",selected,EditorOps.Load<Material>(a,"material_path"));break;
                     case "set_face_color":{var color=EditorOps.ColorValue(a["color"]);foreach(var i in ids)Call(mesh,"SetFaceColor",faces[i],color);break;}
-                    case "set_smoothing":{int group=Count(a,"smoothing_group",0,0,255);foreach(var i in ids)Set(faces[i],"smoothingGroup",group);break;}
-                    case "auto_uv":foreach(var i in ids)Set(faces[i],"manualUV",false);break;
+                    case "set_smoothing":{if(a["smoothing_angle"]!=null){if(a["smoothing_group"]!=null)throw new ArgumentException("Choose smoothing_angle or smoothing_group");Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",mesh,selected,Number(a,"smoothing_angle",30,0,180));}else{int group=Count(a,"smoothing_group",0,0,255);foreach(var i in ids)Set(faces[i],"smoothingGroup",group);}break;}
+                    case "auto_uv":if(a["uv_tile_m"]!=null){if(a["face_indices"]!=null)throw new ArgumentException("Metric UV projection applies to the entire mesh; omit face_indices");MetricUV(mesh,a);}else foreach(var i in ids)Set(faces[i],"manualUV",false);break;
                     case "move_vertices":{var delta=ToolCatalog.Vector(a["delta"]);if(ToolCatalog.WorldSpace(a)){if(Mathf.Abs(mesh.transform.localToWorldMatrix.determinant)<1e-8f)throw new ArgumentException("Cannot transform delta through a degenerate mesh transform");delta=mesh.transform.InverseTransformVector(delta);if(float.IsNaN(delta.x)||float.IsInfinity(delta.x)||float.IsNaN(delta.y)||float.IsInfinity(delta.y)||float.IsNaN(delta.z)||float.IsInfinity(delta.z))throw new ArgumentException("World delta not representable");}var expanded=new HashSet<int>(vertices);foreach(var group in (IEnumerable)Get(mesh,"sharedVertices")){var members=((IEnumerable)group).Cast<int>().ToArray();if(members.Any(expanded.Contains))expanded.UnionWith(members);}foreach(int i in expanded)positions[i]+=delta;Set(mesh,"positions",positions);break;}
                     case "select_faces":Call(mesh,"SetSelectedFaces",selected);SelectionActive(mesh);return Info(mesh);
                     case "select_vertices":Call(mesh,"SetSelectedVertices",vertices);SelectionActive(mesh);return Info(mesh);

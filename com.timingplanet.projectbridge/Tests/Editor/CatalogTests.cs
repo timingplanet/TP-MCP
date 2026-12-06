@@ -78,6 +78,36 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void RevolvedHemisphereHasOpenBaseAndNondegeneratePoles()
+        {
+            var profile=ProBuilderOps.HemisphereProfile(2,8);
+            Assert.AreEqual(new UnityEngine.Vector2(2,0),profile[0]);Assert.AreEqual(new UnityEngine.Vector2(0,2),profile[8]);
+            var vertices=new System.Collections.Generic.List<UnityEngine.Vector3>();var faces=new System.Collections.Generic.List<int[]>();
+            ProBuilderOps.RevolvedGeometry(profile,24,false,vertices,faces);
+            Assert.AreEqual(192,faces.Count);Assert.AreEqual(24,faces.Count(f=>f.Length==3));
+            Assert.That(vertices.All(v=>v.y>=0&&v.y<=2));
+            foreach(var face in faces)for(int i=0;i<face.Length;i+=3)
+            {
+                var a=vertices[face[i]];var b=vertices[face[i+1]];var c=vertices[face[i+2]];
+                var normal=UnityEngine.Vector3.Cross(b-a,c-a);
+                Assert.Greater(normal.sqrMagnitude,1e-10f);
+                Assert.Greater(UnityEngine.Vector3.Dot(normal,(a+b+c)/3),0f);
+            }
+            ProBuilderOps.RevolvedGeometry(profile,24,true,vertices,faces);
+            Assert.AreEqual(384,faces.Count);
+            var f0=faces[192];Assert.Less(UnityEngine.Vector3.Dot(UnityEngine.Vector3.Cross(vertices[f0[1]]-vertices[f0[0]],vertices[f0[2]]-vertices[f0[0]]),vertices[f0[0]]),0f);
+        }
+        [Test]
+        public void PackedTerrainIsLittleEndianAndBounded()
+        {
+            var samples=new float[64,64];samples[0,1]=.5f;samples[1,0]=1f;
+            var packed=AuthoringOps.PackHeights(samples);var bytes=Convert.FromBase64String(packed);
+            Assert.AreEqual(16384,bytes.Length);Assert.Less(packed.Length,25000);
+            CollectionAssert.AreEqual(new byte[]{0,0,0,63},bytes.Skip(4).Take(4).ToArray());
+            CollectionAssert.AreEqual(new byte[]{0,0,128,63},bytes.Skip(256).Take(4).ToArray());
+        }
+
+        [Test]
         public void NativeAuthorPatternsAreBoundedAndDeterministic()
         {
             var p=WorkflowOps.ExpandPattern(new JObject{["type"]="linear",["start"]=new JArray(1,2,3),["step"]=new JArray(2,0,-1),["count"]=3});
