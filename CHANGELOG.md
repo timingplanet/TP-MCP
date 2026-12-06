@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 — Client compatibility candidate
+## 1.0.1 — Client compatibility update (published)
 
 - Give Claude Desktop (Windows), Claude Code, Cursor, VS Code and Copilot dedicated configuration cards and backed-up JSON setup alongside Codex.
 - Bundle a local Windows PowerShell stdio-to-HTTP adapter for Claude Desktop with no third-party dependencies or public listener.

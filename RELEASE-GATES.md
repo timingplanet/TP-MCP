@@ -132,3 +132,7 @@ The Windows CI suite now exercises the actual bundled stdio script against a tem
 ## 1.0.1 publication approval
 
 Maintainer requested publication. Exact candidate a964a5b90f2252de92948da78f01c3c7346cd41b, CI run 47611892379, artifact 15971786528: Windows/Linux jobs succeeded; archive SHA-256 ef580a3086bcf87801db84c0dee2bfd011ba6faa42b6cb1e4a03894e1195875e and inner package SHA-256 97219e4e4392a04da7e508b666ba6e161caa731bb2f4b36bf8ac2bb6bc43605c independently verified, including ZIP integrity and manifest version. Live client qualification remains pending; publish with this limitation explicitly stated. Preserve 1.0.0 and prior listings. The one-time publication workflow verifies exact CI bytes, uploads the assets, confirms the public release, and produces a listing proposal preserving the previous stable version.
+
+## 1.0.1 public release and VCC listing
+
+Publication workflow 47612471206 uploaded and published stable v1.0.1; GitHub API confirmed exact package SHA-256 97219e4e4392a04da7e508b666ba6e161caa731bb2f4b36bf8ac2bb6bc43605c. Public asset verification produced listing artifact 15972220733; independently verified archive and exact proposal SHA-256 388156331435c1cc5339a89b83be4bc433625d7abd35afbb8210c03d2d6be8a3. Commit that exact listing preserving 1.0.0 and the preview feed. Live client qualification remains pending.
