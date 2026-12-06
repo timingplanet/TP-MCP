@@ -221,7 +221,11 @@ print('0.14.0 update metadata, version comparison, checksum and publication sour
 sketch=(pkg/'Editor/SketchfabOps.cs').read_text(encoding="utf-8"); addons=(pkg/'Editor/IntegrationOps.cs').read_text(encoding="utf-8")
 for guard in ['https://api.sketchfab.com/v3/','AllowAutoRedirect=false','MaxBytes','Task.Run(work)','Uri.EscapeDataString(query)','if(!Enabled)','license_status','creator','Models provided by Sketchfab','current Unity domain']:
     assert guard in sketch, guard
-assert 'File.Write' not in sketch and 'AssetDatabase' not in sketch and 'HttpRequestHeader.Authorization' in sketch
+# 1.0.4: Sketchfab is no longer metadata-only. Require bounded authorized GLB imports, no overwrite, local credentials and attribution.
+for guard in ['HttpRequestHeader.Authorization','SignedModelUrl','SupportedLicense','ValidateGlb','MaxModelBytes','FileMode.CreateNew','EditorOps.AssetPath','ToolCatalog.Write()','ImporterInstalled','ATTRIBUTION.txt','DownloadTokenConfigured','AllowAutoRedirect=false']:
+    assert guard in sketch,guard
+assert 'File.Write' not in sketch and 'FileMode.Create,' not in sketch
+assert 'request.Headers[HttpRequestHeader.Authorization]' in sketch and 'never forward the OAuth token' in sketch
 for guard in ['nadena.dev.modular-avatar','com.vrcfury.vrcfury','com.llealloo.audiolink','nadena.dev.ndmf','PrefabUtility.InstantiatePrefab','Undo.RegisterCreatedObjectUndo','ToolCatalog.Write()','EditorOps.Atomic','BindingFlags.Instance|BindingFlags.Public','EnumField(mergeMode,"Append")','delete.SetValue(c,false)','confirm=true','Target must be inside an avatar hierarchy']:
     assert guard in addons, guard
 for guard in ['EdgePage','shared_vertices','BevelEdges','AppendElements","Bridge','ConnectElements","Connect','SetSelectedEdges','exactly two boundary edges','manifold edges','Topology edits require confirm=true','Topology edit produced no observable change']:

@@ -78,6 +78,17 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void FieldProjectionKeepsIdentityAndAllowsExplicitFields()
+        {
+            var row=new JObject{["id"]=7,["name"]="Wall",["position"]=new JArray(0,1,2),["components"]=new JArray("MeshRenderer")};
+            var compact=ToolCatalog.ProjectFields(row,new JObject(),new[]{"name"},"id");
+            Assert.AreEqual(2,compact.Count);Assert.AreEqual(7,compact.Value<int>("id"));
+            var explicitFields=ToolCatalog.ProjectFields(row,new JObject{["fields"]=new JArray("position")},new[]{"name"},"id");
+            Assert.IsNotNull(explicitFields["position"]);Assert.IsNull(explicitFields["components"]);
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ProjectFields(row,new JObject{["fields"]=new JArray("typo")},new[]{"name"},"id"));
+        }
+
+        [Test]
         public void SketchfabLicenseAllowlistRejectsUnknownOrRestrictedTerms()
         {
             Assert.IsTrue(SketchfabOps.SupportedLicense("https://creativecommons.org/licenses/by/4.0/"));
@@ -85,7 +96,7 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.IsFalse(SketchfabOps.SupportedLicense("https://creativecommons.org/licenses/by-nc/4.0/"));
             Assert.IsFalse(SketchfabOps.SupportedLicense("https://creativecommons.org.evil.example/licenses/by/4.0/"));
             Assert.IsFalse(SketchfabOps.SupportedLicense("http://creativecommons.org/licenses/by/4.0/"));
-            Assert.Throws<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(new byte[24]));
+            Assert.Catch<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(new byte[24]));
         }
 
         [Test]
