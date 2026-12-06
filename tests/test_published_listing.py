@@ -75,6 +75,17 @@ class PublishedListingTests(unittest.TestCase):
         polluted['packages'][v.PACKAGE_ID]['versions']['1.0.0']=dict(old,version='1.0.0')
         with self.assertRaises(ValueError):self.propose(polluted)
         with self.assertRaises(ValueError):v.proposal(self.archive,self.metadata,self.tag,'stable',self.email)
+    def test_batch_tag_validation(self):
+        tags='v0.20.1 v0.21.0 v0.22.3'
+        self.assertEqual(v.parse_tags(tags,'preview'),tags.split())
+        self.assertEqual(v.parse_tags('v1.0.0','stable'),['v1.0.0'])
+        self.assertEqual(v.parse_tags('v1.0.0-rc.1','preview'),['v1.0.0-rc.1'])
+        for value,channel in [('', 'preview'), ('v0.21.0 v0.21.0','preview'),
+                              ('v0.21.0 v1.0.0','preview'), ('v0.22.3','stable'),
+                              ('v1.0.0-rc.1','stable'), ('v0.22.3;echo','preview'),
+                              ('v0.22.3','other'), (' '.join('v0.0.'+str(i) for i in range(13)),'preview')]:
+            with self.subTest(value=value,channel=channel), self.assertRaises(ValueError):
+                v.parse_tags(value,channel)
     def test_rejects_noncanonical_tag(self):
         for tag in ['0.21.0','v00.21.0','v1.0.0-01','v1.0.0+build','v1.0']:
             with self.subTest(tag=tag), self.assertRaises(ValueError):v.version_from_tag(tag)

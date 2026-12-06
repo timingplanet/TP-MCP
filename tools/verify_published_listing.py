@@ -22,6 +22,19 @@ def version_from_tag(tag):
         raise ValueError('Expected canonical v-prefixed SemVer tag')
     return tag[1:]
 
+def parse_tags(value, channel):
+    """Accept one or several explicitly named, unique tags in a single channel."""
+    if channel not in ('preview','stable') or not isinstance(value,str):
+        raise ValueError('Unknown listing channel or invalid tags')
+    tags=value.split()
+    if not 1<=len(tags)<=12 or len(tags)!=len(set(tags)):
+        raise ValueError('Provide 1–12 distinct space-separated release tags')
+    for tag in tags:
+        version=version_from_tag(tag)
+        if (version.startswith('0.') or '-' in version)!=(channel=='preview'):
+            raise ValueError('Release version does not belong to selected channel')
+    return tags
+
 def exact_url(actual, expected):
     if not isinstance(actual, str):
         return False

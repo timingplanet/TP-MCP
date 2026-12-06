@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Exact already published tag, e.g. v0.21.0
+        description: One or more space-separated published tags (e.g. v0.20.1 v0.21.0 v0.22.3)
         required: true
         type: string
       channel:
@@ -16,35 +16,46 @@ on:
         default: preview
 permissions:
   contents: read
+concurrency:
+  group: tp-mcp-vcc-proposal-${{ inputs.channel }}
+  cancel-in-progress: false
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'timingplanet/TP-MCP'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Fetch public release and exact package
+      - name: Verify each public release and exact package
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAGS: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
           AUTHOR_EMAIL: ${{ vars.VPM_AUTHOR_EMAIL }}
         shell: bash
         run: |
           set -euo pipefail
           : "${AUTHOR_EMAIL:?Configure a public maintainer email in VPM_AUTHOR_EMAIL}"
-          python -c 'import sys; sys.path.insert(0,"tools"); from verify_published_listing import version_from_tag; version_from_tag(sys.argv[1])' "$RELEASE_TAG"
-          [[ "$GITHUB_REPOSITORY" == "timingplanet/TP-MCP" || "$GITHUB_REPOSITORY" == "TimingPlanet/TP-MCP" ]]
-          mkdir -p published-release
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > published-release/release.json
-          archive="com.timingplanet.projectbridge-${RELEASE_TAG#v}.zip"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir published-release
+          mkdir -p published-release listing-staging
+          python -c 'import sys; sys.path.insert(0,"tools"); from verify_published_listing import parse_tags; print(*parse_tags(sys.argv[1],sys.argv[2]),sep="\n")' "$RELEASE_TAGS" "$CHANNEL" > published-release/tags.txt
           previous=docs/index.json
           if [[ "$CHANNEL" == "preview" ]]; then previous=docs/preview/index.json; fi
-          args=()
-          if [[ -f "$previous" ]]; then args+=(--previous-listing "$previous"); fi
-          python tools/verify_published_listing.py --archive "published-release/$archive" --metadata published-release/release.json --tag "$RELEASE_TAG" --channel "$CHANNEL" --author-email "$AUTHOR_EMAIL" --output listing-staging/index.proposed.json "${args[@]}"
+          while IFS= read -r tag; do
+            dir="published-release/$tag"
+            mkdir "$dir"
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$dir/release.json"
+            archive="com.timingplanet.projectbridge-${tag#v}.zip"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$dir"
+            args=()
+            if [[ -f "$previous" ]]; then args+=(--previous-listing "$previous"); fi
+            next="$dir/index.proposed.json"
+            python tools/verify_published_listing.py --archive "$dir/$archive" --metadata "$dir/release.json" --tag "$tag" --channel "$CHANNEL" --author-email "$AUTHOR_EMAIL" --output "$next" "${args[@]}"
+            previous="$next"
+          done < published-release/tags.txt
+          cp "$previous" listing-staging/index.proposed.json
+          echo "Verified listing proposal for $CHANNEL. No public feed was modified." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-vcc-listing-proposal
