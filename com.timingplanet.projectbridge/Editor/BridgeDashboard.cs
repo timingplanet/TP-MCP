@@ -60,7 +60,7 @@ namespace TimingPlanet.ProjectBridge
             compactBar = new VisualElement(); Pad(compactBar, 8); compactBar.style.backgroundColor = panel; compactBar.style.flexShrink = 0;
             compactPage = new PopupField<string>(Pages.ToList(), Array.IndexOf(Pages, page));
             compactPage.tooltip = "Choose a TP-MCP page"; compactPage.RegisterValueChangedCallback(evt => ShowPage(evt.newValue));
-            compactBar.Add(compactPage); root.Add(compactBar);
+            StyleInput(compactPage); compactBar.Add(compactPage); root.Add(compactBar);
             var workspace = Row(); workspace.style.alignItems=Align.Stretch; workspace.style.flexGrow = 1; workspace.style.minHeight = 0; root.Add(workspace);
             var navScroll = new ScrollView(ScrollViewMode.Vertical); navScroll.style.flexShrink=0; navScroll.style.width=124; navScroll.style.backgroundColor=panel; navScroll.style.borderRightWidth=1;navScroll.style.borderRightColor=border; workspace.Add(navScroll);
             nav = new VisualElement(); nav.style.justifyContent=Justify.FlexStart; nav.style.flexGrow=1; Pad(nav, 7); navScroll.Add(nav);
@@ -102,7 +102,31 @@ namespace TimingPlanet.ProjectBridge
             field.style.marginLeft=0; field.style.marginRight=0; field.style.marginBottom=7;
             field.labelElement.style.minWidth=0; field.labelElement.style.width=StyleKeyword.Auto;
             field.labelElement.style.whiteSpace=WhiteSpace.Normal; field.labelElement.style.marginBottom=3;
-            parent.Add(field);
+            field.labelElement.style.color=muted;
+            StyleInput(field); parent.Add(field);
+        }
+        // Keep Unity's native field behavior (keyboard, caret, menus, validation and disabled state).
+        // Style only the input container, not the internal editable text/selection surfaces.
+        private void StyleInput<T>(BaseField<T> field)
+        {
+            var input=field.Q<VisualElement>(className:"unity-base-field__input");
+            if(input==null)return;
+            input.style.backgroundColor=dark?Hex(0x202830):Hex(0xF0F4F7);
+            input.style.color=ink; input.style.minWidth=0; input.style.minHeight=24;
+            input.style.borderTopLeftRadius=4; input.style.borderTopRightRadius=4;
+            input.style.borderBottomLeftRadius=4; input.style.borderBottomRightRadius=4;
+            Outline(input,border,1);
+            field.RegisterCallback<FocusInEvent>(_=>Outline(input,accent,1));
+            field.RegisterCallback<FocusOutEvent>(_=>Outline(input,border,1));
+            var label=input.Q<TextElement>(className:"unity-base-popup-field__text");
+            if(label!=null)label.style.color=ink;
+        }
+        private void StyleToggle(Toggle toggle)
+        {
+            toggle.style.marginBottom=5; toggle.style.minHeight=22;
+            toggle.labelElement.style.whiteSpace=WhiteSpace.Normal;
+            toggle.labelElement.style.minWidth=0; toggle.labelElement.style.flexShrink=1;
+            toggle.labelElement.style.color=ink;
         }
         private Foldout Details(VisualElement parent,string name)
         { var key=page+"/"+name; var fold=new Foldout{text=name,value=expandedDetails.TryGetValue(key,out bool open)&&open}; fold.RegisterValueChangedCallback(evt=>expandedDetails[key]=evt.newValue); fold.style.marginTop=5; parent.Add(fold); return fold; }
@@ -135,7 +159,7 @@ namespace TimingPlanet.ProjectBridge
         private void UpdateNotice() { if(noticeLabel==null)return; noticeLabel.text=notice??"";noticeLabel.style.color=noticeError?bad:good;if(noticeBar!=null)noticeBar.style.display=string.IsNullOrEmpty(notice)?DisplayStyle.None:DisplayStyle.Flex; }
         private void Copy(string value) { EditorGUIUtility.systemCopyBuffer=value; Notify("Copied to clipboard."); }
         private void ToggleOf(VisualElement parent,string text,bool value,Action<bool> setter,bool enabled=true)
-        { var t=new Toggle(text);t.style.marginBottom=5;t.labelElement.style.whiteSpace=WhiteSpace.Normal;t.labelElement.style.minWidth=0;t.labelElement.style.flexShrink=1;t.SetValueWithoutNotify(value);t.SetEnabled(enabled); t.RegisterValueChangedCallback(evt=>{Run(()=>setter(evt.newValue));RefreshPage();});parent.Add(t); }
+        { var t=new Toggle(text);StyleToggle(t);t.SetValueWithoutNotify(value);t.SetEnabled(enabled); t.RegisterValueChangedCallback(evt=>{Run(()=>setter(evt.newValue));RefreshPage();});parent.Add(t); }
         private void ShowPage(string value)
         {
             if(!Pages.Contains(value))return;
@@ -199,7 +223,7 @@ namespace TimingPlanet.ProjectBridge
             var c=Card(body,"Codex");Text(c,"Configure directly with a backup. No CLI installation required.");
             Text(c,"This project: "+BridgeServer.ProjectFolder+" • Port "+BridgeServer.Port);
             var advanced=Details(c,"Configuration details");Text(advanced,ClientConfig.PathName,true);Text(advanced,"One default project-bridge entry is replaced on configuration. For simultaneous projects use distinct ports and unique client entries manually.",true);
-            var t=new Toggle("Automatically approve TP-MCP tools"); t.SetValueWithoutNotify(approve);advanced.Add(t);
+            var t=new Toggle("Automatically approve TP-MCP tools"); StyleToggle(t); t.SetValueWithoutNotify(approve);advanced.Add(t);
             Text(advanced,"Only enable for a trusted client. Unity permissions still apply; this removes a client-side approval opportunity.",true);
             var configure=ButtonOf(approve?"Configure Codex (auto-approve ON)":"Configure Codex",()=>{if(EditorUtility.DisplayDialog("Configure Codex?","Update only the legacy project-bridge MCP entry? Close Codex first if possible."+(approve?" Automatic approval will be enabled.":""),"Configure","Cancel"))Notify(ClientConfig.Apply(BridgeServer.Endpoint,approve));},true);
             t.RegisterValueChangedCallback(evt=>{approve=evt.newValue;configure.text=approve?"Configure Codex (auto-approve ON)":"Configure Codex";});c.Add(configure);
@@ -241,7 +265,6 @@ namespace TimingPlanet.ProjectBridge
             provider.RegisterValueChangedCallback(evt=>{assetProvider=evt.newValue;scroll.scrollOffset=Vector2.zero;RefreshPage();});AddField(body,provider);
             if(assetProvider=="Sketchfab"){Sketchfab();return;}
             var c=Card(body,"Powered by Poly Haven");Text(c,"CC0 textures, HDRIs and FBX models. Review plans before downloading. Network jobs are shared with MCP clients.");
-            c.Add(ButtonOf("Open Poly Haven website",()=>Application.OpenURL("https://polyhaven.com/")));
             ToggleOf(c,"Enable Poly Haven network access",PolyHavenOps.Enabled,v=>PolyHavenOps.Enabled=v);
             var types=new List<string>{"textures","hdris","models"};if(!types.Contains(assetType))assetType=types[0];
             var type=new PopupField<string>("Asset type",types,types.IndexOf(assetType));type.RegisterValueChangedCallback(evt=>{assetType=evt.newValue;});AddField(c,type);
@@ -249,6 +272,7 @@ namespace TimingPlanet.ProjectBridge
             var q=new TextField("Keywords");q.SetValueWithoutNotify(assetQuery);q.RegisterValueChangedCallback(evt=>{assetQuery=evt.newValue;});AddField(c,q);
             var search=ButtonOf("Search assets",()=>Search(0),true);search.SetEnabled(PolyHavenOps.Enabled);c.Add(search);
             Text(c,"96 MiB maximum per plan. Model material mapping may require manual work. No automatic scene placement.",true);
+            c.Add(ButtonOf("Open Poly Haven website",()=>Application.OpenURL("https://polyhaven.com/")));
             
             live=new VisualElement();body.Add(live);
         }

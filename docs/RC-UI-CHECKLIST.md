@@ -1,6 +1,6 @@
 # RC Control Center review
 
-0.22.2 source candidate. Live 0.22.1 screenshot confirmed that the grouped sidebar and compact overview render at the tested window width. The maintainer prefers the previous blue-gray and teal palette and requested removal of the earlier IMGUI interface. 0.22.2 retains the 0.22.1 geometry and controls, restores that palette and provides only the UI Toolkit Control Center. The legacy Project Bridge menu path opens the same window. Visual acceptance of the new palette and all pages remains pending. The prepared 0.21.0 preview remains unchanged.
+0.22.3 source candidate. Maintainer screenshots show the 0.22.2 Overview and Asset library rendering in Unity with restored blue-gray/teal colors, compact sidebar and no Classic footer button. The native dropdowns and text fields still differ from the dashboard palette; 0.22.3 styles their existing input containers, focus outlines and labels without replacing native Unity controls or changing the Overview layout. Live confirmation of this final control styling and remaining pages is pending. The prepared 0.21.0 preview remains unchanged.
 
 ## Navigation
 
@@ -13,7 +13,7 @@
 ## Focused Unity acceptance checklist
 
 1. Compile in Unity 2022.3.22f1; inspect Console. Verify both current and legacy menu paths open the same dashboard, no Classic Control Center entry remains, and all 35 built-in tools are available. Close any old Classic window before upgrading.
-2. Open every page at 320, 400, 480, 579, 620, 800 and 1200 logical pixels, both docked and floating. Check light/dark themes, focus, keyboard navigation, scroll, text wrapping and no clipped controls. Resize across the breakpoint with unsaved search text.
+2. Open every page at 320, 400, 480, 579, 620, 800 and 1200 logical pixels, both docked and floating. Check light/dark themes, field contrast, focus outlines, editable text/caret, dropdown menus, disabled states, keyboard navigation, scroll, text wrapping and no clipped controls. Resize across the breakpoint with unsaved search text.
 3. Overview: start/stop server; configure client; inspect project identity. Connections: default approval stays off, copy operations work, token is not displayed, cancel rotation and configuration dialogs without side effects.
 4. Tools: filter, search, select a tool, copy schema. Integrations must not be classified as an extension.
 5. Asset library: switch providers; search Poly Haven, paginate, select job, review plan and cancel download/import; test existing job selection and notices. Sketchfab: optional credential foldout, masked token field, search, metadata, next page and auth test. Verify disabled providers cannot initiate requests. No Sketchfab download claim.
@@ -31,7 +31,7 @@ Use a disposable project in idle Edit Mode with the exact candidate installed. F
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\tests\Test-ReleaseSmoke.ps1 -ExpectedVersion 0.22.2
+.\tests\Test-ReleaseSmoke.ps1 -ExpectedVersion 0.22.3
 ```
 
 To qualify the already prepared 0.21.0 ZIP with this newer test script, explicitly pass `-ExpectedVersion 0.21.0`. The test checks the live MCP identity/catalog, health, optional lighting readback and malformed-request rejection without project writes. It is not a Unity compilation test, saturation/slow-body stress test, bake test, or full UI check. Existing deeper scripts accept the same version override; their default is the source manifest version. Run mutation switches only in a disposable project with explicit permission. Record only redacted PASS/FAIL output; never share the endpoint.

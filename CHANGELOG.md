@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.3 — Native input styling (unpublished)
+
+- Match existing dropdown and text/number field input surfaces to the blue-gray dashboard palette, with teal focus outlines and consistent labels.
+- Keep Unity-native control behavior and the screenshot-confirmed Overview layout. Place the Poly Haven website action below search.
+- Live control styling and remaining page checks pending; no MCP tool or permission changes.
+
 ## 0.22.2 — Single Control Center and restored palette (unpublished)
 
 - Restore blue-gray surfaces and teal accents with the compact 0.22.1 layout unchanged.

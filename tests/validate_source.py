@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.2'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.3'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
@@ -432,3 +432,8 @@ assert 'Classic view' not in dash and 'Classic Control Center' not in dash
 assert 'Hex(0x20242A)' in dash and 'Hex(0x2B3139)' in dash and 'Hex(0x176A60)' in dash
 assert 'CompactWidth = 400f' in dash and 'width<700?124:150' in dash
 print('0.22.2 single dashboard and restored palette source guards passed.')
+
+# 0.22.3: native fields use the dashboard palette without replacing Unity controls.
+for needle in ['StyleInput<T>','unity-base-field__input','StyleInput(field)','StyleInput(compactPage)','FocusInEvent','FocusOutEvent','StyleToggle(t)','Hex(0x202830)']:
+    assert needle in dash,needle
+print('0.22.3 shared native input styling source guards passed.')
