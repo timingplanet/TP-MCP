@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 — Native terrain authoring candidate
+
+- Add native TerrainLayer creation and assignment with tiled diffuse, normal and optional packed mask textures.
+- Add bounded whole-terrain slope/elevation/noise painting, deterministic ridged terrain generation, circular summit plateaus, limited thermal talus relaxation, regional sculpting, heightmap resampling, RAW16/readable texture imports and renderer controls.
+- Keep the existing height patch workflow and all 35 tool groups. Heavy terrain operations return summaries and are excluded from batch calls.
+- Terrain rendering, texture blending, Undo and world-scale visual quality require live Unity qualification. This is not a full hydraulic erosion simulator.
+
 ## 1.0.2 — Upgrade, deferred jobs and client configuration candidate
 
 - Replace identical historical ZIP modification dates with unique, committed per-release timestamps while preserving deterministic rebuilds and previous published packages.

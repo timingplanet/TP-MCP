@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.2'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.3'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
@@ -470,3 +470,10 @@ assert "Protected field" in catalog and "Use vrchat_world.set_spawns or world_ne
 assert "ApplyArchPivot" in pb and "arc_center" in pb and "bounds_center" in pb
 assert "ComponentMutationResult" in catalog and "response_detail" in catalog and "ComponentSummary" in catalog
 assert "deferredCursor" in server
+
+# 1.0.3 terrain authoring source contracts; real Unity terrain rendering/Undo remain live gates.
+for needle in ['GenerateHeights','ResampleHeights','PaintTerrain','HeightBand','SculptTerrain','ImportHeightmap','CreateTerrainLayer','TerrainWrite','TerrainLayer','SetAlphamaps','normalMapTexture','heightmapPixelError','native_material','erosion_iterations','plateau_radius']:
+    assert needle in auth,needle
+for action in ['create_layer','inspect_layer','set_layers','paint_rules','generate','sculpt','resize_heightmap','import_heightmap','configure']:
+    assert '"'+action+'"' in catalog,action
+assert 'terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}' in workflow

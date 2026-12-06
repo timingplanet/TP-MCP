@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -55,17 +56,270 @@ namespace TimingPlanet.ProjectBridge
                 if(a["enabled"]!=null)s.enabled=a.Value<bool>("enabled");if(a["loop"]!=null)s.loop=a.Value<bool>("loop");if(a["mute"]!=null)s.mute=a.Value<bool>("mute");if(a["play_on_awake"]!=null)s.playOnAwake=a.Value<bool>("play_on_awake");EditorOps.Dirty(s);return AudioInfo(s);
             });
         }
-        static JObject TerrainInfo(TerrainData d)=>new JObject{["asset"]=EditorOps.Info(d),["size"]=ToolCatalog.V(d.size),["heightmap_resolution"]=d.heightmapResolution,["alphamap_resolution"]=d.alphamapResolution,["terrain_layers"]=new JArray(d.terrainLayers.Select(t=>AssetDatabase.GetAssetPath(t))),["tree_instances"]=d.treeInstanceCount};
+        static JObject TerrainInfo(TerrainData d)=>new JObject{["asset"]=EditorOps.Info(d),["size"]=ToolCatalog.V(d.size),["heightmap_resolution"]=d.heightmapResolution,["alphamap_resolution"]=d.alphamapResolution,["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)),["terrain_layers"]=new JArray(d.terrainLayers.Select(t=>AssetDatabase.GetAssetPath(t))),["sample_spacing_meters"]=new JArray(d.size.x/(d.heightmapResolution-1),d.size.z/(d.heightmapResolution-1)),["tree_instances"]=d.treeInstanceCount};
+        static float Option(JObject a,string key,float fallback,float min,float max)=>a[key]==null?fallback:Num(a,key,min,max);
+        static int OptionInt(JObject a,string key,int fallback,int min,int max)
+        {
+            int n=a[key]==null?fallback:Int(a,key);if(n<min||n>max)throw new ArgumentException(key+" out of range");return n;
+        }
+        static int HeightResolution(int n)
+        {
+            if(!new[]{33,65,129,257,513,1025}.Contains(n))throw new ArgumentException("Use power-of-two plus one heightmap resolution, 33–1025");
+            return n;
+        }
+        static void TerrainWrite(TerrainData d,JObject a)
+        {
+            ToolCatalog.Write();Confirm(a);
+            if(a.Value<string>("expected_guid")!=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)))throw new ArgumentException("Terrain GUID mismatch");
+            if(d.heightmapResolution>1025)throw new ArgumentException("Whole-terrain edits support heightmap resolutions through 1025");
+        }
+        static JObject LayerInfo(TerrainLayer l)=>new JObject{
+            ["asset"]=EditorOps.Info(l),["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(l)),
+            ["diffuse_path"]=AssetDatabase.GetAssetPath(l.diffuseTexture),["normal_path"]=AssetDatabase.GetAssetPath(l.normalMapTexture),
+            ["mask_path"]=AssetDatabase.GetAssetPath(l.maskMapTexture),["tile_size"]=new JArray(l.tileSize.x,l.tileSize.y),
+            ["normal_scale"]=l.normalScale,["metallic"]=l.metallic,["smoothness"]=l.smoothness
+        };
+        static JObject CreateTerrainLayer(JObject a)
+        {
+            ToolCatalog.Write();Confirm(a);string path=EditorOps.AssetPath(a,"path",".terrainlayer",true);
+            var s=a["settings"] as JObject??throw new ArgumentException("Layer settings required");
+            Keys(s,"diffuse_path","normal_path","mask_path","tile_x","tile_z","normal_scale","metallic","smoothness");
+            var diffuse=EditorOps.Load<Texture2D>(s,"diffuse_path");
+            var normal=s["normal_path"]==null?null:EditorOps.Load<Texture2D>(s,"normal_path");
+            var mask=s["mask_path"]==null?null:EditorOps.Load<Texture2D>(s,"mask_path");
+            if(normal!=null&&(!(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(normal)) is TextureImporter ni)||ni.textureType!=TextureImporterType.NormalMap))throw new ArgumentException("Normal map must be imported as NormalMap first");
+            if(mask!=null&&(!(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(mask)) is TextureImporter mi)||mi.sRGBTexture))throw new ArgumentException("Mask texture must be linear (R metallic, G AO, B height, A smoothness)");
+            float tx=Option(s,"tile_x",4,.1f,1000),tz=Option(s,"tile_z",4,.1f,1000);
+            float normalScale=Option(s,"normal_scale",1,0,4),metallic=Option(s,"metallic",0,0,1),smoothness=Option(s,"smoothness",.25f,0,1);
+            var layer=new TerrainLayer{diffuseTexture=diffuse,normalMapTexture=normal,maskMapTexture=mask,tileSize=new Vector2(tx,tz),normalScale=normalScale,metallic=metallic,smoothness=smoothness};
+            try{AssetDatabase.CreateAsset(layer,path);AssetDatabase.SaveAssetIfDirty(layer);return LayerInfo(layer);}
+            catch{if(!EditorUtility.IsPersistent(layer))Object.DestroyImmediate(layer);throw;}
+        }
+        static void CheckAlpha(TerrainData d)
+        {
+            if(d.alphamapWidth>1024||d.alphamapHeight>1024||d.terrainLayers.Length>8)throw new ArgumentException("Bounded paint supports up to 1024x1024 alpha samples and 8 layers");
+        }
+        static void RecordAlpha(TerrainData d,string label)
+        {
+            Undo.RegisterCompleteObjectUndo(d,label);
+            foreach(var texture in d.alphamapTextures)if(texture!=null)Undo.RegisterCompleteObjectUndo(texture,label);
+        }
+        static JObject AssignTerrainLayers(TerrainData d,JObject a)
+        {
+            TerrainWrite(d,a);CheckAlpha(d);
+            if(!(a["layer_paths"] is JArray paths)||paths.Count<1||paths.Count>8||paths.Any(t=>t.Type!=JTokenType.String))throw new ArgumentException("Provide 1–8 TerrainLayer asset paths");
+            var layers=paths.Values<string>().Select(path=>EditorOps.Load<TerrainLayer>(new JObject{["path"]=path},"path")).ToArray();
+            if(layers.Distinct().Count()!=layers.Length)throw new ArgumentException("Duplicate layer");
+            if(d.terrainLayers.Length>0&&a.Value<bool?>("replace")!=true)throw new ArgumentException("Existing layers: replace=true explicitly resets paint to layer zero");
+            return EditorOps.Atomic("TP-MCP terrain layers",()=>{
+                RecordAlpha(d,"Terrain layers");d.terrainLayers=layers;
+                var weights=new float[d.alphamapHeight,d.alphamapWidth,layers.Length];
+                for(int z=0;z<d.alphamapHeight;z++)for(int x=0;x<d.alphamapWidth;x++)weights[z,x,0]=1;
+                d.SetAlphamaps(0,0,weights);EditorOps.Dirty(d);
+                var result=TerrainInfo(d);result["paint_reset_to_layer"]=0;return result;
+            });
+        }
+        // Coordinates use [Z,X], normalized heights and local physical terrain dimensions.
+        internal static float SampleHeight(float[,] map,float u,float v)
+        {
+            float x=Mathf.Clamp01(u)*(map.GetLength(1)-1),z=Mathf.Clamp01(v)*(map.GetLength(0)-1);
+            int x0=Mathf.FloorToInt(x),z0=Mathf.FloorToInt(z),x1=Math.Min(x0+1,map.GetLength(1)-1),z1=Math.Min(z0+1,map.GetLength(0)-1);
+            return Mathf.Lerp(Mathf.Lerp(map[z0,x0],map[z0,x1],x-x0),Mathf.Lerp(map[z1,x0],map[z1,x1],x-x0),z-z0);
+        }
+        internal static float[,] ResampleHeights(float[,] source,int resolution)
+        {
+            var output=new float[resolution,resolution];
+            for(int z=0;z<resolution;z++)for(int x=0;x<resolution;x++)output[z,x]=SampleHeight(source,x/(float)(resolution-1),z/(float)(resolution-1));
+            return output;
+        }
+        static float Fade(float x)=>Mathf.SmoothStep(0,1,Mathf.Clamp01(x));
+        internal static float HeightBand(float value,float min,float max,float blend,float domainMax)
+        {
+            float lower=min<=0?1:Fade((value-min+blend)/blend);
+            float upper=max>=domainMax?1:Fade((max-value+blend)/blend);
+            return lower*upper;
+        }
+        sealed class PaintRule
+        {
+            internal int Layer;internal float MinHeight,MaxHeight,MinSlope,MaxSlope,HeightBlend,SlopeBlend,Weight;
+        }
+        static JObject PaintTerrain(TerrainData d,JObject a)
+        {
+            TerrainWrite(d,a);CheckAlpha(d);int count=d.terrainLayers.Length;
+            if(count<1||d.terrainLayers.Any(l=>l==null))throw new ArgumentException("Assign valid TerrainLayers first");
+            int fallback=a.Value<int?>("fallback_layer")??0;if(fallback<0||fallback>=count)throw new ArgumentException("Invalid fallback layer");
+            if(!(a["rules"] is JArray rules)||rules.Count<1||rules.Count>8)throw new ArgumentException("Provide 1–8 paint rules");
+            var parsed=rules.Select(token=>{
+                var r=token as JObject??throw new ArgumentException("Rule must be an object");
+                Keys(r,"layer","min_height","max_height","min_slope","max_slope","height_blend","slope_blend","weight");
+                var rule=new PaintRule{Layer=Int(r,"layer"),MinHeight=Option(r,"min_height",0,0,1),MaxHeight=Option(r,"max_height",1,0,1),
+                    MinSlope=Option(r,"min_slope",0,0,90),MaxSlope=Option(r,"max_slope",90,0,90),HeightBlend=Option(r,"height_blend",.05f,.001f,1),
+                    SlopeBlend=Option(r,"slope_blend",8,.1f,90),Weight=Option(r,"weight",1,.001f,10)};
+                if(rule.Layer<0||rule.Layer>=count||rule.MinHeight>rule.MaxHeight||rule.MinSlope>rule.MaxSlope)throw new ArgumentException("Invalid paint rule range or layer");return rule;
+            }).ToArray();
+            float noise=Option(a,"noise_strength",.12f,0,1),wavelength=Option(a,"noise_wavelength",15,.5f,10000);
+            int seed=a.Value<int?>("seed")??0;float shift=(seed%100003)*.071f;
+            int w=d.alphamapWidth,h=d.alphamapHeight,res=d.heightmapResolution;var heights=d.GetHeights(0,0,res,res);
+            var weights=new float[h,w,count];double[] totals=new double[count];
+            for(int z=0;z<h;z++)for(int x=0;x<w;x++)
+            {
+                float u=x/(float)Math.Max(1,w-1),v=z/(float)Math.Max(1,h-1),step=1f/(res-1);
+                float u0=Mathf.Max(0,u-step),u1=Mathf.Min(1,u+step),v0=Mathf.Max(0,v-step),v1=Mathf.Min(1,v+step);
+                float dx=(SampleHeight(heights,u1,v)-SampleHeight(heights,u0,v))*d.size.y/Mathf.Max(.0001f,(u1-u0)*d.size.x);
+                float dz=(SampleHeight(heights,u,v1)-SampleHeight(heights,u,v0))*d.size.y/Mathf.Max(.0001f,(v1-v0)*d.size.z);
+                float slope=Mathf.Atan(Mathf.Sqrt(dx*dx+dz*dz))*Mathf.Rad2Deg;
+                float variation=(Mathf.PerlinNoise(u*d.size.x/wavelength+shift,v*d.size.z/wavelength-shift)-.5f)*2*noise;
+                float elevation=SampleHeight(heights,u,v);
+                foreach(var r in parsed)weights[z,x,r.Layer]+=r.Weight*HeightBand(Mathf.Clamp01(elevation+variation*.1f),r.MinHeight,r.MaxHeight,r.HeightBlend,1)*HeightBand(Mathf.Clamp(slope+variation*15,0,90),r.MinSlope,r.MaxSlope,r.SlopeBlend,90);
+                float sum=0;for(int i=0;i<count;i++)sum+=weights[z,x,i];
+                if(sum<.0001f){weights[z,x,fallback]=1;sum=1;}
+                for(int i=0;i<count;i++){weights[z,x,i]/=sum;totals[i]+=weights[z,x,i];}
+            }
+            return EditorOps.Atomic("TP-MCP slope/height terrain paint",()=>{
+                RecordAlpha(d,"Paint terrain");d.SetAlphamaps(0,0,weights);EditorOps.Dirty(d);
+                var result=TerrainInfo(d);result["mean_layer_weights"]=new JArray(totals.Select(t=>Math.Round(t/(w*(double)h),4)));return result;
+            });
+        }
+        static float Noise(float x,float z,int octaves,bool ridged)
+        {
+            float amplitude=1,total=0,sum=0;
+            for(int i=0;i<octaves;i++)
+            {
+                float n=Mathf.Clamp01(Mathf.PerlinNoise(x,z));if(ridged){n=1-Mathf.Abs(2*n-1);n*=n;}
+                total+=amplitude;sum+=n*amplitude;x=x*2.03f+17.1f;z=z*2.03f-29.7f;amplitude*=.5f;
+            }
+            return sum/total;
+        }
+        internal static float[,] GenerateHeights(int res,Vector3 size,JObject s)
+        {
+            Keys(s,"preset","seed","wavelength","octaves","base_height","relief","ridge_strength","plateau_height","plateau_radius","plateau_blend","center_x","center_z","erosion_iterations","talus_degrees");
+            string preset=s.Value<string>("preset")??"mountains";if(preset!="mountains"&&preset!="summit")throw new ArgumentException("preset must be mountains or summit");
+            int seed=OptionInt(s,"seed",0,int.MinValue,int.MaxValue),octaves=OptionInt(s,"octaves",5,1,7),erosion=OptionInt(s,"erosion_iterations",0,0,4);
+            float wavelength=Option(s,"wavelength",Mathf.Max(size.x,size.z)/4,1,10000),baseHeight=Option(s,"base_height",.08f,0,1),relief=Option(s,"relief",.8f,0,1);
+            float ridge=Option(s,"ridge_strength",.8f,0,1),plateau=Option(s,"plateau_height",.72f,0,1),radius=Option(s,"plateau_radius",0,0,5000),blend=Option(s,"plateau_blend",25,.1f,5000);
+            float cx=Option(s,"center_x",.5f,0,1),cz=Option(s,"center_z",.5f,0,1),talus=Option(s,"talus_degrees",38,5,80);
+            if(preset=="mountains"&&radius>0)throw new ArgumentException("Plateau requires summit preset");
+            if(preset=="summit"&&radius+blend>Mathf.Min(size.x,size.z)*.5f)throw new ArgumentException("Summit plateau and blend must fit within half the shorter terrain axis");
+            float seedX=(seed%100003)*.091f,seedZ=(seed%99991)*.137f;
+            var map=new float[res,res];
+            for(int z=0;z<res;z++)for(int x=0;x<res;x++)
+            {
+                float u=x/(float)(res-1),v=z/(float)(res-1),nx=u*size.x/wavelength+seedX,nz=v*size.z/wavelength+seedZ;
+                float warpX=Noise(nx*.6f+53,nz*.6f,2,false)-.5f,warpZ=Noise(nx*.6f,nz*.6f+71,2,false)-.5f;
+                float profile=Mathf.Lerp(Noise(nx+warpX*.9f,nz+warpZ*.9f,octaves,false),Noise(nx+warpX*.9f,nz+warpZ*.9f,octaves,true),ridge);
+                float value=baseHeight+relief*profile;
+                if(preset=="summit"){
+                    float dx=(u-cx)*size.x,dz=(v-cz)*size.z,dist=Mathf.Sqrt(dx*dx+dz*dz);
+                    float reach=Mathf.Min(size.x,size.z)*.5f;float envelope=1-Fade((dist-radius)/Mathf.Max(1,reach-radius));
+                    value=baseHeight+relief*profile*envelope;
+                }
+                map[z,x]=Mathf.Clamp01(value);
+            }
+            // Bounded thermal talus relaxation, not a hydraulic erosion simulation.
+            float thresholdX=Mathf.Tan(talus*Mathf.Deg2Rad)*size.x/(res-1)/size.y,thresholdZ=Mathf.Tan(talus*Mathf.Deg2Rad)*size.z/(res-1)/size.y;
+            for(int pass=0;pass<erosion;pass++){
+                var delta=new float[res,res];
+                for(int z=1;z<res-1;z++)for(int x=1;x<res-1;x++){
+                    float here=map[z,x],max=0;int tx=x,tz=z;
+                    float diff=here-map[z,x-1]-thresholdX;if(diff>max){max=diff;tx=x-1;tz=z;}
+                    diff=here-map[z,x+1]-thresholdX;if(diff>max){max=diff;tx=x+1;tz=z;}
+                    diff=here-map[z-1,x]-thresholdZ;if(diff>max){max=diff;tx=x;tz=z-1;}
+                    diff=here-map[z+1,x]-thresholdZ;if(diff>max){max=diff;tx=x;tz=z+1;}
+                    float move=max*.125f;delta[z,x]-=move;delta[tz,tx]+=move;
+                }
+                for(int z=0;z<res;z++)for(int x=0;x<res;x++)map[z,x]=Mathf.Clamp01(map[z,x]+delta[z,x]);
+            }
+            // Apply the circular plateau after erosion, leaving the building pad exactly flat.
+            if(preset=="summit"&&radius>0)for(int z=0;z<res;z++)for(int x=0;x<res;x++){
+                float dx=(x/(float)(res-1)-cx)*size.x,dz=(z/(float)(res-1)-cz)*size.z;
+                float dist=Mathf.Sqrt(dx*dx+dz*dz);map[z,x]=Mathf.Lerp(plateau,map[z,x],Fade((dist-radius)/blend));
+            }
+            return map;
+        }
+        static JObject CommitHeightMap(TerrainData d,float[,] map,string label)
+        {
+            return EditorOps.Atomic(label,()=>{
+                Undo.RegisterCompleteObjectUndo(d,label);d.SetHeights(0,0,map);EditorOps.Dirty(d);
+                float min=1,max=0;foreach(float height in map){min=Mathf.Min(min,height);max=Mathf.Max(max,height);}
+                var result=TerrainInfo(d);result["min_height"]=min;result["max_height"]=max;result["samples_written"]=map.Length;return result;
+            });
+        }
+        static JObject SculptTerrain(TerrainData d,JObject a)
+        {
+            TerrainWrite(d,a);var s=a["settings"] as JObject??throw new ArgumentException("Sculpt settings required");
+            Keys(s,"mode","center_x","center_z","radius","strength","target_height","iterations");
+            string mode=s.Value<string>("mode")??"smooth";if(!new[]{"raise","lower","flatten","smooth"}.Contains(mode))throw new ArgumentException("Unknown sculpt mode");
+            float cx=Option(s,"center_x",.5f,0,1),cz=Option(s,"center_z",.5f,0,1),radius=Option(s,"radius",25,.1f,10000),strength=Option(s,"strength",.5f,0,1),target=Option(s,"target_height",.5f,0,1);
+            int iterations=OptionInt(s,"iterations",1,1,4),res=d.heightmapResolution;
+            var map=d.GetHeights(0,0,res,res);
+            for(int pass=0;pass<iterations;pass++){
+                var before=(float[,])map.Clone();
+                for(int z=0;z<res;z++)for(int x=0;x<res;x++){
+                    float dx=(x/(float)(res-1)-cx)*d.size.x,dz=(z/(float)(res-1)-cz)*d.size.z,dist=Mathf.Sqrt(dx*dx+dz*dz);
+                    if(dist>=radius)continue;
+                    float falloff=1-Fade(dist/radius),h=before[z,x],goal;
+                    if(mode=="raise"||mode=="lower")goal=h+(mode=="raise"?1:-1)*strength*falloff;
+                    else if(mode=="flatten")goal=Mathf.Lerp(h,target,strength*falloff);
+                    else{float avg=(before[Math.Max(0,z-1),x]+before[Math.Min(res-1,z+1),x]+before[z,Math.Max(0,x-1)]+before[z,Math.Min(res-1,x+1)])*.25f;goal=Mathf.Lerp(h,avg,strength*falloff);}
+                    map[z,x]=Mathf.Clamp01(goal);
+                }
+            }
+            return CommitHeightMap(d,map,"TP-MCP terrain sculpt");
+        }
+        static JObject ImportHeightmap(TerrainData d,JObject a)
+        {
+            TerrainWrite(d,a);string path=EditorOps.AssetPath(a,"heightmap_path",null);
+            bool flip=a.Value<bool?>("flip_z")??false;float[,] source;
+            if(path.EndsWith(".raw",StringComparison.OrdinalIgnoreCase)){
+                int res=a.Value<int?>("source_resolution")??0;if(res<2||res>2049)throw new ArgumentException("RAW source_resolution must be 2–2049, square 16-bit grayscale");
+                string endian=a.Value<string>("byte_order")??"little";if(endian!="little"&&endian!="big")throw new ArgumentException("byte_order must be little or big");
+                var file=new FileInfo(path);if(!file.Exists||file.Length!=2L*res*res)throw new ArgumentException("RAW byte count must match 16-bit square resolution");
+                var bytes=File.ReadAllBytes(path);if(bytes.Length!=2*res*res)throw new ArgumentException("RAW file changed during read");
+                source=new float[res,res];for(int z=0;z<res;z++)for(int x=0;x<res;x++){int i=2*(z*res+x);int n=endian=="little"?bytes[i]|(bytes[i+1]<<8):(bytes[i]<<8)|bytes[i+1];source[flip?res-1-z:z,x]=n/65535f;}
+            }else{
+                var tex=EditorOps.Load<Texture2D>(a,"heightmap_path");if(!tex.isReadable||tex.width<2||tex.height<2||tex.width>2049||tex.height>2049)throw new ArgumentException("Readable texture heightmap, 2–2049 pixels each axis required");
+                if(AssetImporter.GetAtPath(path) is TextureImporter ti&&ti.sRGBTexture)throw new ArgumentException("Heightmap texture must be linear (disable sRGB)");
+                var pixels=tex.GetPixels();source=new float[tex.height,tex.width];for(int z=0;z<tex.height;z++)for(int x=0;x<tex.width;x++)source[flip?tex.height-1-z:z,x]=Mathf.Clamp01(pixels[z*tex.width+x].r);
+            }
+            return CommitHeightMap(d,ResampleHeights(source,d.heightmapResolution),"TP-MCP import terrain heightmap");
+        }
+        static JObject ConfigureTerrain(JObject a)
+        {
+            ToolCatalog.Write();Confirm(a);var t=ToolCatalog.ResolveComponent<Terrain>(ToolCatalog.RequiredId(a,"id"));
+            if(t.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Terrain must be in active scene");
+            var s=a["settings"] as JObject??throw new ArgumentException("Terrain settings required");
+            Keys(s,"pixel_error","basemap_distance","detail_distance","detail_density","tree_distance","draw_instanced","native_material");
+            float error=Option(s,"pixel_error",t.heightmapPixelError,1,200),baseDist=Option(s,"basemap_distance",t.basemapDistance,0,10000),detailDist=Option(s,"detail_distance",t.detailObjectDistance,0,250),density=Option(s,"detail_density",t.detailObjectDensity,0,1),trees=Option(s,"tree_distance",t.treeDistance,0,10000);
+            bool instanced=Bool(s,"draw_instanced",t.drawInstanced),native=Bool(s,"native_material",false);
+            return EditorOps.Atomic("TP-MCP terrain renderer",()=>{
+                Undo.RecordObject(t,"Configure terrain renderer");t.heightmapPixelError=error;t.basemapDistance=baseDist;t.detailObjectDistance=detailDist;t.detailObjectDensity=density;t.treeDistance=trees;t.drawInstanced=instanced;
+                if(native)t.materialTemplate=null;EditorOps.Dirty(t);
+                return new JObject{["id"]=t.GetInstanceID(),["pixel_error"]=t.heightmapPixelError,["basemap_distance"]=t.basemapDistance,["detail_distance"]=t.detailObjectDistance,["detail_density"]=t.detailObjectDensity,["tree_distance"]=t.treeDistance,["draw_instanced"]=t.drawInstanced,["material_path"]=AssetDatabase.GetAssetPath(t.materialTemplate)};
+            });
+        }
         internal static JObject TerrainTool(string action,JObject a)
         {
+            if(action=="create_layer")return CreateTerrainLayer(a);
+            if(action=="inspect_layer")return LayerInfo(EditorOps.Load<TerrainLayer>(a,"path"));
+            if(action=="configure")return ConfigureTerrain(a);
             if(action=="list")return Page(SceneComponents<Terrain>(),a,t=>new JObject{["id"]=t.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(t.gameObject),["data_path"]=AssetDatabase.GetAssetPath(t.terrainData)});
             if(action=="create_data"){
                 ToolCatalog.Write();string path=EditorOps.AssetPath(a,"path",".asset",true);var size=ToolCatalog.Vector(a["size"]);if(size.x<=0||size.y<=0||size.z<=0||size.x>10000||size.y>10000||size.z>10000)throw new ArgumentException("Terrain size axes must be positive and <=10000");
-                int resolution=a.Value<int?>("resolution")??257;if(!new[]{33,65,129,257,513,1025}.Contains(resolution))throw new ArgumentException("Use power-of-two plus one heightmap resolution, 33–1025");
-                var data=new TerrainData();try{data.heightmapResolution=resolution;data.size=size;AssetDatabase.CreateAsset(data,path);}catch{if(!EditorUtility.IsPersistent(data))Object.DestroyImmediate(data);throw;}return TerrainInfo(data);
+                int resolution=HeightResolution(a.Value<int?>("resolution")??257);int alpha=a.Value<int?>("alphamap_resolution")??512;if(!new[]{128,256,512,1024}.Contains(alpha))throw new ArgumentException("alphamap_resolution must be 128, 256, 512 or 1024");
+                var data=new TerrainData();try{data.heightmapResolution=resolution;data.alphamapResolution=alpha;data.size=size;AssetDatabase.CreateAsset(data,path);}catch{if(!EditorUtility.IsPersistent(data))Object.DestroyImmediate(data);throw;}return TerrainInfo(data);
             }
             var d=EditorOps.Load<TerrainData>(a,"path");if(action=="inspect")return TerrainInfo(d);
             if(action=="place")return EditorOps.Atomic("TP-MCP place terrain",()=>{var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);var go=Terrain.CreateTerrainGameObject(d);Undo.RegisterCreatedObjectUndo(go,"Place terrain");go.name=ToolCatalog.CreationName(a.Value<string>("name")??"Terrain",null,a);go.transform.position=pos;EditorOps.Dirty(go.transform);return ToolCatalog.ObjectInfo(go);});
+            if(action=="set_layers")return AssignTerrainLayers(d,a);
+            if(action=="paint_rules")return PaintTerrain(d,a);
+            if(action=="generate"){TerrainWrite(d,a);var settings=a["settings"] as JObject??new JObject();return CommitHeightMap(d,GenerateHeights(d.heightmapResolution,d.size,settings),"TP-MCP generate terrain");}
+            if(action=="sculpt")return SculptTerrain(d,a);
+            if(action=="import_heightmap")return ImportHeightmap(d,a);
+            if(action=="resize_heightmap"){
+                TerrainWrite(d,a);int resolution=HeightResolution(a.Value<int?>("resolution")??0);if(resolution==d.heightmapResolution)return TerrainInfo(d);
+                var map=ResampleHeights(d.GetHeights(0,0,d.heightmapResolution,d.heightmapResolution),resolution);var size=d.size;
+                return EditorOps.Atomic("TP-MCP resize terrain heightmap",()=>{Undo.RegisterCompleteObjectUndo(d,"Resize terrain heightmap");d.heightmapResolution=resolution;d.size=size;d.SetHeights(0,0,map);EditorOps.Dirty(d);return TerrainInfo(d);});
+            }
             int x=a.Value<int?>("x")??0,y=a.Value<int?>("y")??0,w=a.Value<int?>("width")??1,h=a.Value<int?>("height")??1;int res=d.heightmapResolution;
             if(x<0||y<0||w<1||h<1||w>64||h>64||x>res-w||y>res-h)throw new ArgumentException("Height patch must fit terrain and be 1–64 samples per axis");
             if(action=="read_heights")return Heights(d,x,y,w,h);

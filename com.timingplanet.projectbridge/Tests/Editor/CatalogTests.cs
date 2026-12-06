@@ -89,6 +89,32 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void TerrainGenerationIsDeterministicAndPlateauIsFlat()
+        {
+            var settings=new JObject{["preset"]="summit",["seed"]=42,["plateau_radius"]=20,["plateau_blend"]=10,["plateau_height"]=.7,["erosion_iterations"]=2};
+            var size=new UnityEngine.Vector3(200,100,200);
+            var a=AuthoringOps.GenerateHeights(65,size,settings);
+            var b=AuthoringOps.GenerateHeights(65,size,settings);
+            Assert.AreEqual(.7f,a[32,32],.0001f);
+            Assert.AreEqual(.7f,a[33,32],.0001f);
+            for(int z=0;z<65;z++)for(int x=0;x<65;x++){Assert.AreEqual(a[z,x],b[z,x]);Assert.That(a[z,x],Is.InRange(0f,1f));}
+            settings["seed"]=43;var c=AuthoringOps.GenerateHeights(65,size,settings);
+            Assert.IsTrue(a.Cast<float>().Zip(c.Cast<float>(),(x,y)=>Math.Abs(x-y)).Any(d=>d>.001f));
+        }
+
+        [Test]
+        public void TerrainResamplingAndBandsRespectAxesAndBounds()
+        {
+            var source=new float[,]{{0f,.25f},{.75f,1f}};
+            var map=AuthoringOps.ResampleHeights(source,5);
+            Assert.AreEqual(.25f,map[0,4]);Assert.AreEqual(.75f,map[4,0]);Assert.AreEqual(.5f,map[2,2],.00001f);
+            Assert.AreEqual(1f,AuthoringOps.HeightBand(0,0,1,.1f,1));
+            Assert.AreEqual(1f,AuthoringOps.HeightBand(1,0,1,.1f,1));
+            Assert.AreEqual(0f,AuthoringOps.HeightBand(10,40,90,5,90));
+            Assert.AreEqual(1f,AuthoringOps.HeightBand(50,40,90,5,90));
+        }
+
+        [Test]
         public void LightingDescriptionPointsToEnvironmentBake()
         {
             var lighting = ToolCatalog.Describe().OfType<JObject>().Single(t => t.Value<string>("name") == "lighting");
