@@ -102,3 +102,5 @@ Maintainer confirmed VCC recognizes the hosted preview feed, then reported Unity
 ## 1.0.0-rc.1 qualification checkpoint
 
 Maintainer clarified that an actual prerelease RC should precede final 1.0.0. The previous unpublished stable-version source failed packaging tests because the test fixtures assumed a preview manifest (47595906660). The RC corrects the package/server version, makes the release packaging tests channel-aware, and prepares a prerelease-only draft. No existing release or index changed. Final VCC install, Unity compilation/EditMode and live smoke remain pending. Stable publication must follow actual RC evidence.
+
+RC source 15f0114 passed Windows/Linux CI (47596227507). Public prerelease v1.0.0-rc.1 has ZIP SHA-256 466e1d844902a400073030dc06f5a69e3fbf210f65571b21e372929bf38c302e. Published listing verification 47599651575 succeeded; artifact archive checksum and exact proposed JSON checksum independently matched. Append RC to preview only, preserving previous entries. Unity/VCC qualification pending.
