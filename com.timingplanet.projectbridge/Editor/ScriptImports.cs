@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
         private static JObject records;
         private static bool pending;
         private static double nextAssetCheck;
-        static ScriptImports() { pending = Load().Properties().Any(p => new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state"))); EditorApplication.update += Pump; }
+        static ScriptImports() { pending = Load().Properties().Any(p => new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state"))); if (pending) EditorWake.RequestDeferred(); }
         private static JObject Load() { if (records != null) return records; try { return records = JObject.Parse(SessionState.GetString(Key, "{}")); } catch { return records = new JObject(); } }
         private static void Save(JObject jobs) => SessionState.SetString(Key, jobs.ToString(Newtonsoft.Json.Formatting.None));
         private static string Stamp() => DateTime.UtcNow.ToString("o");
@@ -34,11 +34,12 @@ namespace TimingPlanet.ProjectBridge
             }
             if (jobs[path] is JObject prior && new[]{"queued","importing","awaiting_asset"}.Contains(prior.Value<string>("state")) && prior.Value<string>("sha256") == UdonTools.Hash(File.ReadAllBytes(full)) && !(prior.Value<string>("state") == "importing" && prior.Value<string>("domain") != Domain)) return Status(path);
             jobs[path] = new JObject { ["job_id"] = Guid.NewGuid().ToString("N"), ["state"] = "queued", ["requested_utc"] = Stamp(), ["domain"] = Domain, ["sha256"] = UdonTools.Hash(File.ReadAllBytes(full)) };
-            Save(jobs); pending = true; EditorApplication.QueuePlayerLoopUpdate();
+            Save(jobs); pending = true; EditorWake.RequestDeferred();
             return Status(path);
         }
         internal static bool HasPending => Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload"}.Contains(Status(p.Name).Value<string>("status")));
-        private static void Pump()
+        internal static bool NeedsPump => pending;
+        internal static void Pump()
         {
             if (!pending || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
             var jobs = Load();

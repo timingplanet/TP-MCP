@@ -333,7 +333,7 @@ assert 'using UnityEngine' not in guard and 'using UnityEditor' not in guard  # 
 for needle in ['IPAddress.IsLoopback(remote)','"127.0.0.1" + suffix','"localhost" + suffix','StringComparison.OrdinalIgnoreCase']:
     assert needle in guard, needle
 assert guard.index('IsLoopback') < guard.index('BrowserOrigin;') < guard.index('HostMismatch;')
-assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => DrainQueue("wake"))' in server
+assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PumpDeferred(); DrainQueue("wake"); })' in server
 assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();')
 assert 'if (draining) return;' in server and 'finally { draining = false; }' in server
 assert server.count('Rpc.Handle(work.Message)') == 1  # one execution path shared by update and wake
@@ -453,3 +453,11 @@ for client in ['Claude Desktop','Claude Code','Cursor','VS Code','Copilot']:
     assert 'JsonClientCard("'+client+'"' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding='utf-8')
 for guard in ['$request.Proxy = $null','$request.AllowAutoRedirect = $false','$request.Timeout = 45000','TPMCP_ENDPOINT','[Console]::Out.WriteLine']:
     assert guard in (pkg/'Editor/TPMCP-Stdio.ps1').read_text(encoding='utf-8')
+
+# 1.0.2 deferred-job wake and reload guards (live background execution requires Unity).
+assert "EditorWake.RequestDeferred()" in imports and "internal static bool NeedsPump" in imports
+assert "EditorWake.RequestDeferred()" in poly and "SaveDownload" in poly and "RestoreDownload" in poly and "Sha256(bytes)" in poly
+assert "EditorWake.RequestDeferred()" in logs and "PumpExplicit()" in logs
+assert "EditorApplication.QueuePlayerLoopUpdate()" in server and "pumpingDeferred" in server
+assert "DeferredTimer.Change(250, Timeout.Infinite)" in wake and "StopDeferred()" in server
+assert "ClaudeDesktopWindowsPath" in (pkg/"Editor/ClientConfig.cs").read_text(encoding="utf-8")

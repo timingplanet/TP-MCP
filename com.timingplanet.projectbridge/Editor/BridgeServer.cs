@@ -107,7 +107,7 @@ namespace TimingPlanet.ProjectBridge
             desired = AutoStart;
             Record("domain_loaded", desired ? "Auto restart enabled" : "Auto restart disabled");
             EditorApplication.update += Pump;
-            EditorWake.Initialize(() => DrainQueue("wake"));
+            EditorWake.Initialize(() => { PumpDeferred(); DrainQueue("wake"); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += BeforeQuit;
             // Update is the durable startup/retry path; delayCall alone can fail or run too early.
@@ -156,8 +156,8 @@ namespace TimingPlanet.ProjectBridge
             }
         }
         internal static void Stop() { desired = false; CloseListener(); Record("manual_stop"); PublishHealth(); }
-        private static void BeforeReload() { shuttingDown = true; Record("reload_begin"); CloseListener(); }
-        private static void BeforeQuit() { shuttingDown = true; CloseListener(); }
+        private static void BeforeReload() { shuttingDown = true; Record("reload_begin"); EditorWake.StopDeferred(); CloseListener(); }
+        private static void BeforeQuit() { shuttingDown = true; EditorWake.StopDeferred(); CloseListener(); }
         private static void CloseListener()
         {
             Interlocked.Increment(ref generation);
@@ -262,7 +262,27 @@ namespace TimingPlanet.ProjectBridge
         private static void Pump()
         {
             TickServer();
+            PumpDeferred();
             DrainQueue("update");
+        }
+        private static bool pumpingDeferred;
+        private static void PumpDeferred()
+        {
+            if (shuttingDown || draining || pumpingDeferred) return;
+            pumpingDeferred = true;
+            try
+            {
+                if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump) return;
+                EditorWake.RequestDeferred();
+                EditorApplication.QueuePlayerLoopUpdate();
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending) return;
+                // One deferred operation at a time, outside RPC dispatch. Recheck on the next wake.
+                if (ScriptImports.NeedsPump) ScriptImports.Pump();
+                else if (BridgeLogs.NeedsPump) BridgeLogs.PumpExplicit();
+                else PolyHavenOps.Pump();
+            }
+            catch (Exception e) { Debug.LogException(e); }
+            finally { pumpingDeferred = false; }
         }
         // Main thread only: EditorApplication.update or the EditorWake main-thread callback.
         // The reentrancy guard prevents a nested drain if a tool pumps editor callbacks.

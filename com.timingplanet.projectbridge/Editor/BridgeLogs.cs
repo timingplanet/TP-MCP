@@ -75,9 +75,9 @@ namespace TimingPlanet.ProjectBridge
         {
             Application.logMessageReceived += Capture;
             try { explicitJob=JObject.Parse(SessionState.GetString(ExplicitKey,"{}")); } catch { explicitJob=new JObject(); }
-            if(ExplicitPending) FinishExplicit("interrupted_by_reload");
-            EditorApplication.update += TrackExplicit;
-            AssemblyReloadEvents.beforeAssemblyReload += ()=>{if(ExplicitPending) FinishExplicit("interrupted_by_reload");};
+            if(explicitJob.Value<string>("state")=="queued") EditorWake.RequestDeferred();
+            else if(ExplicitPending) FinishExplicit("interrupted_by_reload");
+            AssemblyReloadEvents.beforeAssemblyReload += ()=>{if(ExplicitPending && explicitJob.Value<string>("state")!="queued") FinishExplicit("interrupted_by_reload");};
             EditorApplication.playModeStateChanged += state=>{
                 if(state==PlayModeStateChange.ExitingEditMode||state==PlayModeStateChange.EnteredPlayMode)eventTraceUntil=EditorApplication.timeSinceStartup+3;
                 else eventTraceUntil=0;
@@ -101,11 +101,16 @@ namespace TimingPlanet.ProjectBridge
         {
             if(ExplicitPending)throw new System.InvalidOperationException("An explicit compile request is pending; inspect project.compile_status");
             string id=System.Guid.NewGuid().ToString("N");explicitJob=new JObject{["job_id"]=id,["scheduled"]=true,["state"]="queued",["requested_utc"]=System.DateTime.UtcNow.ToString("o"),["note"]="Unity compilation callbacks are global observations after dispatch, not proof of causal attribution or successful domain reload."};SaveExplicit();
-            EditorApplication.delayCall += ()=>{
-                if(explicitJob.Value<string>("job_id")!=id||explicitJob.Value<string>("state")!="queued")return;
-                try{ToolCatalog.Write();if(PlayTransitions.Pending||EditorApplication.isCompiling||EditorApplication.isUpdating)throw new System.InvalidOperationException("Editor busy or Play Mode transition pending");MarkRequested();explicitJob["state"]="dispatched";explicitJob["dispatched_utc"]=System.DateTime.UtcNow.ToString("o");SaveExplicit();CompilationPipeline.RequestScriptCompilation();}
-                catch(System.Exception e){explicitJob["error"]=Trim(e.GetBaseException().Message,1000);FinishExplicit("request_failed");}
-            };return ExplicitStatus(id);
+            EditorWake.RequestDeferred(); return ExplicitStatus(id);
+        }
+        internal static bool NeedsPump => ExplicitPending;
+        internal static void PumpExplicit()
+        {
+            if(explicitJob.Value<string>("state")!="queued"){TrackExplicit();return;}
+            // Leave the scheduling response time to reach its client before compilation.
+            if(System.DateTime.TryParse(explicitJob.Value<string>("requested_utc"),out var queuedAt) && (System.DateTime.UtcNow-queuedAt.ToUniversalTime()).TotalSeconds<1)return;
+            try{ToolCatalog.Write();if(PlayTransitions.Pending||EditorApplication.isCompiling||EditorApplication.isUpdating)return;MarkRequested();explicitJob["state"]="dispatched";explicitJob["dispatched_utc"]=System.DateTime.UtcNow.ToString("o");SaveExplicit();CompilationPipeline.RequestScriptCompilation();}
+            catch(System.Exception e){explicitJob["error"]=Trim(e.GetBaseException().Message,1000);FinishExplicit("request_failed");}
         }
         private static void TrackExplicit()
         {

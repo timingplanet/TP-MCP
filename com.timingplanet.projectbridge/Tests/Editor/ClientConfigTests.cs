@@ -99,6 +99,24 @@ namespace TimingPlanet.ProjectBridge.Tests
             StringAssert.Contains("2025-01-01T00:00:00Z",once);
         }
         [Test]
+        public void DesktopWindowsPrefersMigratedThenVirtualizedThenRoaming()
+        {
+            string root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"tpmcp-path-"+Guid.NewGuid().ToString("N"));
+            try
+            {
+                string local=System.IO.Path.Combine(root,"local"), roaming=System.IO.Path.Combine(root,"roaming");
+                string modern=System.IO.Path.Combine(local,"Claude-Data","claude_pzs8sxrjxfjjc");
+                string legacy=System.IO.Path.Combine(local,"Packages","Claude_pzs8sxrjxfjjc","LocalCache","Roaming","Claude");
+                const string file="claude_desktop_config.json";
+                Assert.AreEqual(System.IO.Path.Combine(roaming,"Claude",file),JsonClientConfig.ClaudeDesktopWindowsPath(local,roaming));
+                System.IO.Directory.CreateDirectory(legacy);
+                Assert.AreEqual(System.IO.Path.Combine(legacy,file),JsonClientConfig.ClaudeDesktopWindowsPath(local,roaming));
+                System.IO.Directory.CreateDirectory(modern);
+                Assert.AreEqual(System.IO.Path.Combine(modern,file),JsonClientConfig.ClaudeDesktopWindowsPath(local,roaming));
+            }
+            finally { if(System.IO.Directory.Exists(root))System.IO.Directory.Delete(root,true); }
+        }
+        [Test]
         public void DesktopUsesLocalStdioAndEnvironmentNotUrlArguments()
         {
             string dir=System.IO.Path.GetFullPath("adapter");

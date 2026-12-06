@@ -9,7 +9,7 @@ namespace TimingPlanet.ProjectBridge
 {
     // Event-driven wake-up for queued MCP requests while Unity is unfocused or throttled.
     // Request() may be called from HTTP worker threads and makes no Unity API calls.
-    // Nothing here polls, repaints or changes Unity preferences: each request posts at most
+    // No idle polling, repainting or preference changes: each request posts at most
     // one coalesced main-thread callback plus one Windows thread message.
     internal static class EditorWake
     {
@@ -18,6 +18,15 @@ namespace TimingPlanet.ProjectBridge
         private static bool native;
         private static uint threadId;
         private static int posted;
+        private static int deferredArmed;
+        private static readonly Timer DeferredTimer = new Timer(_ => { Interlocked.Exchange(ref deferredArmed, 0); Request(); }, null, Timeout.Infinite, Timeout.Infinite);
+
+        // Main-thread callers arm a single wake while deferred work exists. No idle polling.
+        internal static void RequestDeferred()
+        {
+            if (Interlocked.Exchange(ref deferredArmed, 1) == 0) DeferredTimer.Change(250, Timeout.Infinite);
+        }
+        internal static void StopDeferred() => DeferredTimer.Dispose();
         private static int callbacks, nativePosts, nativeFailures;
         private static readonly SendOrPostCallback Callback = OnCallback;
 
@@ -67,7 +76,7 @@ namespace TimingPlanet.ProjectBridge
             ["callbacks_run"] = Volatile.Read(ref callbacks),
             ["thread_messages_posted"] = Volatile.Read(ref nativePosts),
             ["thread_message_failures"] = Volatile.Read(ref nativeFailures),
-            ["note"] = "Event-driven wake only; no polling, repainting or Unity preference changes. Compare queue_wait_ms by source to judge effectiveness."
+            ["note"] = "Event-driven HTTP wake and pending-job-only timer; no idle polling or preference changes. Compare queue_wait_ms by source to judge effectiveness."
         };
     }
 

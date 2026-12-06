@@ -241,6 +241,8 @@ namespace TimingPlanet.ProjectBridge
             string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string roaming=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             if(Application.platform==RuntimePlatform.OSXEditor)roaming=Path.Combine(home,"Library","Application Support");
+            if(client=="Claude Desktop" && Application.platform==RuntimePlatform.WindowsEditor)
+                return JsonClientConfig.ClaudeDesktopWindowsPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),roaming);
             if(client=="Claude Code"&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")))
                 return Path.Combine(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),".claude.json");
             if(client=="Copilot"&&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("COPILOT_HOME")))

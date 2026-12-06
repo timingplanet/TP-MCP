@@ -77,6 +77,20 @@ namespace TimingPlanet.ProjectBridge
                 default: throw new ArgumentException("Unknown client");
             }
         }
+        // Prefer the migrated MSIX location, then the virtualized legacy location, then roaming.
+        // Only select a known existing directory; never write multiple copies of a config.
+        internal static string ClaudeDesktopWindowsPath(string local, string roaming)
+        {
+            const string family="claude_pzs8sxrjxfjjc";
+            if(!string.IsNullOrWhiteSpace(local))
+            {
+                string migrated=Path.Combine(local,"Claude-Data",family);
+                string virtualized=Path.Combine(local,"Packages","Claude_pzs8sxrjxfjjc","LocalCache","Roaming","Claude");
+                if(Directory.Exists(migrated))return Path.Combine(migrated,"claude_desktop_config.json");
+                if(Directory.Exists(virtualized))return Path.Combine(virtualized,"claude_desktop_config.json");
+            }
+            return DefaultPath("Claude Desktop","",roaming);
+        }
         internal static bool CanonicalEndpoint(string endpoint) =>
             endpoint!=null && Regex.IsMatch(endpoint,@"\Ahttp://127\.0\.0\.1:[0-9]{1,5}/mcp/[a-f0-9]{32}/\z") &&
             Uri.TryCreate(endpoint,UriKind.Absolute,out var uri) && uri.Port>0 && uri.Port<=65535;

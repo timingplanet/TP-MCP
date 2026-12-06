@@ -1,10 +1,13 @@
 # Changelog
 
-## 1.0.2 — Upgrade cache repair candidate
+## 1.0.2 — Upgrade, deferred jobs and client configuration candidate
 
 - Replace identical historical ZIP modification dates with unique, committed per-release timestamps while preserving deterministic rebuilds and previous published packages.
 - Add regression coverage for equal-sized source changes and Windows .NET ZIP extraction metadata.
-- Keep all Unity tools and client integrations unchanged, except the version constant. Actual VCC/Unity upgrade qualification pending.
+- Add pending-job-only editor wakes for script imports, explicit compilation and Poly Haven network/import jobs, without idle polling or changing editor preferences.
+- Preserve verified Poly Haven downloads and queued import IDs across domain reload; recheck permissions before dispatch and never replay an interrupted import.
+- Detect migrated Claude Desktop Windows data directories before legacy MSIX and roaming paths; preserve explicit file selection.
+- All 35 tools remain available. Live unfocused Unity, reload and VCC upgrade qualification pending.
 
 ## 1.0.1 — Client compatibility update (published)
 

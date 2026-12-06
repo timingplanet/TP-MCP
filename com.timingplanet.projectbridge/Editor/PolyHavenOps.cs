@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 
 namespace TimingPlanet.ProjectBridge
 {
-    // No Unity APIs are called by network workers. Jobs are intentionally domain-local;
+    // No Unity APIs are called by network workers. Verified downloads survive domain reload;
     // no partial network download is ever written into Assets.
     internal static class PolyHavenOps
     {
@@ -38,6 +38,7 @@ namespace TimingPlanet.ProjectBridge
         private sealed class Job
         {
             internal string Id, Kind, State = "running", Error;
+            internal DateTime QueuedAt;
             internal Task<Result> Task;
             internal JObject Data;
             internal Dictionary<string, byte[]> Payload;
@@ -45,8 +46,86 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Summary() => new JObject {
             ["provider"]="Poly Haven", ["credit"]=Credit, ["enabled"]=Enabled,
             ["license"]="CC0", ["website"]="https://polyhaven.com/", ["max_download_bytes"]=MaxBytes,
-            ["resolutions"]=new JArray("1k","2k"), ["job_scope"]="current Unity domain; interrupted jobs must be restarted explicitly"
+            ["resolutions"]=new JArray("1k","2k"), ["job_scope"]="verified staged downloads survive domain reload; interrupted imports are never replayed"
         };
+        private const string ReloadKey = "TimingPlanet.ProjectBridge.PolyHaven.Reload.v1";
+        private static string StageRoot => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "TPMCP-PolyHaven");
+        static PolyHavenOps()
+        {
+            RestoreDownload();
+            AssemblyReloadEvents.beforeAssemblyReload += SaveDownload;
+        }
+        internal static bool NeedsPump => Jobs.Any(j => j.State=="running" || j.State=="import_queued");
+        internal static void Pump()
+        {
+            Poll();
+            var j=Jobs.FirstOrDefault(x=>x.State=="import_queued");
+            if(j==null || (DateTime.UtcNow-j.QueuedAt).TotalSeconds<1)return;
+            try { RequireImport(); Import(j); }
+            catch(Exception e) { j.State="import_failed"; j.Error=e.Message; j.Payload=null; }
+        }
+        // Persist only the bounded, verified download and its job ID across a Unity domain reload.
+        // Running network jobs and partially executed imports are never automatically replayed.
+        private static void SaveDownload()
+        {
+            Poll();
+            var j=Jobs.LastOrDefault(x=>x.Kind=="download");
+            if(j==null)return;
+            var record=new JObject { ["id"]=j.Id,["state"]=j.State,["data"]=j.Data?.DeepClone(),["error"]=j.Error };
+            string stage=null;
+            try
+            {
+                if(j.Payload!=null && (j.State=="ready"||j.State=="import_queued"))
+                {
+                    stage=Guid.NewGuid().ToString("N");
+                    string dir=Path.Combine(StageRoot,stage); Directory.CreateDirectory(dir);
+                    var files=(JArray)j.Data["files"];
+                    if(files.Count>32 || j.Payload.Values.Sum(b=>(long)b.Length)>MaxBytes)throw new IOException("Staged download exceeds bounds");
+                    for(int i=0;i<files.Count;i++)
+                    {
+                        var bytes=j.Payload[SafeRelative(files[i].Value<string>("path"))];
+                        if(bytes.LongLength!=files[i].Value<long>("bytes")||Sha256(bytes)!=files[i].Value<string>("sha256"))throw new IOException("Staged payload integrity failure");
+                        using(var f=new FileStream(Path.Combine(dir,i+".bin"),FileMode.CreateNew,FileAccess.Write,FileShare.None))f.Write(bytes,0,bytes.Length);
+                    }
+                    record["stage"]=stage;
+                }
+                else if(j.State=="running"||j.State=="importing") { record["state"]="import_failed"; record["error"]="Interrupted by reload; inspect job and any partial destination before retrying."; }
+            }
+            catch(Exception e) { record["state"]="import_failed"; record["error"]="Could not preserve staged download: "+e.Message; if(stage!=null)CleanStage(stage); }
+            SessionState.SetString(ReloadKey,record.ToString(Newtonsoft.Json.Formatting.None));
+        }
+        private static void CleanStage(string stage)
+        {
+            if(!Regex.IsMatch(stage??"", @"\A[a-f0-9]{32}\z"))return;
+            try { string dir=Path.Combine(StageRoot,stage); if(!Directory.Exists(dir))return; for(int i=0;i<32;i++)File.Delete(Path.Combine(dir,i+".bin")); Directory.Delete(dir,false); } catch { /* Leave unexpected files untouched. */ }
+        }
+        private static void RestoreDownload()
+        {
+            string json=SessionState.GetString(ReloadKey,""); if(string.IsNullOrEmpty(json))return;
+            SessionState.EraseString(ReloadKey);
+            Job j=null; string stage=null;
+            try
+            {
+                var record=JObject.Parse(json); stage=record.Value<string>("stage");
+                j=new Job { Id=record.Value<string>("id"),Kind="download",State=record.Value<string>("state"),Data=record["data"] as JObject,Error=record.Value<string>("error"),QueuedAt=DateTime.UtcNow };
+                Jobs.Add(j);
+                if(j.State!="ready"&&j.State!="import_queued")return;
+                if(!Regex.IsMatch(stage??"", @"\A[a-f0-9]{32}\z"))throw new IOException("Missing staged download");
+                var files=(JArray)j.Data["files"]; if(files.Count>32)throw new IOException("Too many staged files");
+                var payload=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase); long total=0;
+                for(int i=0;i<files.Count;i++)
+                {
+                    string path=Path.Combine(StageRoot,stage,i+".bin"); long length=files[i].Value<long>("bytes");
+                    if(length<=0||length>MaxBytes-total||new FileInfo(path).Length!=length)throw new IOException("Staged payload size mismatch");
+                    var bytes=File.ReadAllBytes(path); if(bytes.LongLength!=length||Sha256(bytes)!=files[i].Value<string>("sha256"))throw new IOException("Staged payload integrity failure");
+                    total+=length; payload.Add(SafeRelative(files[i].Value<string>("path")),bytes);
+                }
+                j.Payload=payload;
+                if(j.State=="import_queued")EditorWake.RequestDeferred();
+            }
+            catch(Exception e) { if(j!=null){j.State="import_failed";j.Error="Reload recovery failed: "+e.Message;j.Payload=null;} }
+            finally { if(stage!=null)CleanStage(stage); }
+        }
         private static void RequireNetwork() { if (!Enabled) throw new InvalidOperationException("Enable Poly Haven network access in TP-MCP > Control Center > Permissions first."); }
         private static void RequireImport() { RequireNetwork(); ToolCatalog.Write(); if (EditorApplication.isUpdating || EditorApplication.isCompiling || EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Wait for idle Edit Mode before importing."); }
         private static string Slug(string value)
@@ -85,7 +164,7 @@ namespace TimingPlanet.ProjectBridge
                 if(old==null)throw new InvalidOperationException("Discard an inactive job first."); Jobs.Remove(old);
             }
             var job = new Job { Id=Guid.NewGuid().ToString("N"), Kind=kind, Task=Task.Run(work) };
-            Jobs.Add(job); return View(job);
+            Jobs.Add(job); EditorWake.RequestDeferred(); return View(job);
         }
         internal static JObject Run(string action, JObject a)
         {
@@ -120,11 +199,8 @@ namespace TimingPlanet.ProjectBridge
             {
                 RequireImport(); if(!Confirm(a))throw new ArgumentException("confirm=true required to import staged assets.");
                 var j=Find(a); if(j.Kind!="download"||j.State!="ready"||j.Payload==null)throw new ArgumentException("Use a ready download job ID.");
-                j.State="import_queued";
-                EditorApplication.delayCall+=()=>{
-                    try { RequireImport(); Import(j); }
-                    catch(Exception e) { j.State="import_failed"; j.Error=e.Message; j.Payload=null; }
-                };
+                j.State="import_queued"; j.QueuedAt=DateTime.UtcNow;
+                EditorWake.RequestDeferred();
                 return View(j);
             }
             throw new ArgumentException("Unknown Poly Haven action");
