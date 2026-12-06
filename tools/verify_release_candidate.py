@@ -8,13 +8,13 @@ import zipfile
 from build_vpm import PACKAGE
 from verify_published_listing import MAX_ZIP, MAX_EXPANDED, validate_entries, version_from_tag
 
-def verify(directory, package=PACKAGE):
+def verify(directory, package=PACKAGE, expected_tag='v1.0.0'):
     manifest = json.loads((package/'package.json').read_text(encoding='utf-8'))
     version = manifest['version']
     tag = 'v'+version
     version_from_tag(tag)
-    if tag != 'v1.0.0':
-        raise ValueError('This draft workflow is explicitly scoped to stable 1.0.0')
+    if tag != expected_tag or version.startswith('0.') or '-' in version:
+        raise ValueError('Expected exact approved stable tag')
     if manifest['name'] != 'com.timingplanet.projectbridge':
         raise ValueError('Unexpected package identity')
     name = manifest['name']+'-'+version+'.zip'
@@ -47,9 +47,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--directory', type=pathlib.Path, required=True)
     p.add_argument('--output', type=pathlib.Path, required=True)
+    p.add_argument('--expected-tag', default='v1.0.0')
     a = p.parse_args()
     try:
-        tag = verify(a.directory)
+        tag = verify(a.directory, expected_tag=a.expected_tag)
         a.output.write_text(tag+'\n', encoding='ascii')
         print('Verified exact candidate for '+tag)
     except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile) as e:
