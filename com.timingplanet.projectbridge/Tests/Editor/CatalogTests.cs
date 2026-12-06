@@ -50,7 +50,7 @@ namespace TimingPlanet.ProjectBridge.Tests
             }
         }
 
-        [TestCase("queued", false, false, false, 1000, "queued")]
+        [TestCase("queued", false, false, false, 1000, "canceled_before_dispatch")]
         [TestCase("dispatching", false, false, false, 1000, "dispatching")]
         [TestCase("awaiting_activity", false, false, false, 119, "awaiting_activity")]
         [TestCase("awaiting_activity", false, false, false, 121, "no_activity_observed")]

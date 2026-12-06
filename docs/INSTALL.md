@@ -44,6 +44,7 @@ For disk-to-VCC migration, back up and close Unity first. Remove only the old pa
 
 | Symptom | What to do |
 | --- | --- |
+| VCC reports the new version but dashboard shows an older version | Save and close Unity completely. Check Packages/manifest.json for a stale disk reference to the same package ID; back up before removing only the stale dependency. Confirm the embedded package's source version. If Unity still uses old compiled code, close all project-related editor processes and rename Library to a timestamped backup, then reopen through VCC and let Unity reimport. Never delete Assets, Packages or ProjectSettings. |
 | No TP-MCP menu | Check Unity Console for compile errors; verify only one copy is installed. |
 | Client cannot connect | Check the listener and project identity; use the exact private 127.0.0.1 URL. Resolve port conflicts. |
 | Missing actions | Reconnect and start a new session; compare discovery with `project.schema`. |
