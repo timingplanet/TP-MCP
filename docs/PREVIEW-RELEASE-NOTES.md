@@ -1,21 +1,15 @@
-# TP-MCP 0.22.3 Preview
+# TP-MCP 0.22.4 Preview
 
-This preview combines expanded VRChat lighting integrations with a cleaner, single Control Center.
+A compatibility patch for the Unity EditMode test assembly discovered during the first VCC installation. The test fixtures no longer depend on NUnit's newer asynchronous assertion API; oversized, malformed and stalled request-body coverage remains intact. A test stream member hiding warning is also corrected.
 
-## Highlights
-
-- Compact grouped navigation, dedicated Lighting page, unified Poly Haven and Sketchfab library, and consistent blue-gray/teal styling.
-- Optional Bakery lighting authoring, tracked lightmap and reflection-probe baking.
-- Optional VRC Light Volumes authoring and Unity Progressive volume baking, plus AudioLink prefab and volume configuration.
-- Improved trusted C# compilation references and local HTTP request limits.
-- Easier installation, clearer permissions and update information, and Windows/Linux automated validation.
+No runtime MCP, transport, permissions, UI or optional integration behavior changes from 0.22.3.
 
 ## Install
 
-Download the package ZIP (not the automatic source archive), extract it, and select its package.json in Unity Package Manager using Add package from disk. Open Tools → TP-MCP → Control Center and reconnect your MCP client. Back up your project before upgrading; close the old Classic window before replacing an earlier version.
+Upgrade from the TP-MCP preview repository in Creator Companion once its listing includes 0.22.4, or extract the package ZIP and select its package.json in Unity Package Manager. Close Unity and back up your project before changing package versions. Do not install a second copy alongside a VCC-managed package.
 
 ## Preview limitations
 
-This is a preview, not a stable 1.0 release. Earlier builds received live lighting and trusted C# tests; the final package requires focused Unity qualification. Bakery probe-only completion may require local review, direct Light Volumes atlas/shadow operations are disabled, and runtime AudioLink response is not qualified. Sketchfab discovery does not download models. VCC distribution is not yet available. Optional packages are not bundled.
+The fix still needs live Unity compilation and EditMode qualification. The 0.22.3 read-only wire smoke passed; the new version needs its own focused smoke. VCC installation, upgrade and rollback remain under qualification. Bakery probe-only completion may require local review; direct Light Volumes atlas/shadow actions are disabled; runtime AudioLink and merged avatar FX are not fully qualified. Sketchfab discovery does not download models.
 
-[Installation guide](https://github.com/timingplanet/TP-MCP/blob/main/docs/INSTALL.md) · [Lighting guide](https://github.com/timingplanet/TP-MCP/blob/main/docs/LIGHTING.md) · [Release evidence](https://github.com/timingplanet/TP-MCP/blob/main/RELEASE-GATES.md)
+[Installation guide](https://github.com/timingplanet/TP-MCP/blob/main/docs/INSTALL.md) · [Release evidence](https://github.com/timingplanet/TP-MCP/blob/main/RELEASE-GATES.md)

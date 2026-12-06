@@ -73,35 +73,41 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual(expected,RequestGuard.IsJsonContentType(value));
         }
 
+        // Unity's bundled NUnit lacks asynchronous exception assertions. The production
+        // reader uses ConfigureAwait(false), so bounded synchronous waits do not
+        // depend on pumping the editor synchronization context.
         [Test]
-        public async Task ReadsBoundedUtf8Body()
+        public void ReadsBoundedUtf8Body()
         {
             using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("test")))
-                Assert.AreEqual("test",await RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2)));
+                Assert.AreEqual("test",RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
         }
 
         [Test]
         public void RejectsOversizedAndMalformedUtf8()
         {
             using(var stream=new MemoryStream(new byte[]{1,2,3}))
-                Assert.ThrowsAsync<InvalidDataException>(async()=>{await RequestGuard.ReadBody(stream,2,TimeSpan.FromSeconds(2));});
+                Assert.Throws<InvalidDataException>(()=>RequestGuard.ReadBody(stream,2,TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
             using(var stream=new MemoryStream(new byte[]{0xc3,0x28}))
-                Assert.ThrowsAsync<DecoderFallbackException>(async()=>{await RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2));});
+                Assert.Throws<DecoderFallbackException>(()=>RequestGuard.ReadBody(stream,4,TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
         }
 
         private sealed class StalledStream : MemoryStream
         {
-            internal readonly TaskCompletionSource<int> Read=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-            public override Task<int> ReadAsync(byte[] buffer,int offset,int count,CancellationToken cancellationToken)=>Read.Task;
+            internal readonly TaskCompletionSource<int> PendingRead=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            public override Task<int> ReadAsync(byte[] buffer,int offset,int count,CancellationToken cancellationToken)=>PendingRead.Task;
         }
         [Test]
         public void StalledBodyTimesOutWithoutAwaitingRead()
         {
             using(var stream=new StalledStream())
             {
-                Assert.ThrowsAsync<TimeoutException>(async()=>{await RequestGuard.ReadBody(stream,1024,TimeSpan.FromMilliseconds(50));});
-                Assert.IsFalse(stream.Read.Task.IsCompleted);
-                stream.Read.TrySetResult(0);
+                try
+                {
+                    Assert.Throws<TimeoutException>(()=>RequestGuard.ReadBody(stream,1024,TimeSpan.FromMilliseconds(50)).GetAwaiter().GetResult());
+                    Assert.IsFalse(stream.PendingRead.Task.IsCompleted);
+                }
+                finally { stream.PendingRead.TrySetResult(0); }
             }
         }
 

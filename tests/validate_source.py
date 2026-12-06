@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.3'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.4'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
@@ -437,3 +437,11 @@ print('0.22.2 single dashboard and restored palette source guards passed.')
 for needle in ['StyleInput<T>','unity-base-field__input','StyleInput(field)','StyleInput(compactPage)','FocusInEvent','FocusOutEvent','StyleToggle(t)','Hex(0x202830)']:
     assert needle in dash,needle
 print('0.22.3 shared native input styling source guards passed.')
+
+# Unity's bundled NUnit API compatibility (0.22.4).
+for fixture in (pkg/'Tests/Editor').glob('*.cs'):
+    assert 'Assert.ThrowsAsync<' not in fixture.read_text(encoding='utf-8'), fixture
+transport_fixture=(pkg/'Tests/Editor/TransportGuardTests.cs').read_text(encoding='utf-8')
+assert transport_fixture.count('.GetAwaiter().GetResult()')==4
+assert 'finally { stream.PendingRead.TrySetResult(0); }' in transport_fixture
+print('Unity-compatible transport fixture guards passed.')

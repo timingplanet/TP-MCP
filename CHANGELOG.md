@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.4 — Unity test compatibility (unpublished)
+
+- Replace three unsupported NUnit async assertions with bounded synchronous assertions over the same production reader; preserve exception types and cleanup of the pending read.
+- Rename the stalled stream member to avoid hiding MemoryStream.Read.
+- No runtime changes except the package/server version. Live VCC compile and EditMode tests pending.
+
 ## 0.22.3 — Native input styling (unpublished)
 
 - Match existing dropdown and text/number field input surfaces to the blue-gray dashboard palette, with teal focus outlines and consistent labels.

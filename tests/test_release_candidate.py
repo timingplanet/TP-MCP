@@ -12,7 +12,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.package=self.root/'package'
         self.package.mkdir()
         self.out=self.root/'out'
-        (self.package/'package.json').write_text(json.dumps({'name':'com.timingplanet.projectbridge','version':'0.22.3'}),encoding='utf-8')
+        (self.package/'package.json').write_text(json.dumps({'name':'com.timingplanet.projectbridge','version':'0.22.4'}),encoding='utf-8')
         (self.package/'README.md').write_text('original',encoding='utf-8')
         _,self.archive,_=package_bytes(self.package,self.out)
         self.checksum=self.out/'SHA256SUMS.txt'
@@ -20,7 +20,7 @@ class ReleaseCandidateTests(unittest.TestCase):
     def rehash(self):
         self.checksum.write_bytes((hashlib.sha256(self.archive.read_bytes()).hexdigest()+'  '+self.archive.name+'\n').encode('ascii'))
     def test_exact_candidate(self):
-        self.assertEqual(verify(self.out,self.package),'v0.22.3')
+        self.assertEqual(verify(self.out,self.package),'v0.22.4')
     def test_bad_checksum_and_extra_file(self):
         self.checksum.write_bytes(b'wrong')
         with self.assertRaises(ValueError):verify(self.out,self.package)
@@ -37,7 +37,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         (self.package/'README.md').write_text('changed',encoding='utf-8')
         with self.assertRaises(ValueError):verify(self.out,self.package)
     def test_other_preview_refused(self):
-        (self.package/'package.json').write_text(json.dumps({'name':'com.timingplanet.projectbridge','version':'0.22.4'}),encoding='utf-8')
+        (self.package/'package.json').write_text(json.dumps({'name':'com.timingplanet.projectbridge','version':'0.22.5'}),encoding='utf-8')
         with self.assertRaises(ValueError):verify(self.out,self.package)
     def test_stable_refused(self):
         (self.package/'package.json').write_text(json.dumps({'name':'com.timingplanet.projectbridge','version':'1.0.0'}),encoding='utf-8')

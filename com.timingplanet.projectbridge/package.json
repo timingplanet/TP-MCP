@@ -1,6 +1,6 @@
 {
   "name": "com.timingplanet.projectbridge",
-  "version": "0.22.3",
+  "version": "0.22.4",
   "displayName": "TP-MCP - Unity & VRChat",
   "description": "Local AI-assisted VRChat world and avatar editing for Unity.",
   "unity": "2022.3",

@@ -90,3 +90,7 @@ The maintainer approved the public VCC author contact on December 5, 2026; both 
 ## Preview listing verification
 
 Workflow 47594162832 passed: all three published ZIPs were verified and the combined proposal artifact SHA-256 was checked independently. The committed preview JSON is byte-identical to the proposal (SHA-256 c07b14b9e60802e587bfceba39af467cde7667302e046a4ee4df01acff949ef1). No stable listing or release package changes. Public Pages response and live VCC install/upgrade/rollback remain to be qualified.
+
+## 0.22.4 VCC compile blocker
+
+Maintainer confirmed VCC recognizes the hosted preview feed, then reported Unity CS0117 on three `Assert.ThrowsAsync` uses in TransportGuardTests.cs and CS0108 on the stalled stream's Read member. 0.22.4 replaces only the affected fixture API and renames the member, with bounded synchronous waits on the production reader (which uses ConfigureAwait(false)) and finally cleanup. No runtime transport changes. Existing release ZIPs remain immutable. Live VCC compile, full EditMode run and 0.22.4 smoke are required before declaring this blocker resolved.
