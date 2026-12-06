@@ -78,6 +78,17 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void SketchfabLicenseAllowlistRejectsUnknownOrRestrictedTerms()
+        {
+            Assert.IsTrue(SketchfabOps.SupportedLicense("https://creativecommons.org/licenses/by/4.0/"));
+            Assert.IsTrue(SketchfabOps.SupportedLicense("https://creativecommons.org/publicdomain/zero/1.0/"));
+            Assert.IsFalse(SketchfabOps.SupportedLicense("https://creativecommons.org/licenses/by-nc/4.0/"));
+            Assert.IsFalse(SketchfabOps.SupportedLicense("https://creativecommons.org.evil.example/licenses/by/4.0/"));
+            Assert.IsFalse(SketchfabOps.SupportedLicense("http://creativecommons.org/licenses/by/4.0/"));
+            Assert.Throws<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(new byte[24]));
+        }
+
+        [Test]
         public void HydraulicErosionIsDeterministicAndFinite()
         {
             var a=new float[33,33];for(int z=0;z<33;z++)for(int x=0;x<33;x++)a[z,x]=.2f+.6f*x/32;

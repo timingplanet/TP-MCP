@@ -428,7 +428,7 @@ namespace TimingPlanet.ProjectBridge
         }
         private void Sketchfab()
         {
-            var c=Card(body,"Models provided by Sketchfab");ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Search public or authenticated model metadata. Downloads/imports are not implemented.",true);
+            var c=Card(body,"Models provided by Sketchfab");ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Search public or authenticated metadata. Confirmed GLB downloads require a separate authorized OAuth access token and an installed glTF importer for Unity import.",true);
             var auth=Details(c,"Optional API token and connection test");Text(auth,SketchfabCredential.Get()==null?"No personal API token configured":"Personal API token configured (hidden)",true);
             Text(auth,SketchfabCredential.PersistentAvailable?"Stored in Windows Credential Manager, outside your Unity project.":"Session only: token must be reentered after domain reload.",true);
             var tokenInput=new TextField("Personal API token"){isPasswordField=true};AddField(auth,tokenInput);
@@ -436,6 +436,12 @@ namespace TimingPlanet.ProjectBridge
             auth.Add(ButtonOf("Forget API token",()=>{SketchfabCredential.Forget();tokenInput.SetValueWithoutNotify("");Notify("Token removed.");RefreshPage();}));
             var test=ButtonOf("Test API connection",()=>{var job=SketchfabOps.Run("auth_test",new JObject());sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();});test.SetEnabled(SketchfabOps.Enabled&&!string.IsNullOrEmpty(SketchfabCredential.Get()));auth.Add(test);
             auth.Add(ButtonOf("Get API token",()=>Application.OpenURL("https://sketchfab.com/settings/password")));
+            var dl=Details(c,"Optional Download API authorization");Text(dl,SketchfabOps.DownloadTokenConfigured?"OAuth access token configured (session only)":"No Download API OAuth token configured",true);
+            Text(dl,"Use an access token obtained through an authorized Sketchfab OAuth application. Personal Data API tokens are not interchangeable. No OAuth login flow is bundled yet.",true);
+            var oauthInput=new TextField("OAuth access token"){isPasswordField=true};AddField(dl,oauthInput);
+            dl.Add(ButtonOf("Use token for this editor session",()=>{SketchfabOps.SetDownloadToken(oauthInput.value);oauthInput.SetValueWithoutNotify("");RefreshPage();},true));
+            dl.Add(ButtonOf("Forget Download API token",()=>{SketchfabOps.ClearDownloadToken();oauthInput.SetValueWithoutNotify("");RefreshPage();}));
+            dl.Add(ButtonOf("Download API documentation",()=>Application.OpenURL("https://sketchfab.com/developers/download-api")));
             var query=new TextField("Search models"){value=sketchQuery};query.RegisterValueChangedCallback(evt=>sketchQuery=evt.newValue);AddField(c,query);
             var search=ButtonOf("Search Sketchfab",()=>StartSketchSearch(sketchQuery,null),true);search.SetEnabled(SketchfabOps.Enabled);c.Add(search);
             live=new VisualElement();body.Add(live);
@@ -472,7 +478,7 @@ namespace TimingPlanet.ProjectBridge
             ToggleOf(c,"Allow C# source edits",BridgeServer.AllowSourceWrites,v=>BridgeServer.AllowSourceWrites=v,BridgeServer.AllowWrites);
             ToggleOf(c,"Allow writes across Assets",BridgeServer.AllowExistingProjectScripts,v=>BridgeServer.AllowExistingProjectScripts=v,BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites);
             Text(c,"Source edits are scoped to Assets/ProjectBridge unless wider writes are enabled. Use trusted clients and backups.",true);
-            c=Card(body,"Online assets");ToggleOf(c,"Enable Poly Haven network access",PolyHavenOps.Enabled,v=>PolyHavenOps.Enabled=v);Text(c,"Powered by Poly Haven. Download and import require explicit confirmation.",true);ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Public or authenticated search; configure a personal token in Asset library → Sketchfab. No downloads yet.",true);
+            c=Card(body,"Online assets");ToggleOf(c,"Enable Poly Haven network access",PolyHavenOps.Enabled,v=>PolyHavenOps.Enabled=v);Text(c,"Powered by Poly Haven. Download and import require explicit confirmation.",true);ToggleOf(c,"Enable Sketchfab discovery",SketchfabOps.Enabled,v=>SketchfabOps.Enabled=v);Text(c,"Public or authenticated search; configure a separate authorized OAuth access token in Asset library → Sketchfab for reviewed GLB download.",true);
             c=Card(body,"Advanced editor access");Text(c,"Full editor privileges; not sandboxed. Both opt-ins reset after domain reload.");
             bool enabled=BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites;
             ToggleOf(c,"Trusted C# execution (this domain)",AdvancedCode.Enabled,v=>{if(!v)AdvancedCode.Enabled=false;else if(EditorUtility.DisplayDialog("Enable unrestricted editor code?","Snippets run with your privileges, can modify files or freeze Unity, and cannot be safely stopped. Use backups and trusted clients.","Enable for this domain","Cancel"))AdvancedCode.Enabled=true;},enabled);
