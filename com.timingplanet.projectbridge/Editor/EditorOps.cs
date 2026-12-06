@@ -61,35 +61,130 @@ namespace TimingPlanet.ProjectBridge
             if (action == "create")
             {
                 ToolCatalog.Write(); string path = AssetPath(a,"path",".mat",true); var shader = Shader.Find(a.Value<string>("shader") ?? "Standard"); if (shader == null) throw new ArgumentException("Shader not found");
-                var mat = new Material(shader); AssetDatabase.CreateAsset(mat,path); return MaterialInfo(mat);
+                var mat = new Material(shader); AssetDatabase.CreateAsset(mat,path); return MaterialMutation(mat,a);
+            }
+            if(action=="duplicate")
+            {
+                ToolCatalog.Write(); var source=Load<Material>(a,"source_path"); var path=AssetPath(a,"path",".mat",true);
+                var copy=new Material(source);
+                try { AssetDatabase.CreateAsset(copy,path); return MaterialMutation(copy,a); }
+                catch { if(!EditorUtility.IsPersistent(copy))Object.DestroyImmediate(copy); throw; }
             }
             var m = Load<Material>(a,"path"); if (action == "inspect") return MaterialInfo(m);
+            if(action=="set_mode")return Atomic("Bridge material mode",()=>{
+                if(!IsStandard(m))throw new ArgumentException("set_mode supports the built-in Standard and Standard (Specular setup) shaders only");
+                string mode=ToolCatalog.Required(a,"mode");int n=Array.IndexOf(new[]{"opaque","cutout","fade","transparent"},mode);
+                if(n<0)throw new ArgumentException("Invalid Standard rendering mode");
+                Undo.RecordObject(m,"Set material mode");m.SetFloat("_Mode",n);SyncStandard(m,true);Dirty(m);return MaterialMutation(m,a);
+            });
             if (action == "assign") return Atomic("Bridge assign material", () => {
-                var r = ToolCatalog.FindComponent(a.Value<int>("id")) as Renderer; if (r == null) throw new ArgumentException("Renderer component ID required");
+                var r = ClipOps.ResolveRenderer(ToolCatalog.RequiredId(a,"id"));
                 var materials = r.sharedMaterials; int slot = a.Value<int?>("slot") ?? 0; if (slot < 0 || slot >= materials.Length) throw new ArgumentException("Material slot out of range");
                 Undo.RecordObject(r,"Assign material"); materials[slot] = m; r.sharedMaterials = materials; Dirty(r); var result=ToolCatalog.ComponentMutationResult(r,a);result["slot"]=slot;result["material_path"]=AssetDatabase.GetAssetPath(m);return result;
             });
             return Atomic("Bridge edit material", () => {
-                string key = ToolCatalog.Required(a,"property"); if (!m.HasProperty(key)) throw new ArgumentException("Shader property not found");
-                var val = a["value"]; int index = m.shader.FindPropertyIndex(key); if (index < 0) throw new ArgumentException("Shader property not found");
-                Undo.RecordObject(m,"Edit material");
-                switch (m.shader.GetPropertyType(index))
+                string key=ToolCatalog.Required(a,"property");
+                // Unity stores texture scale/offset separately from declared shader properties.
+                if(key.EndsWith("_ST",StringComparison.Ordinal))
                 {
-                    case UnityEngine.Rendering.ShaderPropertyType.Color: m.SetColor(key,ColorValue(val)); break;
-                    case UnityEngine.Rendering.ShaderPropertyType.Vector: if (!(val is JArray vec) || vec.Count != 4) throw new ArgumentException("Expected 4 numbers"); m.SetVector(key,new Vector4(Number(vec[0]),Number(vec[1]),Number(vec[2]),Number(vec[3]))); break;
-                    case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: m.SetFloat(key,Number(val)); break;
-                    case UnityEngine.Rendering.ShaderPropertyType.Texture: var tex = val?.Type == JTokenType.Null ? null : AssetDatabase.LoadAssetAtPath<Texture>(val?.Value<string>() ?? ""); if (tex == null && val?.Type != JTokenType.Null) throw new ArgumentException("Texture asset not found"); m.SetTexture(key,tex); break;
-                    default: throw new ArgumentException("Unsupported shader property type");
+                    string textureKey=key.Substring(0,key.Length-3);
+                    if(!(a["value"] is JArray st)||st.Count!=4||!IsTexture(m,textureKey)||a["tiling"]!=null||a["offset"]!=null)throw new ArgumentException("Texture _ST requires [scaleX,scaleY,offsetX,offsetY] for a declared texture property");
+                    Undo.RecordObject(m,"Edit texture scale/offset");m.SetTextureScale(textureKey,new Vector2(Number(st[0]),Number(st[1])));m.SetTextureOffset(textureKey,new Vector2(Number(st[2]),Number(st[3])));
                 }
-                Dirty(m); return MaterialInfo(m);
+                else
+                {
+                    Undo.RecordObject(m,"Edit material");ApplyMaterialProperty(m,key,a);
+                }
+                if(a.Value<bool?>("sync_keywords")!=false)SyncStandard(m,key=="_Mode");
+                Dirty(m);return MaterialMutation(m,a,key);
             });
+        }
+        static bool IsStandard(Material m)=>m.shader!=null&&(m.shader.name=="Standard"||m.shader.name=="Standard (Specular setup)");
+        static bool IsTexture(Material m,string key)
+        {
+            int index=m.shader==null?-1:m.shader.FindPropertyIndex(key);
+            return index>=0&&m.shader.GetPropertyType(index)==UnityEngine.Rendering.ShaderPropertyType.Texture;
+        }
+        static Vector2 TextureVector(JToken value)
+        {
+            if(!(value is JArray v)||v.Count!=2)throw new ArgumentException("Texture tiling/offset requires two numbers");
+            return new Vector2(Number(v[0]),Number(v[1]));
+        }
+        internal static void ApplyMaterialProperty(Material m,string key,JObject a)
+        {
+            int index=m.shader==null?-1:m.shader.FindPropertyIndex(key);
+            if(index<0)throw new ArgumentException("Shader property not found: "+key+". Inspect the material for supported properties.");
+            var type=m.shader.GetPropertyType(index);var val=a["value"];
+            if((a["tiling"]!=null||a["offset"]!=null)&&type!=UnityEngine.Rendering.ShaderPropertyType.Texture)throw new ArgumentException("tiling/offset require a texture property");
+            if(val==null&&a["tiling"]==null&&a["offset"]==null)throw new ArgumentException("Provide value, tiling or offset");
+            switch(type)
+            {
+                case UnityEngine.Rendering.ShaderPropertyType.Color:m.SetColor(key,ColorValue(val));break;
+                case UnityEngine.Rendering.ShaderPropertyType.Vector:
+                    if(!(val is JArray vec)||vec.Count!=4)throw new ArgumentException("Expected 4 numbers");
+                    m.SetVector(key,new Vector4(Number(vec[0]),Number(vec[1]),Number(vec[2]),Number(vec[3])));break;
+                case UnityEngine.Rendering.ShaderPropertyType.Float:
+                case UnityEngine.Rendering.ShaderPropertyType.Range:
+                    float number=Number(val);
+                    if(IsStandard(m)&&key=="_Mode"&&(number<0||number>3||number!=Mathf.Floor(number)))throw new ArgumentException("Standard _Mode must be 0–3; prefer set_mode");
+                    m.SetFloat(key,number);break;
+                case UnityEngine.Rendering.ShaderPropertyType.Texture:
+                    Vector2? tiling=a["tiling"]==null?(Vector2?)null:TextureVector(a["tiling"]);
+                    Vector2? offset=a["offset"]==null?(Vector2?)null:TextureVector(a["offset"]);
+                    if(val!=null)
+                    {
+                        if(val.Type!=JTokenType.Null&&val.Type!=JTokenType.String)throw new ArgumentException("Texture value must be a path, empty string or null");
+                        string path=val.Type==JTokenType.Null?null:val.Value<string>();
+                        var tex=string.IsNullOrEmpty(path)?null:AssetDatabase.LoadAssetAtPath<Texture>(path);
+                        if(!string.IsNullOrEmpty(path)&&tex==null)throw new ArgumentException("Texture asset not found: "+path+". Use null or an empty string to clear.");
+                        m.SetTexture(key,tex);
+                    }
+                    if(tiling.HasValue)m.SetTextureScale(key,tiling.Value);
+                    if(offset.HasValue)m.SetTextureOffset(key,offset.Value);
+                    break;
+                default:throw new ArgumentException("Unsupported shader property type");
+            }
+        }
+        // Only synchronize the built-in Standard family. Never guess keyword conventions for custom shaders.
+        internal static void SyncStandard(Material m,bool syncMode=false)
+        {
+            if(!IsStandard(m))return;
+            bool Has(string key)=>m.HasProperty(key)&&m.GetTexture(key)!=null;
+            void Keyword(string key,bool enabled){if(enabled)m.EnableKeyword(key);else m.DisableKeyword(key);}
+            Keyword("_NORMALMAP",Has("_BumpMap")||Has("_DetailNormalMap"));
+            Keyword("_METALLICGLOSSMAP",Has("_MetallicGlossMap"));
+            Keyword("_SPECGLOSSMAP",Has("_SpecGlossMap"));
+            Keyword("_PARALLAXMAP",Has("_ParallaxMap"));
+            Keyword("_DETAIL_MULX2",Has("_DetailAlbedoMap")||Has("_DetailNormalMap"));
+            Keyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A",m.HasProperty("_SmoothnessTextureChannel")&&m.GetFloat("_SmoothnessTextureChannel")==1);
+            if(m.HasProperty("_EmissionColor"))
+            {
+                MaterialEditor.FixupEmissiveFlag(m);
+                Keyword("_EMISSION",(m.globalIlluminationFlags&MaterialGlobalIlluminationFlags.EmissiveIsBlack)==0);
+            }
+            if(!syncMode)return;
+            int mode=(int)m.GetFloat("_Mode");
+            if(mode<0||mode>3)throw new ArgumentException("Invalid Standard rendering mode");
+            m.SetOverrideTag("RenderType",mode==0?"":mode==1?"TransparentCutout":"Transparent");
+            m.SetInt("_SrcBlend",(int)(mode==2?UnityEngine.Rendering.BlendMode.SrcAlpha:UnityEngine.Rendering.BlendMode.One));
+            m.SetInt("_DstBlend",(int)(mode>=2?UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha:UnityEngine.Rendering.BlendMode.Zero));
+            m.SetInt("_ZWrite",mode<2?1:0);
+            Keyword("_ALPHATEST_ON",mode==1);Keyword("_ALPHABLEND_ON",mode==2);Keyword("_ALPHAPREMULTIPLY_ON",mode==3);
+            m.renderQueue=mode==0?-1:mode==1?(int)UnityEngine.Rendering.RenderQueue.AlphaTest:(int)UnityEngine.Rendering.RenderQueue.Transparent;
+        }
+        static JObject MaterialMutation(Material m,JObject a,string key=null)
+        {
+            if(a.Value<string>("response_detail")=="full")return MaterialInfo(m);
+            var result=new JObject{["id"]=m.GetInstanceID(),["name"]=m.name,["path"]=AssetDatabase.GetAssetPath(m),["shader_keywords"]=new JArray(m.shaderKeywords)};
+            if(key!=null)result["changed_property"]=key;
+            return result;
         }
         private static JObject MaterialInfo(Material m)
         {
             var result = Info(m); var shader=m.shader; result["shader"] = shader==null?null:shader.name; result["shader_supported"]=shader!=null&&shader.isSupported; result["shader_is_error"]=shader!=null&&shader.name=="Hidden/InternalErrorShader"; result["shader_keywords"]=new JArray(m.shaderKeywords); var props = new JArray();
             if(shader==null){result["properties"]=props;return result;}
             for (int i=0; i<Math.Min(m.shader.GetPropertyCount(),200); i++) { string key=m.shader.GetPropertyName(i); var type=m.shader.GetPropertyType(i); var item=new JObject{["name"]=key,["type"]=type.ToString()};
-                switch(type) { case UnityEngine.Rendering.ShaderPropertyType.Color: item["value"]=ColorJson(m.GetColor(key)); break; case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: item["value"]=m.GetFloat(key);break; case UnityEngine.Rendering.ShaderPropertyType.Vector: var v=m.GetVector(key); item["value"]=new JArray(v.x,v.y,v.z,v.w);break; case UnityEngine.Rendering.ShaderPropertyType.Texture: item["value"]=AssetDatabase.GetAssetPath(m.GetTexture(key));break; } props.Add(item); }
+                switch(type) { case UnityEngine.Rendering.ShaderPropertyType.Color: item["value"]=ColorJson(m.GetColor(key)); break; case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: item["value"]=m.GetFloat(key);break; case UnityEngine.Rendering.ShaderPropertyType.Vector: var v=m.GetVector(key); item["value"]=new JArray(v.x,v.y,v.z,v.w);break; case UnityEngine.Rendering.ShaderPropertyType.Texture: item["value"]=AssetDatabase.GetAssetPath(m.GetTexture(key));var scale=m.GetTextureScale(key);var offset=m.GetTextureOffset(key);item["tiling"]=new JArray(scale.x,scale.y);item["offset"]=new JArray(offset.x,offset.y);break; } props.Add(item); }
             result["properties"]=props; return result;
         }
         internal static JObject PrefabTool(string action,JObject a)

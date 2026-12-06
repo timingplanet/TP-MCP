@@ -78,6 +78,41 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void StandardMaterialMapsClearAndResyncKeywords()
+        {
+            var shader=UnityEngine.Shader.Find("Standard");Assert.IsNotNull(shader);
+            var material=new UnityEngine.Material(shader);var texture=new UnityEngine.Texture2D(2,2);
+            try
+            {
+                material.SetTexture("_BumpMap",texture);material.SetTexture("_MetallicGlossMap",texture);
+                EditorOps.SyncStandard(material);
+                Assert.IsTrue(material.IsKeywordEnabled("_NORMALMAP"));Assert.IsTrue(material.IsKeywordEnabled("_METALLICGLOSSMAP"));
+                EditorOps.ApplyMaterialProperty(material,"_BumpMap",new JObject{["value"]=""});
+                EditorOps.ApplyMaterialProperty(material,"_MetallicGlossMap",new JObject{["value"]=JValue.CreateNull()});
+                EditorOps.SyncStandard(material);
+                Assert.IsNull(material.GetTexture("_BumpMap"));Assert.IsNull(material.GetTexture("_MetallicGlossMap"));
+                Assert.IsFalse(material.IsKeywordEnabled("_NORMALMAP"));Assert.IsFalse(material.IsKeywordEnabled("_METALLICGLOSSMAP"));
+                EditorOps.ApplyMaterialProperty(material,"_MainTex",new JObject{["tiling"]=new JArray(3,3),["offset"]=new JArray(.25,.5)});
+                Assert.AreEqual(new UnityEngine.Vector2(3,3),material.GetTextureScale("_MainTex"));
+                Assert.AreEqual(new UnityEngine.Vector2(.25f,.5f),material.GetTextureOffset("_MainTex"));
+                material.SetFloat("_Mode",3);EditorOps.SyncStandard(material,true);
+                Assert.IsTrue(material.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));Assert.AreEqual(3000,material.renderQueue);Assert.AreEqual(0,material.GetInt("_ZWrite"));
+                material.SetFloat("_Mode",0);EditorOps.SyncStandard(material,true);
+                Assert.IsFalse(material.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));Assert.AreEqual(1,material.GetInt("_ZWrite"));
+            }
+            finally{UnityEngine.Object.DestroyImmediate(material);UnityEngine.Object.DestroyImmediate(texture);}
+        }
+
+        [Test]
+        public void AuthoringEfficiencySchemaOptionsAreAdvertised()
+        {
+            var tools=ToolCatalog.Describe().OfType<JObject>().ToDictionary(t=>t.Value<string>("name"));
+            foreach(var name in new[]{"gameobject","probuilder","material"})Assert.IsNotNull(tools[name]["inputSchema"]["properties"]["response_detail"]);
+            Assert.IsTrue(tools["scene"]["inputSchema"]["properties"]["action"]["enum"].Values<string>().Contains("resolve"));
+            Assert.IsTrue(tools["material"]["inputSchema"]["properties"]["action"]["enum"].Values<string>().Contains("set_mode"));
+        }
+
+        [Test]
         public void ScriptExpiryIsBoundedAndNeverRequiresSourceChanges()
         {
             var now=new DateTime(2026,12,6,0,0,0,DateTimeKind.Utc);

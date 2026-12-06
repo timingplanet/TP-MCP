@@ -110,16 +110,16 @@ if ($AdvancedCodeTest) {
     Call-Tool 'editor_code' @{action='discard';job_id=$job.job_id} | Out-Null
 }
 if ($MutationTest) {
-    $parent = Call-Tool 'gameobject' @{action='create';name=('PBQA094_' + [guid]::NewGuid().ToString('N'));position=@(10,0,0);rotation=@(0,90,0);scale=@(2,3,4)}
+    $parent = Call-Tool 'gameobject' @{action='create';response_detail='full';name=('PBQA094_' + [guid]::NewGuid().ToString('N'));position=@(10,0,0);rotation=@(0,90,0);scale=@(2,3,4)}
     try {
-        $child = Call-Tool 'gameobject' @{action='create';name='Child';primitive='cube';parent_id=$parent.id;position=@(1,2,3)}
+        $child = Call-Tool 'gameobject' @{action='create';response_detail='full';name='Child';primitive='cube';parent_id=$parent.id;position=@(1,2,3)}
         $check = Call-Tool 'gameobject' @{action='inspect';id=$child.id}
         for ($i=0; $i -lt 3; $i++) {
             if ([math]::Abs($check.position[$i]-($i+1)) -gt 0.001 -or [math]::Abs($check.scale[$i]-1) -gt 0.001 -or [math]::Min([math]::Abs($check.rotation[$i]),[math]::Abs(360-$check.rotation[$i])) -gt 0.001) { throw 'Parent-local transform defaults failed' }
         }
-        $worldChild = Call-Tool 'gameobject' @{action='create';name='WorldChild';parent_id=$parent.id;space='world';rotation=@(0,0,0);scale=@(1,1,1)}
+        $worldChild = Call-Tool 'gameobject' @{action='create';response_detail='full';name='WorldChild';parent_id=$parent.id;space='world';rotation=@(0,0,0);scale=@(1,1,1)}
         foreach($v in $worldChild.world_scale) { if ([math]::Abs($v-1) -gt 0.001) { throw 'World-axis scale failed' } }
-        $grandchild = Call-Tool 'gameobject' @{action='create';name='Grandchild';parent_id=$worldChild.id;position=@(1,0,0)}
+        $grandchild = Call-Tool 'gameobject' @{action='create';response_detail='full';name='Grandchild';parent_id=$worldChild.id;position=@(1,0,0)}
         $distance2 = 0.0
         for ($i=0; $i -lt 3; $i++) { $delta = $grandchild.world_position[$i]-$worldChild.world_position[$i]; $distance2 += $delta*$delta }
         if ([math]::Abs([math]::Sqrt($distance2)-1) -gt 0.001) { throw 'World-unit grandchild distance failed' }
@@ -128,10 +128,10 @@ if ($MutationTest) {
         if (-not $bad.error -and -not $bad.result.isError) { throw 'Negative world scale accepted' }
         $leftovers = Call-Tool 'scene' @{action='find';query=$badName}
         if (@($leftovers.objects).Count -ne 0) { throw 'Rejected creation left an object' }
-        $empty = Call-Tool 'gameobject' @{action='create';name='Empty';parent_id=$parent.id}
+        $empty = Call-Tool 'gameobject' @{action='create';response_detail='full';name='Empty';parent_id=$parent.id}
         foreach($v in $empty.position) { if ([math]::Abs($v) -gt 0.001) { throw 'Empty child local origin failed' } }
     } finally { Call-Tool 'gameobject' @{action='delete';id=$parent.id} | Out-Null }
-    $obj = Call-Tool 'gameobject' @{action='create';name='ProjectBridgeSmoke';primitive='cube';position=@(0,1,0)}
+    $obj = Call-Tool 'gameobject' @{action='create';response_detail='full';name='ProjectBridgeSmoke';primitive='cube';position=@(0,1,0)}
     try { $check = Call-Tool 'gameobject' @{action='inspect';id=$obj.id}; if ($check.name -ne 'ProjectBridgeSmoke') { throw 'Object read-back failed' } }
     finally { Call-Tool 'gameobject' @{action='delete';id=$obj.id} | Out-Null }
 }
