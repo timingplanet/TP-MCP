@@ -13,10 +13,8 @@ def verify(directory, package=PACKAGE):
     version = manifest['version']
     tag = 'v'+version
     version_from_tag(tag)
-    if tag != 'v0.22.4':
-        raise ValueError('Update and review the preview draft workflow and notes for this version')
-    if not (version.startswith('0.') or '-' in version):
-        raise ValueError('This workflow prepares previews only')
+    if tag != 'v1.0.0':
+        raise ValueError('This draft workflow is explicitly scoped to stable 1.0.0')
     if manifest['name'] != 'com.timingplanet.projectbridge':
         raise ValueError('Unexpected package identity')
     name = manifest['name']+'-'+version+'.zip'

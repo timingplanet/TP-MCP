@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='0.22.4'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.0'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==38  # 0.22.2: retired legacy IMGUI window
@@ -409,7 +409,7 @@ assert 'IsJsonContentType(req.ContentType)' in server
 # 0.22.0 RC UI information architecture and safety regression checks (source only).
 for label in ['Lighting','Asset library','Integrations']:
     assert f'case "{label}":' in dash
-for guard in ['CompactWidth = 400f','compactPage?.SetValueWithoutNotify(page)','root.RegisterCallback<GeometryChangedEvent>','assetProvider=="Sketchfab"','OpenAssetProvider("Sketchfab")','private void Lighting()','Refresh lighting status','noticeBar.style.display','AddField<T>','Planned repository URLs (not hosted)']:
+for guard in ['CompactWidth = 400f','compactPage?.SetValueWithoutNotify(page)','root.RegisterCallback<GeometryChangedEvent>','assetProvider=="Sketchfab"','OpenAssetProvider("Sketchfab")','private void Lighting()','Refresh lighting status','noticeBar.style.display','AddField<T>','VCC repository URLs']:
     assert guard in dash,guard
 assert 'else if(page=="Integrations") { var data=SketchfabOps.Run' not in dash
 assert 'if(name=="integrations")return "Integrations"' in dash

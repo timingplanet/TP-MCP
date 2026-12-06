@@ -94,3 +94,7 @@ Workflow 47594162832 passed: all three published ZIPs were verified and the comb
 ## 0.22.4 VCC compile blocker
 
 Maintainer confirmed VCC recognizes the hosted preview feed, then reported Unity CS0117 on three `Assert.ThrowsAsync` uses in TransportGuardTests.cs and CS0108 on the stalled stream's Read member. 0.22.4 replaces only the affected fixture API and renames the member, with bounded synchronous waits on the production reader (which uses ConfigureAwait(false)) and finally cleanup. No runtime transport changes. Existing release ZIPs remain immutable. Live VCC compile, full EditMode run and 0.22.4 smoke are required before declaring this blocker resolved.
+
+## 1.0.0 direct stable candidate
+
+0.22.4 source a40cf229 passed Windows and Linux CI (47595321731); it has not been installed live. The maintainer requested skipping another preview and moving directly to a 1.0.0 candidate. The candidate includes the test compatibility fix, version and approved public author metadata, and corrected VCC link wording. No new tools or runtime mutation paths. Require exact candidate CI, Unity compilation, focused live smoke and EditMode qualification where available before release approval. Remaining optional lifecycle and migration coverage is not claimed as passed. Stable VCC listing remains unpublished until exact public release verification.

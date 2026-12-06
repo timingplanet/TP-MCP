@@ -443,9 +443,9 @@ namespace TimingPlanet.ProjectBridge
             c.Add(ButtonOf("Open GitHub releases",()=>Application.OpenURL(ReleaseUpdates.Repository+"/releases")));
             c=Card(body,"Creator Companion / package management");
             Text(c,"Creator Companion distribution is not available yet. Use the GitHub release ZIP for now.");
-            var links=Details(c,"Planned repository URLs (not hosted)");
+            var links=Details(c,"VCC repository URLs");
             Text(links,"Preview: "+ReleaseUpdates.PreviewListing,true);
-            Text(links,"Stable: "+ReleaseUpdates.Listing,true);
+            Text(links,"Stable (available after stable listing publication): "+ReleaseUpdates.Listing,true);
             Text(c,"Add only the appropriate channel once hosted. Do not add both feeds before migration is qualified. Stop MCP work, save your project, close Unity, and select a version in Creator Companion. Never install a second copy.");
             links.Add(ButtonOf("Copy preview VCC URL",()=>Copy(ReleaseUpdates.PreviewListing)));
             links.Add(ButtonOf("Copy VCC repository URL (stable)",()=>Copy(ReleaseUpdates.Listing)));

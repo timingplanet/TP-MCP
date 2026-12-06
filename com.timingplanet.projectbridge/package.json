@@ -1,11 +1,12 @@
 {
   "name": "com.timingplanet.projectbridge",
-  "version": "0.22.4",
+  "version": "1.0.0",
   "displayName": "TP-MCP - Unity & VRChat",
   "description": "Local AI-assisted VRChat world and avatar editing for Unity.",
   "unity": "2022.3",
   "author": {
-    "name": "TimingPlanet"
+    "name": "TimingPlanet",
+    "email": "eternalvalleynetwork@gmail.com"
   },
   "license": "MIT",
   "dependencies": {

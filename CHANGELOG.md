@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 — Stable release candidate (unpublished)
+
+- Promote the 0.22.4 test compatibility fix into the first stable candidate, with the accepted 0.22.3 Control Center and all 35 MCP groups.
+- Add approved public package author contact and correct VCC repository labels.
+- Prepare a checksum-gated stable draft; require live qualification before publication.
+
 ## 0.22.4 — Unity test compatibility (unpublished)
 
 - Replace three unsupported NUnit async assertions with bounded synchronous assertions over the same production reader; preserve exception types and cleanup of the pending read.
