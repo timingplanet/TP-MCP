@@ -27,8 +27,55 @@ namespace TimingPlanet.ProjectBridge
         }
         static T[] SceneComponents<T>() where T:Component => ToolCatalog.Objects().SelectMany(g=>g.GetComponents<T>()).Where(c=>c!=null).ToArray();
         static JObject LightInfo(Light l)=>new JObject{["id"]=l.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(l.gameObject),["type"]=l.type.ToString(),["enabled"]=l.enabled,["color"]=EditorOps.ColorJson(l.color),["intensity"]=l.intensity,["range"]=l.range,["spot_angle"]=l.spotAngle,["shadows"]=l.shadows.ToString(),["shadow_strength"]=l.shadowStrength,["bake_type"]=l.lightmapBakeType.ToString(),["culling_mask"]=l.cullingMask};
+        static JObject ProbeInfo(ReflectionProbe p)=>new JObject{["id"]=p.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(p.gameObject),["mode"]=p.mode.ToString(),["size"]=ToolCatalog.V(p.size),["center"]=ToolCatalog.V(p.center),["intensity"]=p.intensity,["resolution"]=p.resolution,["importance"]=p.importance,["box_projection"]=p.boxProjection,["blend_distance"]=p.blendDistance,["hdr"]=p.hdr,["culling_mask"]=p.cullingMask,["near_clip"]=p.nearClipPlane,["far_clip"]=p.farClipPlane,["custom_texture"]=AssetDatabase.GetAssetPath(p.customBakedTexture),["baked_texture"]=AssetDatabase.GetAssetPath(p.bakedTexture)};
+        static JObject ProbeMutation(ReflectionProbe p,JObject a)=>a.Value<string>("response_detail")=="full"?ProbeInfo(p):new JObject{["id"]=p.GetInstanceID(),["object_id"]=p.gameObject.GetInstanceID(),["name"]=p.gameObject.name};
+        static void ApplyProbe(ReflectionProbe p,JObject a)
+        {
+            if(a["mode"]!=null)p.mode=EnumArg<UnityEngine.Rendering.ReflectionProbeMode>(a,"mode");
+            if(a["size"]!=null){var v=ToolCatalog.Vector(a["size"]);if(v.x<=0||v.y<=0||v.z<=0)throw new ArgumentException("Probe size axes must be positive");p.size=v;}
+            if(a["center"]!=null)p.center=ToolCatalog.Vector(a["center"]);
+            if(a["intensity"]!=null)p.intensity=Num(a,"intensity",0,8);
+            if(a["resolution"]!=null){int n=a.Value<int>("resolution");if(n<16||n>512||(n&(n-1))!=0)throw new ArgumentException("Probe resolution must be a power of two 16–512");p.resolution=n;}
+            if(a["importance"]!=null){int n=a.Value<int>("importance");if(n<0||n>1000)throw new ArgumentException("Importance must be 0–1000");p.importance=n;}
+            if(a["box_projection"]!=null)p.boxProjection=a.Value<bool>("box_projection");
+            if(a["blend_distance"]!=null)p.blendDistance=Num(a,"blend_distance",0,10000);
+            if(a["hdr"]!=null)p.hdr=a.Value<bool>("hdr");
+            if(a["culling_mask"]!=null)p.cullingMask=a.Value<int>("culling_mask");
+            if(a["enabled"]!=null)p.enabled=a.Value<bool>("enabled");
+            float near=a["near_clip"]==null?p.nearClipPlane:Num(a,"near_clip",.001f,100000),far=a["far_clip"]==null?p.farClipPlane:Num(a,"far_clip",.002f,100000);
+            if(far<=near)throw new ArgumentException("far_clip must exceed near_clip");p.nearClipPlane=near;p.farClipPlane=far;EditorOps.Dirty(p);
+        }
+        static JObject Probe(string action,JObject a)
+        {
+            if(action=="probe_list")return Page(SceneComponents<ReflectionProbe>(),a,ProbeInfo);
+            if(action=="probe_create")
+            {
+                ToolCatalog.Write();int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;
+                if(parent!=null&&parent.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Parent must be in active scene");
+                var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);var rot=a["rotation"]==null?Vector3.zero:ToolCatalog.Vector(a["rotation"]);
+                return EditorOps.Atomic("TP-MCP create reflection probe",()=>{
+                    var go=new GameObject(ToolCatalog.CreationName(a.Value<string>("name")??"Reflection Probe",parent,a));Undo.RegisterCreatedObjectUndo(go,"Create reflection probe");
+                    if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent probe");ToolCatalog.Place(go.transform,pos,rot,a);
+                    var created=Undo.AddComponent<ReflectionProbe>(go);if(created==null)throw new InvalidOperationException("Probe creation failed");created.mode=UnityEngine.Rendering.ReflectionProbeMode.Baked;
+                    ApplyProbe(created,a);return ProbeMutation(created,a);
+                });
+            }
+            var p=ToolCatalog.ResolveComponent<ReflectionProbe>(ToolCatalog.RequiredId(a,"id"));
+            if(action=="probe_inspect")return ProbeInfo(p);
+            if(action=="probe_configure")return EditorOps.Atomic("TP-MCP configure reflection probe",()=>{Undo.RecordObject(p,"Configure probe");ApplyProbe(p,a);return ProbeMutation(p,a);});
+            ToolCatalog.Write();Confirm(a);
+            var scene=SceneManager.GetActiveScene();
+            if(string.IsNullOrEmpty(scene.path)||scene.isDirty||p.gameObject.scene!=scene||ToolCatalog.Required(a,"expected_scene")!=scene.path||SceneManager.sceneCount!=1)throw new ArgumentException("Custom probe bake requires a single saved clean active scene and exact expected_scene");
+            if(Lightmapping.isRunning||p.mode!=UnityEngine.Rendering.ReflectionProbeMode.Custom)throw new InvalidOperationException("Wait for lighting jobs; probe must be in Custom mode");
+            string path=EditorOps.AssetPath(a,"path",".exr",true);
+            if(!Lightmapping.BakeReflectionProbe(p,path))throw new InvalidOperationException("Probe bake failed; inspect destination before retrying");
+            var texture=AssetDatabase.LoadAssetAtPath<Texture>(path);if(texture==null)throw new InvalidOperationException("Probe output not imported; inspect destination");
+            Undo.RecordObject(p,"Assign custom probe texture");p.customBakedTexture=texture;EditorOps.Dirty(p);
+            return new JObject{["id"]=p.GetInstanceID(),["path"]=path,["baked"]=true,["undoable"]=false};
+        }
         internal static JObject Lighting(string action,JObject a)
         {
+            if(action.StartsWith("probe_",StringComparison.Ordinal))return Probe(action,a);
             if(action=="list")return Page(SceneComponents<Light>(),a,LightInfo);
             if(action=="environment")return new JObject{["scene"]=SceneManager.GetActiveScene().path,["ambient_mode"]=RenderSettings.ambientMode.ToString(),["ambient_intensity"]=RenderSettings.ambientIntensity,["ambient_light"]=EditorOps.ColorJson(RenderSettings.ambientLight),["skybox"]=AssetDatabase.GetAssetPath(RenderSettings.skybox),["fog"]=RenderSettings.fog,["fog_mode"]=RenderSettings.fogMode.ToString(),["fog_color"]=EditorOps.ColorJson(RenderSettings.fogColor),["fog_density"]=RenderSettings.fogDensity,["reflection_intensity"]=RenderSettings.reflectionIntensity,["baking"]=Lightmapping.isRunning};
             if(action=="create")
@@ -212,7 +259,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static float[,] GenerateHeights(int res,Vector3 size,JObject s)
         {
-            Keys(s,"preset","seed","wavelength","octaves","base_height","relief","ridge_strength","plateau_height","plateau_radius","plateau_blend","center_x","center_z","erosion_iterations","talus_degrees");
+            Keys(s,"preset","seed","wavelength","octaves","base_height","relief","ridge_strength","plateau_height","plateau_radius","plateau_blend","center_x","center_z","erosion_iterations","talus_degrees","hydraulic_droplets","hydraulic_strength","ridge_mask");
             string preset=s.Value<string>("preset")??"mountains";if(preset!="mountains"&&preset!="summit")throw new ArgumentException("preset must be mountains or summit");
             int seed=OptionInt(s,"seed",0,int.MinValue,int.MaxValue),octaves=OptionInt(s,"octaves",5,1,7),erosion=OptionInt(s,"erosion_iterations",0,0,4);
             float wavelength=Option(s,"wavelength",Mathf.Max(size.x,size.z)/4,1,10000),baseHeight=Option(s,"base_height",.08f,0,1),relief=Option(s,"relief",.8f,0,1);
@@ -220,6 +267,8 @@ namespace TimingPlanet.ProjectBridge
             float cx=Option(s,"center_x",.5f,0,1),cz=Option(s,"center_z",.5f,0,1),talus=Option(s,"talus_degrees",38,5,80);
             if(preset=="mountains"&&radius>0)throw new ArgumentException("Plateau requires summit preset");
             if(preset=="summit"&&radius+blend>Mathf.Min(size.x,size.z)*.5f)throw new ArgumentException("Summit plateau and blend must fit within half the shorter terrain axis");
+            int droplets=OptionInt(s,"hydraulic_droplets",0,0,100000);
+            float hydraulic=Option(s,"hydraulic_strength",.35f,0,1),ridgeMask=Option(s,"ridge_mask",0,0,1);
             float seedX=(seed%100003)*.091f,seedZ=(seed%99991)*.137f;
             var map=new float[res,res];
             for(int z=0;z<res;z++)for(int x=0;x<res;x++)
@@ -227,6 +276,7 @@ namespace TimingPlanet.ProjectBridge
                 float u=x/(float)(res-1),v=z/(float)(res-1),nx=u*size.x/wavelength+seedX,nz=v*size.z/wavelength+seedZ;
                 float warpX=Noise(nx*.6f+53,nz*.6f,2,false)-.5f,warpZ=Noise(nx*.6f,nz*.6f+71,2,false)-.5f;
                 float profile=Mathf.Lerp(Noise(nx+warpX*.9f,nz+warpZ*.9f,octaves,false),Noise(nx+warpX*.9f,nz+warpZ*.9f,octaves,true),ridge);
+                if(ridgeMask>0){float ridgeNet=Noise(nx*.65f+warpX,nz*.65f+warpZ,3,true);profile=Mathf.Lerp(profile,Mathf.Pow(Mathf.Clamp01(profile),1.65f)*Mathf.Lerp(.45f,1,ridgeNet),ridgeMask);}
                 float value=baseHeight+relief*profile;
                 if(preset=="summit"){
                     float dx=(u-cx)*size.x,dz=(v-cz)*size.z,dist=Mathf.Sqrt(dx*dx+dz*dz);
@@ -249,12 +299,59 @@ namespace TimingPlanet.ProjectBridge
                 }
                 for(int z=0;z<res;z++)for(int x=0;x<res;x++)map[z,x]=Mathf.Clamp01(map[z,x]+delta[z,x]);
             }
+            if(droplets>0&&hydraulic>0)HydraulicErode(map,seed,droplets,hydraulic);
             // Apply the circular plateau after erosion, leaving the building pad exactly flat.
             if(preset=="summit"&&radius>0)for(int z=0;z<res;z++)for(int x=0;x<res;x++){
                 float dx=(x/(float)(res-1)-cx)*size.x,dz=(z/(float)(res-1)-cz)*size.z;
                 float dist=Mathf.Sqrt(dx*dx+dz*dz);map[z,x]=Mathf.Lerp(plateau,map[z,x],Fade((dist-radius)/blend));
             }
             return map;
+        }
+        // Deterministic bounded rainfall/droplet model. Bilinear gradient, inertia, sediment capacity,
+        // deposition and erosion at four neighboring samples. Experimental, not a fluid solver.
+        internal static void HydraulicErode(float[,] map,int seed,int droplets,float strength)
+        {
+            int h=map.GetLength(0),w=map.GetLength(1);if(w<3||h<3||droplets<0||droplets>100000||strength<0||strength>1)throw new ArgumentException("Invalid hydraulic erosion settings");
+            var random=new System.Random(seed^0x53a9c87);
+            float Sample(float x,float z,out Vector2 gradient)
+            {
+                int ix=(int)x,iz=(int)z;float u=x-ix,v=z-iz;
+                float a=map[iz,ix],b=map[iz,ix+1],c=map[iz+1,ix],d=map[iz+1,ix+1];
+                gradient=new Vector2(Mathf.Lerp(b-a,d-c,v),Mathf.Lerp(c-a,d-b,u));
+                return Mathf.Lerp(Mathf.Lerp(a,b,u),Mathf.Lerp(c,d,u),v);
+            }
+            float Adjust(float x,float z,float amount)
+            {
+                int ix=(int)x,iz=(int)z;float u=x-ix,v=z-iz,applied=0;
+                void Cell(int i,int j,float weight){float old=map[j,i],next=Mathf.Clamp01(old+amount*weight);map[j,i]=next;applied+=next-old;}
+                Cell(ix,iz,(1-u)*(1-v));Cell(ix+1,iz,u*(1-v));Cell(ix,iz+1,(1-u)*v);Cell(ix+1,iz+1,u*v);return applied;
+            }
+            for(int drop=0;drop<droplets;drop++)
+            {
+                float x=(float)random.NextDouble()*(w-1.001f),z=(float)random.NextDouble()*(h-1.001f),water=1,speed=1,sediment=0;
+                Vector2 dir=Vector2.zero;
+                for(int step=0;step<48;step++)
+                {
+                    float before=Sample(x,z,out var gradient);
+                    dir=dir*.2f-gradient*.8f;if(dir.sqrMagnitude<1e-12f){Adjust(x,z,sediment);break;}dir.Normalize();
+                    float nx=x+dir.x,nz=z+dir.y;
+                    if(nx<0||nz<0||nx>=w-1||nz>=h-1){Adjust(x,z,sediment);break;}
+                    float after=Sample(nx,nz,out var ignored),delta=after-before;
+                    float capacity=Mathf.Max(-delta*speed*water*4,.0001f);
+                    if(delta>0||sediment>capacity)
+                    {
+                        float deposit=delta>0?Mathf.Min(delta,sediment):(sediment-capacity)*.25f;
+                        sediment-=Adjust(x,z,deposit);
+                    }
+                    else
+                    {
+                        float erode=Mathf.Min((capacity-sediment)*strength*.3f,Mathf.Min(-delta,.02f));
+                        sediment-=Adjust(x,z,-erode);
+                    }
+                    speed=Mathf.Sqrt(Mathf.Max(.01f,speed*speed-delta*4));water*=.96f;x=nx;z=nz;
+                    if(step==47||water<.1f){Adjust(x,z,sediment);break;}
+                }
+            }
         }
         static JObject CommitHeightMap(TerrainData d,float[,] map,string label)
         {

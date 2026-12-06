@@ -78,6 +78,16 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void HydraulicErosionIsDeterministicAndFinite()
+        {
+            var a=new float[33,33];for(int z=0;z<33;z++)for(int x=0;x<33;x++)a[z,x]=.2f+.6f*x/32;
+            var b=(float[,])a.Clone();var original=(float[,])a.Clone();
+            AuthoringOps.HydraulicErode(a,42,1000,.6f);AuthoringOps.HydraulicErode(b,42,1000,.6f);
+            CollectionAssert.AreEqual(a.Cast<float>().ToArray(),b.Cast<float>().ToArray());
+            Assert.IsTrue(a.Cast<float>().All(x=>x>=0&&x<=1));Assert.IsTrue(a.Cast<float>().Zip(original.Cast<float>(),(x,y)=>Math.Abs(x-y)).Any(d=>d>.00001f));
+        }
+
+        [Test]
         public void DomainGuardRejectsOldTokens()
         {
             Assert.DoesNotThrow(()=>ToolCatalog.RequireDomain(null,"new"));

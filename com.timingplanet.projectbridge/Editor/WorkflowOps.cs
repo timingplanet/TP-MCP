@@ -153,6 +153,8 @@ namespace TimingPlanet.ProjectBridge
                         case "probuilder":tool="probuilder";if(args["shape"]==null)args["shape"]="cube";break;
                         case "prefab":tool="prefab";action="instantiate";break;
                         case "light":tool="lighting";break;
+                        case "reflection_probe":tool="lighting";action="probe_create";break;
+                        case "text":tool="world_ui";action="text_3d";break;
                         default:throw new ArgumentException("Unknown author kind: "+kind);
                     }
                     // The existing creation APIs own material/geometry and permission validation.
@@ -199,7 +201,7 @@ namespace TimingPlanet.ProjectBridge
                     {
                         if(item.ParentReference!=null){if(!resolved.TryGetValue(item.ParentReference,out int parent))throw new ArgumentException("Dependency was not created: $"+item.ParentReference);item.Args["parent_id"]=parent;}
                         var result=ToolCatalog.Call(item.Tool,item.Args) as JObject??throw new InvalidOperationException("Unexpected creation result");
-                        int id=item.Tool=="probuilder"?result["object"].Value<int>("id"):item.Tool=="lighting"?(result.Value<int?>("object_id")??result["object"].Value<int>("id")):result.Value<int>("id");
+                        int id=item.Tool=="probuilder"||item.Tool=="world_ui"?result["object"].Value<int>("id"):item.Tool=="lighting"?(result.Value<int?>("object_id")??result["object"].Value<int>("id")):result.Value<int>("id");
                         created++;
                         if(item.Reference!=null){resolved.Add(item.Reference,id);refs[item.Reference]=id;}
                         if(detail=="ids")ids.Add(id);
@@ -215,14 +217,51 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Capture(JObject a)
         {
-            var camera=a["id"]==null?SceneView.lastActiveSceneView?.camera:ToolCatalog.FindComponent(a.Value<int>("id")) as Camera;if(camera==null)throw new ArgumentException("Open Scene view or provide a Camera component ID");
+            var source=a["id"]==null?SceneView.lastActiveSceneView?.camera:ToolCatalog.FindComponent(a.Value<int>("id")) as Camera;
+            bool posed=a["position"]!=null||a["rotation"]!=null||a["look_at"]!=null||a["field_of_view"]!=null;
+            if(a["id"]!=null&&source==null)throw new ArgumentException("Camera component ID required");
+            if(source==null&&(!posed||a["position"]==null||(a["rotation"]==null&&a["look_at"]==null)))throw new ArgumentException("Open Scene view, provide a Camera ID, or supply position and rotation/look_at");
+            if(a["rotation"]!=null&&a["look_at"]!=null)throw new ArgumentException("Choose rotation or look_at");
+            var position=a["position"]==null?source.transform.position:ToolCatalog.Vector(a["position"]);
+            var rotation=a["rotation"]==null?(source==null?Quaternion.identity:source.transform.rotation):Quaternion.Euler(ToolCatalog.Vector(a["rotation"]));
+            if(a["look_at"]!=null){var dir=ToolCatalog.Vector(a["look_at"])-position;if(dir.sqrMagnitude<1e-8f)throw new ArgumentException("look_at must differ from position");rotation=Quaternion.LookRotation(dir.normalized);}
+            float fov=a["field_of_view"]==null?(source==null?60:source.fieldOfView):EditorOps.Number(a["field_of_view"]);if(fov<1||fov>179)throw new ArgumentException("field_of_view must be 1–179");
             int width=Mathf.Clamp(a.Value<int?>("width")??960,128,1600),height=Mathf.Clamp(a.Value<int?>("height")??540,128,1200);
-            var target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);var oldActive=RenderTexture.active;var oldTarget=camera.targetTexture;Texture2D image=null;
-            try {camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=a["id"]==null?"scene_view_camera":"explicit_camera",["note"]=a["id"]==null?"Scene view camera render; editor overlays and gizmos may be absent.":"Explicit camera render, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
-            finally{camera.targetTexture=oldTarget;RenderTexture.active=oldActive;RenderTexture.ReleaseTemporary(target);if(image!=null)Object.DestroyImmediate(image);}
+            GameObject temporary=null;Camera camera=source;RenderTexture target=null;var oldActive=RenderTexture.active;RenderTexture oldTarget=null;Texture2D image=null;
+            try {if(posed){temporary=new GameObject("TP-MCP capture",typeof(Camera));temporary.hideFlags=HideFlags.HideAndDontSave;camera=temporary.GetComponent<Camera>();if(source!=null)camera.CopyFrom(source);camera.enabled=false;camera.transform.SetPositionAndRotation(position,rotation);if(a["field_of_view"]!=null){camera.orthographic=false;camera.fieldOfView=fov;}}target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);oldTarget=camera.targetTexture;camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=posed?"temporary_pose":a["id"]==null?"scene_view_camera":"explicit_camera",["note"]=a["id"]==null?"Scene view camera render; editor overlays and gizmos may be absent.":"Explicit camera render, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
+            finally{if(camera!=null&&target!=null)camera.targetTexture=oldTarget;RenderTexture.active=oldActive;if(target!=null)RenderTexture.ReleaseTemporary(target);if(image!=null)Object.DestroyImmediate(image);if(temporary!=null)Object.DestroyImmediate(temporary);}
+        }
+        static JObject Text3D(JObject a)
+        {
+            ToolCatalog.Write();var type=VrchatTools.FindType("TMPro.TextMeshPro");
+            if(type==null)throw new InvalidOperationException("Install/import TextMeshPro essentials before creating 3D text");
+            int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;
+            if(parent!=null&&parent.gameObject.scene!=UnityEngine.SceneManagement.SceneManager.GetActiveScene())throw new ArgumentException("Parent must be in active scene");
+            var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);var rot=a["rotation"]==null?Vector3.zero:ToolCatalog.Vector(a["rotation"]);
+            float scale=a["scale"]==null?1:EditorOps.Number(a["scale"]),fontSize=a["font_size"]==null?3:EditorOps.Number(a["font_size"]);
+            if(scale<=0||fontSize<=0||fontSize>1000)throw new ArgumentException("Positive scale and font size 0–1000 required");
+            string text=a.Value<string>("text")??"Text";if(text.Length>4096)throw new ArgumentException("Text exceeds 4096 characters");
+            var color=a["color"]==null?Color.white:EditorOps.ColorValue(a["color"]);
+            Object font=null;if(a["font_path"]!=null){font=EditorOps.Load<Object>(a,"font_path");if(font.GetType().FullName!="TMPro.TMP_FontAsset")throw new ArgumentException("TMP font asset required");}
+            var dims=Size(a,10,2);
+            return EditorOps.Atomic("TP-MCP create 3D text",()=>{
+                var go=new GameObject(ToolCatalog.CreationName(a.Value<string>("name")??"Text",parent,a),typeof(RectTransform));Undo.RegisterCreatedObjectUndo(go,"Create 3D text");
+                if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent 3D text");
+                ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,Vector3.one*scale,a);((RectTransform)go.transform).sizeDelta=dims;
+                var c=Undo.AddComponent(go,type);if(c==null)throw new InvalidOperationException("TMP component creation failed");
+                void SetProp(string key,object value){var prop=type.GetProperty(key);if(prop==null||!prop.CanWrite)throw new InvalidOperationException("TMP property unavailable: "+key);prop.SetValue(c,value,null);}
+                if(font!=null)SetProp("font",font);
+                if(type.GetProperty("font")?.GetValue(c,null)==null)throw new InvalidOperationException("TMP default font unavailable; import TMP essentials or provide font_path");
+                SetProp("text",text);SetProp("fontSize",fontSize);SetProp("color",color);
+                var align=type.GetProperty("alignment");string name=a.Value<string>("alignment")??"Center";
+                if(align==null||!align.CanWrite||!Enum.GetNames(align.PropertyType).Contains(name))throw new ArgumentException("TMP alignment unavailable: "+name);
+                align.SetValue(c,Enum.Parse(align.PropertyType,name),null);EditorOps.Dirty(c);
+                return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID()};
+            });
         }
         internal static JObject Ui(string action,JObject a)
         {
+            if(action=="text_3d")return Text3D(a);
             if(action=="inspect")
             {
                 var go=ToolCatalog.UiObject(a.Value<int>("id"));

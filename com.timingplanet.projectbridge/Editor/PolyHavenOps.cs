@@ -69,7 +69,7 @@ namespace TimingPlanet.ProjectBridge
         private static void SaveDownload()
         {
             Poll();
-            var j=Jobs.LastOrDefault(x=>x.Kind=="download");
+            var j=Jobs.LastOrDefault(x=>x.Kind=="download"||x.Kind=="acquire");
             if(j==null)return;
             var record=new JObject { ["id"]=j.Id,["state"]=j.State,["data"]=j.Data?.DeepClone(),["error"]=j.Error };
             string stage=null;
@@ -142,7 +142,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 if (j.Task.Status == TaskStatus.RanToCompletion)
                 {
-                    var result = j.Task.Result; j.Data = result.Data; j.Payload = result.Payload; j.State = "ready";
+                    var result = j.Task.Result; j.Data = result.Data; j.Payload = result.Payload; j.State = "ready";if(j.Kind=="acquire"){j.Kind="download";j.State="import_queued";j.QueuedAt=DateTime.UtcNow;EditorWake.RequestDeferred();}
                 }
                 else { j.Error = j.Task.Exception?.GetBaseException().Message ?? "Network job interrupted"; j.State = "failed"; }
                 j.Task = null;
@@ -186,6 +186,13 @@ namespace TimingPlanet.ProjectBridge
             {
                 string id=Slug(ToolCatalog.Required(a,"asset_id")), type=Type(a), res=Resolution(a);
                 return Start(action,()=>new Result{Data=action=="info"?Info(id):Plan(id,type,res)});
+            }
+            if(action=="acquire")
+            {
+                RequireImport();if(!Confirm(a))throw new ArgumentException("confirm=true required for planning, downloading and importing the specified asset");
+                if(Jobs.Any(j=>j.Payload!=null||j.State=="importing"||j.State=="import_queued"))throw new InvalidOperationException("Import or discard the existing staged download first.");
+                string id=Slug(ToolCatalog.Required(a,"asset_id")),type=Type(a),res=Resolution(a);
+                return Start("acquire",()=>Download(Plan(id,type,res)));
             }
             if(action=="download")
             {

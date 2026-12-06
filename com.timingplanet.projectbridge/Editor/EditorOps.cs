@@ -61,7 +61,7 @@ namespace TimingPlanet.ProjectBridge
             if (action == "create")
             {
                 ToolCatalog.Write(); string path = AssetPath(a,"path",".mat",true); var shader = Shader.Find(a.Value<string>("shader") ?? "Standard"); if (shader == null) throw new ArgumentException("Shader not found");
-                var mat = new Material(shader); AssetDatabase.CreateAsset(mat,path); return MaterialMutation(mat,a);
+                var mat = new Material(shader);try{if(a["properties"]!=null)ApplyProperties(mat,a);AssetDatabase.CreateAsset(mat,path);return MaterialMutation(mat,a);}catch{if(!EditorUtility.IsPersistent(mat))Object.DestroyImmediate(mat);throw;}
             }
             if(action=="duplicate")
             {
@@ -71,6 +71,20 @@ namespace TimingPlanet.ProjectBridge
                 catch { if(!EditorUtility.IsPersistent(copy))Object.DestroyImmediate(copy); throw; }
             }
             var m = Load<Material>(a,"path"); if (action == "inspect") return MaterialInfo(m);
+            if(action=="set_many")return Atomic("TP-MCP edit material properties",()=>{Undo.RecordObject(m,"Edit material properties");ApplyProperties(m,a);Dirty(m);return MaterialMutation(m,a);});
+            if(action=="assign_many")
+            {
+                bool all=a.Value<bool?>("all_slots")==true;int slot=a.Value<int?>("slot")??0;
+                if(all&&a["slot"]!=null)throw new ArgumentException("Choose slot or all_slots");
+                if((a["ids"]==null)==(a["root_id"]==null))throw new ArgumentException("Choose ids or root_id");
+                var renderers=a["ids"]!=null?((JArray)a["ids"]).Values<int>().Select(id=>ClipOps.ResolveRenderer(id)).Distinct().ToArray():ToolCatalog.FindObject(a.Value<int>("root_id")).GetComponentsInChildren<Renderer>(true);
+                if(renderers.Length<1||renderers.Length>256)throw new ArgumentException("Assign 1–256 renderers");
+                foreach(var r in renderers)if(r.sharedMaterials.Length==0||(!all&&(slot<0||slot>=r.sharedMaterials.Length)))throw new ArgumentException("Material slot unavailable on "+r.gameObject.name);
+                return Atomic("TP-MCP bulk assign material",()=>{
+                    int slots=0;foreach(var r in renderers){var mats=r.sharedMaterials;Undo.RecordObject(r,"Assign material");if(all){for(int i=0;i<mats.Length;i++)mats[i]=m;slots+=mats.Length;}else{mats[slot]=m;slots++;}r.sharedMaterials=mats;Dirty(r);}
+                    return new JObject{["assigned_renderers"]=renderers.Length,["assigned_slots"]=slots,["material_path"]=AssetDatabase.GetAssetPath(m)};
+                });
+            }
             if(action=="set_mode")return Atomic("Bridge material mode",()=>{
                 if(!IsStandard(m))throw new ArgumentException("set_mode supports the built-in Standard and Standard (Specular setup) shaders only");
                 string mode=ToolCatalog.Required(a,"mode");int n=Array.IndexOf(new[]{"opaque","cutout","fade","transparent"},mode);
@@ -98,6 +112,22 @@ namespace TimingPlanet.ProjectBridge
                 if(a.Value<bool?>("sync_keywords")!=false)SyncStandard(m,key=="_Mode");
                 Dirty(m);return MaterialMutation(m,a,key);
             });
+        }
+        static void ApplyProperties(Material m,JObject a)
+        {
+            if(!(a["properties"] is JObject values)||values.Count<1||values.Count>64)throw new ArgumentException("properties must contain 1–64 shader properties");
+            foreach(var entry in values.Properties())
+            {
+                string key=entry.Name;
+                if(key.EndsWith("_ST",StringComparison.Ordinal))
+                {
+                    string textureKey=key.Substring(0,key.Length-3);
+                    if(!(entry.Value is JArray st)||st.Count!=4||!IsTexture(m,textureKey))throw new ArgumentException("Texture _ST requires [scaleX,scaleY,offsetX,offsetY] for a declared texture property");
+                    m.SetTextureScale(textureKey,new Vector2(Number(st[0]),Number(st[1])));m.SetTextureOffset(textureKey,new Vector2(Number(st[2]),Number(st[3])));
+                }
+                else ApplyMaterialProperty(m,key,new JObject{["value"]=entry.Value.DeepClone()});
+            }
+            if(a.Value<bool?>("sync_keywords")!=false)SyncStandard(m,values["_Mode"]!=null);
         }
         static bool IsStandard(Material m)=>m.shader!=null&&(m.shader.name=="Standard"||m.shader.name=="Standard (Specular setup)");
         static bool IsTexture(Material m,string key)
