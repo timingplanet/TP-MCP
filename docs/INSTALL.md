@@ -59,7 +59,7 @@ For disk-to-VCC migration, back up and close Unity first. Remove only the old pa
 
 | Symptom | What to do |
 | --- | --- |
-| VCC reports the new version but dashboard shows an older version | Save and close Unity completely. Check Packages/manifest.json for a stale disk reference to the same package ID; back up before removing only the stale dependency. Confirm the embedded package's source version. If Unity still uses old compiled code, close all project-related editor processes and rename Library to a timestamped backup, then reopen through VCC and let Unity reimport. Never delete Assets, Packages or ProjectSettings. |
+| VCC reports the new version but dashboard shows an older version | Save and close Unity completely. Check Packages/manifest.json for a stale disk reference to the same package ID; back up before removing only the stale dependency. Confirm the embedded package's source version. If installed source is correct but Unity still uses old compiled code, reimport only the TP-MCP package first (Project window → Packages → TP-MCP - Unity & VRChat → Reimport). If that fails, close all project-related editor processes and rename Library to a timestamped backup, then reopen through VCC and let Unity reimport. Never delete Assets, Packages or ProjectSettings. |
 | No TP-MCP menu | Check Unity Console for compile errors; verify only one copy is installed. |
 | Client cannot connect | Check the listener and project identity; use the exact private 127.0.0.1 URL. Resolve port conflicts. |
 | Missing actions | Reconnect and start a new session; compare discovery with `project.schema`. |
@@ -72,3 +72,7 @@ For disk-to-VCC migration, back up and close Unity first. Remove only the old pa
 Report issues [on GitHub](https://github.com/timingplanet/TP-MCP/issues). Include TP-MCP, Unity and SDK versions, reproduction steps and redacted Console messages. Do not share tokens, private URLs or project assets.
 
 See also [technical documentation](TECHNICAL.md) and [lighting integrations](LIGHTING.md).
+
+### Upgrade cache investigation
+
+Published 1.0.0 and 1.0.1 ZIPs both assigned 1980-01-01 to every file, including same-sized but changed BridgeServer.cs. Timestamp-preserving extraction can make modified scripts appear unchanged to incremental importers. Starting with 1.0.2, package ZIPs use an explicit unique release timestamp from tools/archive-stamps.json, while repeated builds of the same version remain deterministic. Add a new even-second UTC timestamp entry when bumping a release; never edit historical release entries. The Windows CI regression test checks real .NET extracted timestamps for an equal-size code change. This is a likely packaging-side cause, not yet a demonstrated VCC/Unity fix. The live 1.0.1 → 1.0.2 upgrade must confirm the loaded assembly without a manual reimport or Library reset.

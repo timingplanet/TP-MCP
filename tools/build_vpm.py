@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a deterministic package-root ZIP and optionally a VPM listing. No publishing."""
-import argparse, copy, hashlib, json, pathlib, re, zipfile
+import argparse, copy, datetime, hashlib, json, pathlib, re, zipfile
 from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -13,6 +13,31 @@ def https_url(value):
         raise ValueError('Use a public HTTPS URL without credentials, query or fragment: ' + value)
     return value
 
+def archive_timestamp(version):
+    """Preserve historical archives; use an explicit unique release date for new ZIPs.
+
+    VPM extractors can restore ZIP modification times. Identical timestamps and
+    equal-size source edits can defeat incremental Unity change detection.
+    Do not use wall-clock build time: the same source must rebuild identically.
+    """
+    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?', version)
+    if not match:
+        raise ValueError('Invalid package version for archive timestamp')
+    if tuple(map(int, match.groups())) <= (1, 0, 1):
+        return (1980, 1, 1, 0, 0, 0)
+    stamps = json.loads((ROOT/'tools/archive-stamps.json').read_text(encoding='utf-8'))
+    if version not in stamps:
+        raise ValueError('Assign a unique release timestamp in tools/archive-stamps.json for '+version)
+    parsed = {}
+    for key, value in stamps.items():
+        dt = datetime.datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ')
+        if not 2020 <= dt.year <= 2099 or dt.second % 2:
+            raise ValueError('Archive timestamp must use an even ZIP second in 2020–2099')
+        parsed[key] = tuple(dt.timetuple()[:6])
+    if len(set(parsed.values())) != len(parsed):
+        raise ValueError('Release archive timestamps must be unique')
+    return parsed[version]
+
 def package_bytes(package, output):
     manifest = json.loads((package / 'package.json').read_text(encoding='utf-8'))
     name, version = manifest['name'], manifest['version']
@@ -20,6 +45,7 @@ def package_bytes(package, output):
         raise ValueError('Unexpected package name or version')
     if any(f.is_symlink() for f in package.rglob('*')):
         raise ValueError('Refusing symlinks in release package')
+    stamp = archive_timestamp(version)
     files = sorted(f for f in package.rglob('*') if f.is_file())
     for f in files:
         rel = f.relative_to(package)
@@ -31,7 +57,7 @@ def package_bytes(package, output):
     try:
         with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for f in files:
-                info = zipfile.ZipInfo(f.relative_to(package).as_posix(), (1980, 1, 1, 0, 0, 0))
+                info = zipfile.ZipInfo(f.relative_to(package).as_posix(), stamp)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o100644 << 16
                 z.writestr(info, f.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)

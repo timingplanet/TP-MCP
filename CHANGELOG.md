@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 — Upgrade cache repair candidate
+
+- Replace identical historical ZIP modification dates with unique, committed per-release timestamps while preserving deterministic rebuilds and previous published packages.
+- Add regression coverage for equal-sized source changes and Windows .NET ZIP extraction metadata.
+- Keep all Unity tools and client integrations unchanged, except the version constant. Actual VCC/Unity upgrade qualification pending.
+
 ## 1.0.1 — Client compatibility update (published)
 
 - Give Claude Desktop (Windows), Claude Code, Cursor, VS Code and Copilot dedicated configuration cards and backed-up JSON setup alongside Codex.

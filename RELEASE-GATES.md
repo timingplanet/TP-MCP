@@ -136,3 +136,7 @@ Maintainer requested publication. Exact candidate a964a5b90f2252de92948da78f01c3
 ## 1.0.1 public release and VCC listing
 
 Publication workflow 47612471206 uploaded and published stable v1.0.1; GitHub API confirmed exact package SHA-256 97219e4e4392a04da7e508b666ba6e161caa731bb2f4b36bf8ac2bb6bc43605c. Public asset verification produced listing artifact 15972220733; independently verified archive and exact proposal SHA-256 388156331435c1cc5339a89b83be4bc433625d7abd35afbb8210c03d2d6be8a3. Commit that exact listing preserving 1.0.0 and the preview feed. Live client qualification remains pending.
+
+## 1.0.2 upgrade cache repair candidate
+
+Project Astral showed installed 1.0.1 with compiled 1.0.0; no current C# compiler errors were reported. Inspection of the exact prior archives found identical DOS timestamp 1980-01-01 and equal 20,264-byte BridgeServer.cs length in both, with differing version content. This is a strong packaging-side hypothesis consistent with timestamp-based change detection, not a confirmed internal VCC or Unity cause. Introduce committed per-release ZIP timestamps for versions after 1.0.1; preserve historical build behavior. Windows .NET extraction regression is representative, not an assertion about VCC internals. Require actual VCC upgrade from 1.0.1 to 1.0.2 without manual reimport/cache deletion, then verify dashboard and MCP identity match. No change to runtime behavior beyond the version constant, and do not overwrite existing release assets.
