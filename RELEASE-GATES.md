@@ -76,3 +76,7 @@ The verified listing proposal now rejects Windows device names, invalid path cha
 ## 0.22.0 pre-RC UI and qualification tooling
 
 0.21.0 draft remains unchanged. The 0.22.0 UI source commits through 48b105a passed Windows/Ubuntu push and PR CI, not Unity compilation. The consolidated UI checklist is in [docs/RC-UI-CHECKLIST.md](docs/RC-UI-CHECKLIST.md). The focused read-only release smoke now accepts an explicit candidate version, and older live scripts default to the checked-out package version. Windows CI parses the PowerShell scripts without executing them. No claim of live wire or visual qualification until the maintainer reports results. VCC publication still requires public maintainer-approved contact and hosting.
+
+## 0.22.3 preview publication gate
+
+0.22.3 package source d0665fcd passed Windows/Ubuntu push and PR CI (47588991580 and 47588996875). 0.22.2 live maintainer screenshots show a functioning Overview and Asset library with the restored palette, 35 advertised groups and online listener. The 0.22.3 input-styling changes still need Unity compilation and focused visual/wire verification. No package bytes are changed by this release-notes/verifier follow-up. Before merging/publishing, qualify the exact package, then require the successful exact main push CI and compare its package SHA-256 with the qualified ZIP. Keep the 0.21.0 draft unchanged. GitHub preview publication can precede VCC hosting; stable 1.0 gates remain open.
