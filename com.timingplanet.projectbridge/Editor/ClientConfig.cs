@@ -97,6 +97,7 @@ namespace TimingPlanet.ProjectBridge
             }
             var result=new JObject{["url"]=endpoint};
             if(client!="Cursor")result["type"]="http";
+            if(client=="Copilot")result["tools"]=new JArray("*");
             return result;
         }
         internal static string Entry(string client,JObject server) =>
@@ -130,7 +131,7 @@ namespace TimingPlanet.ProjectBridge
             if(servers[ServerName] is JObject prior)
             {
                 // Preserve per-client customization: refuse to replace any unknown or unrelated entry.
-                bool http=CanonicalEndpoint(prior.Value<string>("url"))&&prior.Properties().All(p=>p.Name=="url"||p.Name=="type")&&
+                bool http=CanonicalEndpoint(prior.Value<string>("url"))&&prior.Properties().All(p=>p.Name=="url"||p.Name=="type"||(client=="Copilot"&&p.Name=="tools"&&JToken.DeepEquals(p.Value,new JArray("*"))))&&
                     (prior["type"]==null||prior.Value<string>("type")=="http");
                 bool stdio=client=="Claude Desktop"&&prior["env"] is JObject env&&env.Count==1&&CanonicalEndpoint(env.Value<string>("TPMCP_ENDPOINT"))&&
                     prior["args"] is JArray args&&args.Count==7&&args[0]?.ToString()=="-NoLogo"&&args[1]?.ToString()=="-NoProfile"&&

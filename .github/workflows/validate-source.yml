@@ -36,7 +36,8 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) { throw ("PowerShell syntax errors in " + $_.Name + ": " + ($errors -join "; ")) }
           }
-      - name: Packaging tests
+      # Python discovery includes the real adapter loopback test on Windows; skips it on Linux.
+      - name: Packaging and Windows adapter tests
         run: python -m unittest discover -s tests -p 'test_*.py'
       - uses: actions/setup-dotnet@v4
         with:

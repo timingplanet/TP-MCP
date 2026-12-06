@@ -92,6 +92,7 @@ namespace TimingPlanet.ProjectBridge.Tests
             var changed=JObject.Parse(JsonClientConfig.Patch(original.ToString(),client,entry),new JsonLoadSettings{DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error});
             Assert.AreEqual("other",changed[key]["other"].Value<string>("command"));
             Assert.AreEqual(Endpoint,changed[key]["project-bridge"].Value<string>("url"));
+            if(client=="Copilot")Assert.IsTrue(JToken.DeepEquals(new JArray("*"),changed[key]["project-bridge"]["tools"]));
             Assert.IsTrue(JToken.DeepEquals(original[key]["other"],changed[key]["other"]));
             string once=JsonClientConfig.Patch(original.ToString(),client,entry);
             Assert.AreEqual(once,JsonClientConfig.Patch(once,client,entry));
