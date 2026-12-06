@@ -23,7 +23,7 @@ if ($init.result.serverInfo.name -ne 'project-bridge' -or $init.result.serverInf
 $notice = @{jsonrpc='2.0';method='notifications/initialized'} | ConvertTo-Json -Compress
 Invoke-WebRequest -UseBasicParsing -Uri $Endpoint -Method Post -ContentType 'application/json' -Headers @{Accept='application/json, text/event-stream'} -Body $notice -TimeoutSec 10 | Out-Null
 $list = Invoke-Rpc 'tools/list'
-$expected = @('environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','project','scene','gameobject','component','assets','console','vrchat_world','world_network','vrchat_avatar','material','prefab','diagnostics','vrchat_component','expressions','animation','batch','capture','world_ui','udon_behaviour','udonsharp','runtime_test','performance','editor_code')
+$expected = @('environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','project','scene','gameobject','component','assets','console','vrchat_world','world_network','vrchat_avatar','material','prefab','diagnostics','vrchat_component','expressions','animation','batch','author','capture','world_ui','udon_behaviour','udonsharp','runtime_test','performance','editor_code')
 foreach ($name in $expected) { if ($list.result.tools.name -notcontains $name) { throw "Missing tool: $name" } }
 Call-Tool 'environment' @{action='inspect'} | Out-Null
 Call-Tool 'vrchat_preflight' @{kind='world';limit=5} | Out-Null

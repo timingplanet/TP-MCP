@@ -46,11 +46,19 @@ namespace TimingPlanet.ProjectBridge
                 }
             }
         }
+        static string LicenseLink(string value)
+        {
+            // Older provider metadata may use HTTP for canonical Creative Commons licenses.
+            // Normalize only the official CC host, without making an HTTP request.
+            if(Uri.TryCreate(value,UriKind.Absolute,out var uri)&&uri.Scheme=="http"&&uri.IsDefaultPort&&uri.UserInfo.Length==0&&uri.Query.Length==0&&uri.Fragment.Length==0&&(uri.Host=="creativecommons.org"||uri.Host=="www.creativecommons.org"))
+                return new UriBuilder(uri){Scheme="https",Port=-1}.Uri.AbsoluteUri;
+            return SafeLink(value);
+        }
         static string ModelPage(JObject raw,string uid){var page=SafeLink(raw.Value<string>("viewerUrl"));return page!=null&&!page.Contains("/none-")?page:"https://sketchfab.com/3d-models/"+uid;}
         internal static JObject Model(JObject raw)
         {
             string uid=Uid(raw.Value<string>("uid"));var license=raw["license"] as JObject;var user=raw["user"] as JObject;
-            return new JObject{["uid"]=uid,["name"]=Clip(raw.Value<string>("name"),300),["creator"]=Clip(user?.Value<string>("displayName")??user?.Value<string>("username"),300),["creator_url"]=SafeLink(user?.Value<string>("profileUrl")),["page"]=ModelPage(raw,uid),["downloadable"]=raw.Value<bool?>("isDownloadable"),["license"]=new JObject{["label"]=Clip(license?.Value<string>("label"),200),["slug"]=Clip(license?.Value<string>("slug"),100),["url"]=SafeLink(license?.Value<string>("url"))},["license_status"]=license==null?"unknown; inspect original model page":"provider metadata; review terms before reuse",["face_count"]=raw.Value<long?>("faceCount"),["vertex_count"]=raw.Value<long?>("vertexCount"),["credit"]=Credit};
+            return new JObject{["uid"]=uid,["name"]=Clip(raw.Value<string>("name"),300),["creator"]=Clip(user?.Value<string>("displayName")??user?.Value<string>("username"),300),["creator_url"]=SafeLink(user?.Value<string>("profileUrl")),["page"]=ModelPage(raw,uid),["downloadable"]=raw.Value<bool?>("isDownloadable"),["license"]=new JObject{["label"]=Clip(license?.Value<string>("label"),200),["slug"]=Clip(license?.Value<string>("slug"),100),["url"]=LicenseLink(license?.Value<string>("url"))},["license_status"]=license==null?"unknown; inspect original model page":"provider metadata; review terms before reuse",["face_count"]=raw.Value<long?>("faceCount"),["vertex_count"]=raw.Value<long?>("vertexCount"),["credit"]=Credit};
         }
         static JObject Search(string query,int count,string cursor,bool downloadable,string token)
         {

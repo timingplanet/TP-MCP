@@ -112,6 +112,21 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.IsFalse(SketchfabOps.SupportedLicense("https://creativecommons.org.evil.example/licenses/by/4.0/"));
             Assert.IsFalse(SketchfabOps.SupportedLicense("http://creativecommons.org/licenses/by/4.0/"));
             Assert.Catch<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(new byte[24]));
+            byte[] Fixture(string json)
+            {
+                while(json.Length%4!=0)json+=" ";
+                byte[] text=System.Text.Encoding.UTF8.GetBytes(json);
+                using(var memory=new System.IO.MemoryStream())using(var writer=new System.IO.BinaryWriter(memory))
+                {
+                    writer.Write(0x46546c67u);writer.Write(2u);writer.Write((uint)(28+text.Length+4));writer.Write((uint)text.Length);writer.Write(0x4e4f534au);writer.Write(text);writer.Write(4u);writer.Write(0x004e4942u);writer.Write(0u);return memory.ToArray();
+                }
+            }
+            var valid=Fixture("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":4}],\"meshes\":[{}]}");
+            Assert.AreEqual(1,SketchfabOps.ValidateGlb(valid).Value<int>("mesh_count"));
+            var external=Fixture("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":4,\"uri\":\"https://example.invalid/file.bin\"}]}");
+            Assert.Catch<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(external));
+            var model=SketchfabOps.Model(new JObject{["uid"]=new string('a',32),["license"]=new JObject{["url"]="http://creativecommons.org/licenses/by/4.0/"}});
+            Assert.AreEqual("https://creativecommons.org/licenses/by/4.0/",model["license"].Value<string>("url"));
         }
 
         [Test]

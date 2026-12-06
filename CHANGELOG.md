@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.4-dev.1 — AI-first authoring (unpublished development checkpoint)
+
+- Add author.build/validate: shared defaults, symbolic parents, linear/radial/grid/point patterns, grouped Undo and compact results for up to 256 scene objects. Existing batch supports validation and continuation.
+- Compact mutation and paged inspection responses, selective fields, packed terrain heights, stable exact paths and verified GlobalObjectIds, domain checks and catalog fingerprint summaries.
+- Fix Standard material keywords, rendering modes and texture clearing/tiling. Add property-map editing, duplication, inline primitive assignment and bulk renderer assignment.
+- Add editable hemispheres, revolved profiles, profile sweeps and lofts, bevel-on-create, smoothing by angle, metric UV projection and optional collider suppression.
+- Add native light and reflection-probe creation, confirmed custom probe bake, TMP 3D signage, posed captures, component enable/remove and explicit asset refresh. Reuse existing optional Bakery bake dispatcher.
+- Add one-step Poly Haven acquisition, restricted authorized Sketchfab GLB download/import with attribution, and experimental hydraulic terrain erosion/ridge masks.
+- See docs/1.0.4-AI-AUTHORING.md for API examples, limitations and live release gates. This development checkpoint is not published and has not passed Unity/Claude qualification.
+
 ## 1.0.3 — Native terrain authoring candidate
 
 - Add native TerrainLayer creation and assignment with tiled diffuse, normal and optional packed mask textures.
