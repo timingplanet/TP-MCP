@@ -78,6 +78,21 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void SweepAndLoftSupportConcaveProfileAndRejectInvalidPolygons()
+        {
+            var profile=new[]{new UnityEngine.Vector2(0,0),new UnityEngine.Vector2(2,0),new UnityEngine.Vector2(2,1),new UnityEngine.Vector2(1,1),new UnityEngine.Vector2(1,2),new UnityEngine.Vector2(0,2)};
+            Assert.AreEqual(12,ProBuilderOps.TriangulateProfile(profile).Length);
+            var sections=ProBuilderOps.SweepSections(profile,new[]{UnityEngine.Vector3.zero,new UnityEngine.Vector3(0,0,3)},UnityEngine.Vector3.up);
+            var vertices=new System.Collections.Generic.List<UnityEngine.Vector3>();var faces=new System.Collections.Generic.List<int[]>();
+            ProBuilderOps.LoftGeometry(sections,true,vertices,faces);
+            Assert.AreEqual(8,faces.Count);Assert.AreEqual(36,vertices.Count);
+            Assert.AreEqual(3f,vertices.Max(v=>v.z),.0001f);
+            var firstCap=faces[6];Assert.Less(UnityEngine.Vector3.Cross(vertices[firstCap[1]]-vertices[firstCap[0]],vertices[firstCap[2]]-vertices[firstCap[0]]).z,0);
+            var bad=new[]{new UnityEngine.Vector2(0,0),new UnityEngine.Vector2(1,1),new UnityEngine.Vector2(0,1),new UnityEngine.Vector2(1,0)};
+            Assert.Throws<ArgumentException>(()=>ProBuilderOps.TriangulateProfile(bad));
+        }
+
+        [Test]
         public void FieldProjectionKeepsIdentityAndAllowsExplicitFields()
         {
             var row=new JObject{["id"]=7,["name"]="Wall",["position"]=new JArray(0,1,2),["components"]=new JArray("MeshRenderer")};
