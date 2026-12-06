@@ -476,4 +476,4 @@ for needle in ['GenerateHeights','ResampleHeights','PaintTerrain','HeightBand','
     assert needle in auth,needle
 for action in ['create_layer','inspect_layer','set_layers','paint_rules','generate','sculpt','resize_heightmap','import_heightmap','configure']:
     assert '"'+action+'"' in catalog,action
-assert 'terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}' in workflow
+assert 'terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
