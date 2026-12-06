@@ -7,7 +7,11 @@
 - Add pending-job-only editor wakes for script imports, explicit compilation and Poly Haven network/import jobs, without idle polling or changing editor preferences.
 - Preserve verified Poly Haven downloads and queued import IDs across domain reload; recheck permissions before dispatch and never replay an interrupted import.
 - Detect migrated Claude Desktop Windows data directories before legacy MSIX and roaming paths; preserve explicit file selection.
-- All 35 tools remain available. Live unfocused Unity, reload and VCC upgrade qualification pending.
+- Recover stale same-source script jobs on explicit reimport; expose a bounded compile timeout instead of an indefinite pending state. Fairly dispatch pending deferred job groups.
+- Add opt-in ProBuilder arch arc-center placement, retaining default bounds-center placement.
+- Add verified, Undoable spawn-list replacement with descriptor or owning GameObject IDs and a vrchat_world alias; generic array protection remains.
+- Return compact component add/set and material assign results by default; response_detail=full restores the previous field detail.
+- All 35 tools remain available. Live unfocused Unity, reload, SDK spawn replacement, ProBuilder placement and VCC upgrade qualification pending.
 
 ## 1.0.1 — Client compatibility update (published)
 

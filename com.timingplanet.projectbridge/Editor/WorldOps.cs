@@ -71,10 +71,39 @@ namespace TimingPlanet.ProjectBridge
                 EditorOps.Dirty(rb);var result=PickupInfo(target);result["note"]="Existing components and colliders retained. networked=false does not remove existing Object Sync. Validate in VRChat.";return result;
             });
         }
-        private static JObject SetSpawns(JObject a)
+        // This narrow SDK operation is the only special-case array resize; generic protected fields stay protected.
+        internal static void WriteSpawnArray(Component descriptor,Transform[] targets)
         {
-            ToolCatalog.Write();var descriptor=ToolCatalog.FindComponent(a.Value<int>("id"));
-            if(Descriptor==null||!Descriptor.IsInstanceOfType(descriptor)||descriptor.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Active-scene world descriptor component ID required");
+            if(!VrchatTools.IsWorldDescriptor(descriptor)||descriptor.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Active scene VRChat descriptor required");
+            var so=new SerializedObject(descriptor);var spawns=so.FindProperty("spawns");
+            if(spawns==null||!spawns.isArray)throw new InvalidOperationException("SDK spawn array not available");
+            // Record before editing, then reacquire each element and verify committed references.
+            Undo.RegisterCompleteObjectUndo(descriptor,"Configure world spawns");
+            spawns.arraySize=targets.Length;
+            for(int i=0;i<targets.Length;i++)
+            {
+                var slot=spawns.GetArrayElementAtIndex(i);
+                if(slot==null||slot.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Unexpected SDK spawn field");
+                slot.objectReferenceValue=targets[i];
+            }
+            so.ApplyModifiedProperties();
+            var actual=new SerializedObject(descriptor).FindProperty("spawns");
+            if(actual==null||actual.arraySize!=targets.Length)throw new InvalidOperationException("SDK rejected spawn array size");
+            for(int i=0;i<targets.Length;i++)
+                if(actual.GetArrayElementAtIndex(i).objectReferenceValue!=targets[i])throw new InvalidOperationException("SDK rejected spawn reference at index "+i);
+            EditorOps.Dirty(descriptor);
+        }
+        internal static JObject SetSpawns(JObject a)
+        {
+            ToolCatalog.Write();int id=ToolCatalog.RequiredId(a,"id");
+            var selected=EditorUtility.InstanceIDToObject(id);
+            var descriptor=selected as Component;
+            if(selected is GameObject owner)
+            {
+                var matches=owner.GetComponents<Component>().Where(VrchatTools.IsWorldDescriptor).ToArray();
+                if(matches.Length==1)descriptor=matches[0];
+            }
+            if(!VrchatTools.IsWorldDescriptor(descriptor)||descriptor.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Use the active-scene world descriptor component ID or its unique owning GameObject ID from vrchat_world.inspect");
             var ids=a["spawn_ids"] as JArray;
             if(ids==null||ids.Count<1||ids.Count>64||ids.Any(i=>i.Type!=JTokenType.Integer))throw new ArgumentException("Supply 1–64 spawn GameObject IDs");
             var targets=ids.Values<int>().Select(ActiveObject).ToArray();
@@ -84,9 +113,8 @@ namespace TimingPlanet.ProjectBridge
             if(spawns==null||!spawns.isArray)throw new InvalidOperationException("SDK spawn array not available");
             if(a.Value<bool?>("replace")!=true&&spawns.arraySize>0)throw new InvalidOperationException("Existing spawn list: inspect first and explicitly pass replace=true");
             return EditorOps.Atomic("Configure world spawns",()=>{
-                spawns.arraySize=targets.Length;
-                for(int i=0;i<targets.Length;i++){var slot=spawns.GetArrayElementAtIndex(i);if(slot.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Unexpected SDK spawn field");slot.objectReferenceValue=targets[i].transform;if(slot.objectReferenceValue!=targets[i].transform)throw new InvalidOperationException("Spawn reference rejected");}
-                so.ApplyModifiedProperties();EditorOps.Dirty(descriptor);return new JObject{["descriptor_id"]=descriptor.GetInstanceID(),["spawns"]=new JArray(targets.Select(ToolCatalog.ObjectInfo))};
+                WriteSpawnArray(descriptor,targets.Select(g=>g.transform).ToArray());
+                return new JObject{["descriptor_id"]=descriptor.GetInstanceID(),["spawns"]=new JArray(targets.Select(ToolCatalog.ObjectInfo)),["verified"]=true};
             });
         }
     }

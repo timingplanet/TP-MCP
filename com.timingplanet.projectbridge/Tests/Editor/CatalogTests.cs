@@ -68,6 +68,27 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void AstralCompatibilityOptionsAreAdvertised()
+        {
+            var tools=ToolCatalog.Describe().OfType<JObject>().ToDictionary(t=>t.Value<string>("name"));
+            Assert.IsTrue(tools["component"]["inputSchema"]["properties"]["response_detail"]["enum"].Values<string>().Contains("full"));
+            Assert.IsTrue(tools["material"]["inputSchema"]["properties"]["response_detail"]["enum"].Values<string>().Contains("compact"));
+            Assert.IsTrue(tools["probuilder"]["inputSchema"]["properties"]["pivot_mode"]["enum"].Values<string>().Contains("arc_center"));
+            Assert.IsTrue(tools["vrchat_world"]["inputSchema"]["properties"]["action"]["enum"].Values<string>().Contains("set_spawns"));
+        }
+
+        [Test]
+        public void ScriptExpiryIsBoundedAndNeverRequiresSourceChanges()
+        {
+            var now=new DateTime(2026,12,6,0,0,0,DateTimeKind.Utc);
+            Assert.IsFalse(ScriptImports.Expired(now.AddSeconds(-29).ToString("o"),now,30));
+            Assert.IsTrue(ScriptImports.Expired(now.AddSeconds(-30).ToString("o"),now,30));
+            Assert.IsTrue(ScriptImports.Expired("invalid",now,30));
+            Assert.IsFalse(ScriptImports.Expired(now.AddSeconds(-59).ToString("o"),now,60));
+            Assert.IsTrue(ScriptImports.Expired(now.AddSeconds(-60).ToString("o"),now,60));
+        }
+
+        [Test]
         public void LightingDescriptionPointsToEnvironmentBake()
         {
             var lighting = ToolCatalog.Describe().OfType<JObject>().Single(t => t.Value<string>("name") == "lighting");

@@ -119,14 +119,35 @@ namespace TimingPlanet.ProjectBridge
             var material=pipeline!=null?pipeline.defaultMaterial:AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
             if(!UsableMaterial(material))throw new InvalidOperationException("No supported default material; supply material_path explicitly");return material;
         }
+        static void ApplyArchPivot(Component c,JObject a)
+        {
+            // ProBuilder 5.2 GenerateArch creates its radial profile around world XY zero,
+            // then moves its pivot while preserving the generated world geometry.
+            // Verify the invariant rather than assuming a different package version behaves identically.
+            float radius=Number(a,"radius",1,0.002f,500);
+            float inner=radius-Number(a,"thickness",radius/4,0.001f,radius-0.001f);
+            float depth=Size(a).z;
+            var world=Positions(c).Select(v=>c.transform.TransformPoint(v)).ToArray();
+            float tolerance=Mathf.Max(0.0001f,radius*0.0001f);
+            if(world.Length==0||world.Any(v=>{
+                float radial=Mathf.Sqrt(v.x*v.x+v.y*v.y);
+                return Mathf.Min(Mathf.Abs(radial-radius),Mathf.Abs(radial-inner))>tolerance ||
+                    Mathf.Min(Mathf.Abs(v.z),Mathf.Abs(v.z-depth))>Mathf.Max(0.0001f,depth*0.0001f);
+            }))throw new InvalidOperationException("Installed ProBuilder arch geometry differs from the verified radial profile; use bounds_center instead");
+            var center=new Vector3(0,0,depth/2);
+            Set(c,"positions",world.Select(v=>v-center).ToArray());
+            c.transform.position=center;
+        }
         static JObject Create(JObject a)
         {
             ToolCatalog.Write();int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;
             if(parent!=null&&parent.gameObject.scene!=SceneManager.GetActiveScene())throw new ArgumentException("Parent must belong to active scene");
             var pos=Vector(a,"position",Vector3.zero);var rot=Vector(a,"rotation",Vector3.zero);var scale=Vector(a,"scale",Vector3.one);
+            string pivotMode=a.Value<string>("pivot_mode")??"bounds_center";
+            if(pivotMode=="arc_center"&&ToolCatalog.Required(a,"shape")!="arch")throw new ArgumentException("arc_center is only supported for arch shapes");
             Material mat=ShapeMaterial(a,"material_path");
             string name=ToolCatalog.CreationName(a.Value<string>("name")??a.Value<string>("shape")??"ProBuilder Mesh",parent,a);
-            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);Rebuild(c);var result=Info(c);string shape=ToolCatalog.Required(a,"shape");result["dimension_contract"]=shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
+            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");if(pivotMode=="arc_center")ApplyArchPivot(c,a);go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);Rebuild(c);var result=Info(c);string shape=ToolCatalog.Required(a,"shape");result["pivot_mode"]=pivotMode;result["dimension_contract"]=shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
         }
         // Interior dimensions, floor top at Y=0; wall thickness extends outward.
         static JObject Room(JObject a)

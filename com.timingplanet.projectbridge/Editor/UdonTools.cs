@@ -42,7 +42,7 @@ namespace TimingPlanet.ProjectBridge
             string path = ToolCatalog.Required(a, "path");
             if (action == "status") return ScriptImports.Status(path);
             bool write = action != "read"; string full = Resolve(path, write);
-            if (action == "reimport") { ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits in Control Center"); if (!File.Exists(full)) throw new ArgumentException("Script not found on disk"); return ScriptImports.Enqueue(path); }
+            if (action == "reimport") { ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits in Control Center"); if (!File.Exists(full)) throw new ArgumentException("Script not found on disk"); return ScriptImports.Enqueue(path, true); }
             if (action == "read") { if (!File.Exists(full)) throw new ArgumentException("Script not found"); if (new FileInfo(full).Length > 524288) throw new ArgumentException("Script too large"); var bytes = File.ReadAllBytes(full); using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true)) return new JObject { ["path"] = path, ["source"] = reader.ReadToEnd(), ["sha256"] = Hash(bytes) }; }
             ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits explicitly in Project Bridge Control Center."); if (VrchatTools.FindType("UdonSharp.UdonSharpBehaviour") == null) throw new InvalidOperationException("UdonSharp is not installed");
             string source = a.Value<string>("source");

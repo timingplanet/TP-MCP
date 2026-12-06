@@ -67,7 +67,7 @@ namespace TimingPlanet.ProjectBridge
             if (action == "assign") return Atomic("Bridge assign material", () => {
                 var r = ToolCatalog.FindComponent(a.Value<int>("id")) as Renderer; if (r == null) throw new ArgumentException("Renderer component ID required");
                 var materials = r.sharedMaterials; int slot = a.Value<int?>("slot") ?? 0; if (slot < 0 || slot >= materials.Length) throw new ArgumentException("Material slot out of range");
-                Undo.RecordObject(r,"Assign material"); materials[slot] = m; r.sharedMaterials = materials; Dirty(r); return ToolCatalog.ComponentInfo(r);
+                Undo.RecordObject(r,"Assign material"); materials[slot] = m; r.sharedMaterials = materials; Dirty(r); var result=ToolCatalog.ComponentMutationResult(r,a);result["slot"]=slot;result["material_path"]=AssetDatabase.GetAssetPath(m);return result;
             });
             return Atomic("Bridge edit material", () => {
                 string key = ToolCatalog.Required(a,"property"); if (!m.HasProperty(key)) throw new ArgumentException("Shader property not found");

@@ -18,7 +18,14 @@ namespace TimingPlanet.ProjectBridge
         }
         private static IEnumerable<Component> Components() => ToolCatalog.Objects().SelectMany(go => go.GetComponents<Component>()).Where(c => c != null);
         private static bool Named(Component c, params string[] names) => names.Contains(c.GetType().Name);
-        private static bool Descriptor(Component c) => Named(c, "VRCSceneDescriptor", "VRC_SceneDescriptor");
+        internal static bool IsWorldDescriptor(Component c)
+        {
+            if(c==null)return false;
+            for(var type=c.GetType();type!=null;type=type.BaseType)
+                if(type.FullName=="VRC.SDK3.Components.VRCSceneDescriptor"||type.FullName=="VRC.SDKBase.VRC_SceneDescriptor")return true;
+            return false;
+        }
+        private static bool Descriptor(Component c) => IsWorldDescriptor(c);
         private static bool AvatarDescriptor(Component c) => Named(c, "VRCAvatarDescriptor");
         private static JObject Summary(Component c) => new JObject { ["id"] = c.GetInstanceID(), ["object_id"] = c.gameObject.GetInstanceID(), ["name"] = c.gameObject.name, ["type"] = c.GetType().FullName };
         private static JObject WorldDescriptor(Component c)
@@ -31,6 +38,7 @@ namespace TimingPlanet.ProjectBridge
         {
             var all = Components().ToArray(); var descriptors = all.Where(Descriptor).ToArray();
             if (action == "inspect") return new JObject { ["descriptors"] = new JArray(descriptors.Select(WorldDescriptor)), ["mirrors"] = new JArray(all.Where(c => Named(c, "VRCMirrorReflection", "VRC_MirrorReflection")).Take(300).Select(Summary)), ["pickups"] = new JArray(all.Where(c => Named(c, "VRCPickup", "VRC_Pickup")).Take(300).Select(Summary)), ["udon_behaviours"] = new JArray(all.Where(c => Named(c, "UdonBehaviour")).Take(300).Select(Summary)), ["object_syncs"] = new JArray(all.Where(c => Named(c, "VRCObjectSync")).Take(300).Select(Summary)), ["event_systems"] = new JArray(all.Where(c=>c.GetType().FullName=="UnityEngine.EventSystems.EventSystem").Select(Summary)), ["warnings"] = new JArray((descriptors.Length == 1 ? new string[0] : new[] { "Expected one world descriptor in active scene; found " + descriptors.Length }).Concat(all.Count(c=>c.GetType().FullName=="UnityEngine.EventSystems.EventSystem" && c.gameObject.activeInHierarchy && c is Behaviour b && b.enabled)>1 ? new[]{"Multiple enabled EventSystems in active scene; inspect before removing one."}:new string[0])) };
+            if(action=="set_spawns")return WorldOps.SetSpawns(a);
             ToolCatalog.Write();
             var pos = a["position"] == null ? Vector3.zero : ToolCatalog.Vector(a["position"]); var rot = a["rotation"] == null ? Vector3.zero : ToolCatalog.Vector(a["rotation"]);
             if (action == "add_spawn")
@@ -42,7 +50,7 @@ namespace TimingPlanet.ProjectBridge
                 if (d == null || !Descriptor(d) || d.gameObject.scene != UnityEngine.SceneManagement.SceneManager.GetActiveScene()) throw new ArgumentException("Provide a world descriptor component ID from the active scene");
                 var so = new SerializedObject(d); var spawns = so.FindProperty("spawns"); if (spawns == null || !spawns.isArray) throw new InvalidOperationException("SDK spawn property not supported; nothing changed");
                 Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName("Bridge add world spawn");
-                try { var go = new GameObject(ToolCatalog.CreationName(a.Value<string>("name") ?? "Spawn Point",spawnParent,a)); Undo.RegisterCreatedObjectUndo(go, "Create spawn"); if(spawnParent!=null)Undo.SetTransformParent(go.transform,spawnParent,"Parent spawn"); ToolCatalog.Place(go.transform,pos,rot,a); go.transform.localScale=Vector3.one; int index = spawns.arraySize; spawns.InsertArrayElementAtIndex(index); var slot = spawns.GetArrayElementAtIndex(index); if (slot.propertyType != SerializedPropertyType.ObjectReference) throw new InvalidOperationException("Unexpected SDK spawn field type"); slot.objectReferenceValue = go.transform; if (slot.objectReferenceValue != go.transform) throw new InvalidOperationException("SDK rejected spawn reference"); so.ApplyModifiedProperties(); PrefabUtility.RecordPrefabInstancePropertyModifications(d); EditorSceneManager.MarkSceneDirty(d.gameObject.scene); Undo.CollapseUndoOperations(group); return WorldDescriptor(d); }
+                try { var go = new GameObject(ToolCatalog.CreationName(a.Value<string>("name") ?? "Spawn Point",spawnParent,a)); Undo.RegisterCreatedObjectUndo(go, "Create spawn"); if(spawnParent!=null)Undo.SetTransformParent(go.transform,spawnParent,"Parent spawn"); ToolCatalog.Place(go.transform,pos,rot,a); go.transform.localScale=Vector3.one; var existing=Enumerable.Range(0,spawns.arraySize).Select(i=>spawns.GetArrayElementAtIndex(i).objectReferenceValue as Transform); WorldOps.WriteSpawnArray(d,existing.Concat(new[]{go.transform}).ToArray()); Undo.CollapseUndoOperations(group); return WorldDescriptor(d); }
                 catch { Undo.RevertAllDownToGroup(group); throw; }
             }
             var parent = a["parent_id"] == null ? null : ToolCatalog.FindObject(a.Value<int>("parent_id")).transform;

@@ -461,3 +461,12 @@ assert "EditorWake.RequestDeferred()" in logs and "PumpExplicit()" in logs
 assert "EditorApplication.QueuePlayerLoopUpdate()" in server and "pumpingDeferred" in server
 assert "DeferredTimer.Change(250, Timeout.Infinite)" in wake and "StopDeferred()" in server
 assert "ClaudeDesktopWindowsPath" in (pkg/"Editor/ClientConfig.cs").read_text(encoding="utf-8")
+
+# Astral workflow regressions: strict schemas, narrow spawn writes, explicit script retry and arch pivot.
+assert "explicitRetry" in imports and "compile_timeout" in imports and "pending=true; EditorWake.RequestDeferred()" in imports
+assert "ScriptImports.Enqueue(path, true)" in (pkg/"Editor/UdonTools.cs").read_text(encoding="utf-8")
+assert "WriteSpawnArray" in world and "Undo.RegisterCompleteObjectUndo(descriptor" in world and "SDK rejected spawn reference at index" in world
+assert "Protected field" in catalog and "Use vrchat_world.set_spawns or world_network.set_spawns" in catalog
+assert "ApplyArchPivot" in pb and "arc_center" in pb and "bounds_center" in pb
+assert "ComponentMutationResult" in catalog and "response_detail" in catalog and "ComponentSummary" in catalog
+assert "deferredCursor" in server

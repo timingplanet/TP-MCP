@@ -266,6 +266,7 @@ namespace TimingPlanet.ProjectBridge
             DrainQueue("update");
         }
         private static bool pumpingDeferred;
+        private static int deferredCursor;
         private static void PumpDeferred()
         {
             if (shuttingDown || draining || pumpingDeferred) return;
@@ -277,9 +278,13 @@ namespace TimingPlanet.ProjectBridge
                 EditorApplication.QueuePlayerLoopUpdate();
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending) return;
                 // One deferred operation at a time, outside RPC dispatch. Recheck on the next wake.
-                if (ScriptImports.NeedsPump) ScriptImports.Pump();
-                else if (BridgeLogs.NeedsPump) BridgeLogs.PumpExplicit();
-                else PolyHavenOps.Pump();
+                for(int i=0;i<3;i++)
+                {
+                    int next=deferredCursor; deferredCursor=(deferredCursor+1)%3;
+                    if(next==0&&ScriptImports.NeedsPump){ScriptImports.Pump();break;}
+                    if(next==1&&BridgeLogs.NeedsPump){BridgeLogs.PumpExplicit();break;}
+                    if(next==2&&PolyHavenOps.NeedsPump){PolyHavenOps.Pump();break;}
+                }
             }
             catch (Exception e) { Debug.LogException(e); }
             finally { pumpingDeferred = false; }
