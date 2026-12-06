@@ -114,3 +114,7 @@ Unity EditMode reported one known failing case in CatalogTests.BakeryObservation
 ## Stable promotion decision
 
 The maintainer reports all TimingPlanet tests green in Unity Test Runner after applying the single corrected CatalogTests.cs expectation from 7fd1497. No exact test count was supplied; do not invent one. The runtime on which live RC checks passed is unchanged by that fixture correction. The previous RC smoke and live evidence are recorded above; unrelated Light Volumes test failures are not evidence of a TP-MCP defect. Stable 1.0.0 candidate changes package/server version only relative to the corrected RC package tree. Require exact final CI and local compile/wire smoke, then maintainer publication and verified stable VCC installation. No claim of additional live evidence before those results.
+
+## Maintainer-approved 1.0.0 release
+
+The maintainer explicitly requested publication without another stable-version smoke test following successful RC tests and stable CI. Approved source a70078a215aee175666f088ed9c930cf10c2ddc7, CI run 47604622419, artifact 15968242889, ZIP SHA-256 0134712d501a914c50b4852b536f63b4fdfc68195bb064ec2320ccb1b0372cad. The one-time workflow verifies these exact bytes and uploaded assets before publishing. No further live smoke pass is claimed. Stable VCC hosting and installation remain pending until confirmed.

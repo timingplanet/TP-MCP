@@ -33,3 +33,7 @@ See [Install and troubleshoot](docs/INSTALL.md). Back up and close Unity before 
 Updates page reads public GitHub releases (up to 100, displays 20), excludes drafts and requires expected ZIP name. All 0.x count as previews; enable Include preview releases. Optional dashboard-only hourly checks while open and idle; manual requests have a 15-second throttle. No request by default. Failure is unavailable, not up-to-date. No credentials, automatic download/install, VCC mutation or live overwrite. Checksum comparison is not a signature.
 
 References: https://docs.github.com/en/rest/releases/releases ; https://vcc.docs.vrchat.com/guides/community-repositories/ ; https://vcc.docs.vrchat.com/vpm/packages/ ; https://vcc.docs.vrchat.com/vpm/repos/ .
+
+## Approved 1.0.0 publication exception
+
+The maintainer approved release without another stable-version smoke after successful RC live qualification and final stable CI. `.github/workflows/publish-approved-1.0.0.yml` is a one-time workflow triggered only by a main push changing that file, pinned to the approved source, CI run and ZIP digest. It rejects existing releases/tags, verifies the draft assets before publishing, and generates a verified stable listing proposal from the public package. Do not repurpose it for other versions. The stable feed requires committing the verified proposal and confirming Pages deployment separately.
