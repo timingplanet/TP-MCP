@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.0.0 — Stable release candidate (unpublished)
+## 1.0.0-rc.1 — Release candidate (unpublished)
 
 - Promote the 0.22.4 test compatibility fix into the first stable candidate, with the accepted 0.22.3 Control Center and all 35 MCP groups.
 - Add approved public package author contact and correct VCC repository labels.
-- Prepare a checksum-gated stable draft; require live qualification before publication.
+- Prepare an exact-CI prerelease draft for final VCC and Unity testing; stable promotion follows successful qualification.
 
 ## 0.22.4 — Unity test compatibility (unpublished)
 

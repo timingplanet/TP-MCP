@@ -98,3 +98,7 @@ Maintainer confirmed VCC recognizes the hosted preview feed, then reported Unity
 ## 1.0.0 direct stable candidate
 
 0.22.4 source a40cf229 passed Windows and Linux CI (47595321731); it has not been installed live. The maintainer requested skipping another preview and moving directly to a 1.0.0 candidate. The candidate includes the test compatibility fix, version and approved public author metadata, and corrected VCC link wording. No new tools or runtime mutation paths. Require exact candidate CI, Unity compilation, focused live smoke and EditMode qualification where available before release approval. Remaining optional lifecycle and migration coverage is not claimed as passed. Stable VCC listing remains unpublished until exact public release verification.
+
+## 1.0.0-rc.1 qualification checkpoint
+
+Maintainer clarified that an actual prerelease RC should precede final 1.0.0. The previous unpublished stable-version source failed packaging tests because the test fixtures assumed a preview manifest (47595906660). The RC corrects the package/server version, makes the release packaging tests channel-aware, and prepares a prerelease-only draft. No existing release or index changed. Final VCC install, Unity compilation/EditMode and live smoke remain pending. Stable publication must follow actual RC evidence.
