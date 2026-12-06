@@ -86,3 +86,7 @@ The verified listing proposal now rejects Windows device names, invalid path cha
 The maintainer's December 5, 2026 read-only smoke on 0.22.3 reported PASS for all 35 built-ins, live catalog, health, optional lighting inspection, Origin/token/method/media type/UTF-8/JSON rejection. Main 6f1ef0c passed Windows and Ubuntu CI (47590997448), and the published 0.22.3 ZIP digest matches the tested ZIP: 17d617f4565962ef7a0bb72e3eae7a0bda4d98bf806c665ce127214450fae93b. Maintainer accepted the UI as sufficient for preview. Both 0.21.0 and 0.22.3 are public prereleases; 0.21.0 did not receive the separate exact-package live smoke. Do not conflate preview publication with stable qualification. See [1.0 acceptance plan](docs/1.0-ACCEPTANCE.md). No published ZIP or Unity source is changed by the VCC proposal workflow.
 
 The maintainer approved the public VCC author contact on December 5, 2026; both listing workflows now read the tracked contact file. Preview distribution still requires the verified proposal and actual Pages/VCC qualification. Published package bytes remain unchanged.
+
+## Preview listing verification
+
+Workflow 47594162832 passed: all three published ZIPs were verified and the combined proposal artifact SHA-256 was checked independently. The committed preview JSON is byte-identical to the proposal (SHA-256 c07b14b9e60802e587bfceba39af467cde7667302e046a4ee4df01acff949ef1). No stable listing or release package changes. Public Pages response and live VCC install/upgrade/rollback remain to be qualified.

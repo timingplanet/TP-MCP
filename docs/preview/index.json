@@ -1,0 +1,87 @@
+{
+  "name": "TimingPlanet - TP-MCP (Preview)",
+  "id": "com.timingplanet.projectbridge.repository.preview",
+  "url": "https://timingplanet.github.io/TP-MCP/preview/index.json",
+  "author": "eternalvalleynetwork@gmail.com",
+  "packages": {
+    "com.timingplanet.projectbridge": {
+      "versions": {
+        "0.20.1": {
+          "name": "com.timingplanet.projectbridge",
+          "version": "0.20.1",
+          "displayName": "TP-MCP - Unity & VRChat",
+          "description": "Local AI-assisted VRChat world and avatar editing for Unity.",
+          "unity": "2022.3",
+          "author": {
+            "name": "TimingPlanet",
+            "email": "eternalvalleynetwork@gmail.com"
+          },
+          "license": "MIT",
+          "dependencies": {
+            "com.unity.nuget.newtonsoft-json": "3.0.2"
+          },
+          "keywords": [
+            "vrchat",
+            "mcp",
+            "editor",
+            "udonsharp"
+          ],
+          "vpmDependencies": {},
+          "url": "https://github.com/TimingPlanet/TP-MCP/releases/download/v0.20.1/com.timingplanet.projectbridge-0.20.1.zip",
+          "zipSHA256": "277bb870ceb8e36de288286fcb26f34a20280b8b82b1dfae3897bf5933bbe932",
+          "changelogUrl": "https://github.com/timingplanet/TP-MCP/releases/tag/v0.20.1"
+        },
+        "0.21.0": {
+          "name": "com.timingplanet.projectbridge",
+          "version": "0.21.0",
+          "displayName": "TP-MCP - Unity & VRChat",
+          "description": "Local AI-assisted VRChat world and avatar editing for Unity.",
+          "unity": "2022.3",
+          "author": {
+            "name": "TimingPlanet",
+            "email": "eternalvalleynetwork@gmail.com"
+          },
+          "license": "MIT",
+          "dependencies": {
+            "com.unity.nuget.newtonsoft-json": "3.0.2"
+          },
+          "keywords": [
+            "vrchat",
+            "mcp",
+            "editor",
+            "udonsharp"
+          ],
+          "vpmDependencies": {},
+          "url": "https://github.com/TimingPlanet/TP-MCP/releases/download/v0.21.0/com.timingplanet.projectbridge-0.21.0.zip",
+          "zipSHA256": "0c4ec0c0606db02150293ad6275a425708270c8a392ed3ae967618a7a93aff39",
+          "changelogUrl": "https://github.com/timingplanet/TP-MCP/releases/tag/v0.21.0"
+        },
+        "0.22.3": {
+          "name": "com.timingplanet.projectbridge",
+          "version": "0.22.3",
+          "displayName": "TP-MCP - Unity & VRChat",
+          "description": "Local AI-assisted VRChat world and avatar editing for Unity.",
+          "unity": "2022.3",
+          "author": {
+            "name": "TimingPlanet",
+            "email": "eternalvalleynetwork@gmail.com"
+          },
+          "license": "MIT",
+          "dependencies": {
+            "com.unity.nuget.newtonsoft-json": "3.0.2"
+          },
+          "keywords": [
+            "vrchat",
+            "mcp",
+            "editor",
+            "udonsharp"
+          ],
+          "vpmDependencies": {},
+          "url": "https://github.com/TimingPlanet/TP-MCP/releases/download/v0.22.3/com.timingplanet.projectbridge-0.22.3.zip",
+          "zipSHA256": "17d617f4565962ef7a0bb72e3eae7a0bda4d98bf806c665ce127214450fae93b",
+          "changelogUrl": "https://github.com/timingplanet/TP-MCP/releases/tag/v0.22.3"
+        }
+      }
+    }
+  }
+}
