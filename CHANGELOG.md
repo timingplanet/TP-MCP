@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4-dev.2 — AI authoring qualification candidate
+
+- Fix scalar text scale in bulk preflight, bound dense mesh work across a build, return compact mesh-collider results, and create transient capture cameras with hide flags at construction.
+- Add regression coverage for text scale, aggregate mesh limits and emission keywords. Unity compilation and live qualification remain required; no stable release/listing update.
+
 ## 1.0.4-dev.1 — AI-first authoring (unpublished development checkpoint)
 
 - Add author.build/validate: shared defaults, symbolic parents, linear/radial/grid/point patterns, grouped Undo and compact results for up to 256 scene objects. Existing batch supports validation and continuation.

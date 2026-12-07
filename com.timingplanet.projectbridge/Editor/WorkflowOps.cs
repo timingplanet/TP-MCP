@@ -117,7 +117,7 @@ namespace TimingPlanet.ProjectBridge
             bool keepGoing=a.Value<string>("on_error")=="continue";string detail=a.Value<string>("response_detail")??"compact";
             var plan=new List<AuthorItem>();var errors=new JArray();var declared=new HashSet<string>(StringComparer.Ordinal);
             var paths=ToolCatalog.Objects().ToLookup(ToolCatalog.HierarchyPath,StringComparer.Ordinal);
-            int expanded=0;
+            int expanded=0;long meshWork=0;
             for(int i=0;i<items.Count;i++)
             {
                 try
@@ -177,7 +177,16 @@ namespace TimingPlanet.ProjectBridge
                         ToolCatalog.ValidateBuiltInCall(tool,item);
                         if(item["position"]!=null)ToolCatalog.Vector(item["position"]);
                         if(item["rotation"]!=null)ToolCatalog.Vector(item["rotation"]);
-                        if(item["scale"]!=null)ToolCatalog.Vector(item["scale"]);
+                        if(item["scale"]!=null)
+                        {
+                            if(tool=="world_ui"){if(EditorOps.Number(item["scale"])<=0)throw new ArgumentException("Text scale must be positive");}
+                            else ToolCatalog.Vector(item["scale"]);
+                        }
+                        if(tool=="probuilder")
+                        {
+                            meshWork+=ProBuilderOps.EstimateCreationWork(item);
+                            if(meshWork>500000)throw new InvalidOperationException("Build exceeds the 500000-unit generated mesh work budget; split complex geometry into smaller builds");
+                        }
                         if(item["material_path"]!=null)EditorOps.Load<Material>(item,"material_path");
                         if(tool=="prefab"){var asset=EditorOps.Load<GameObject>(item,"path");if(!PrefabUtility.IsPartOfPrefabAsset(asset))throw new ArgumentException("Prefab asset required");}
                         pending.Add(new AuthorItem{Index=i,PatternIndex=j,Tool=tool,Args=item,Reference=key,ParentReference=parentRef});
@@ -187,7 +196,7 @@ namespace TimingPlanet.ProjectBridge
                 catch(Exception e){errors.Add(AuthorError(i,-1,"INVALID_ARGUMENT",e.GetBaseException().Message));}
             }
             // Enforce the global limit even in continue mode; never execute an oversized plan.
-            if(expanded>256)return new JObject{["ok"]=false,["created"]=0,["errors"]=errors,["note"]="Expanded object limit exceeded; no mutations performed."};
+            if(expanded>256||meshWork>500000)return new JObject{["ok"]=false,["created"]=0,["errors"]=errors,["note"]="Expanded object or mesh work limit exceeded; no mutations performed."};
             if(validate||(!keepGoing&&errors.Count>0))return new JObject{["ok"]=errors.Count==0,["validated"]=plan.Count,["created"]=0,["errors"]=errors,["note"]="Preflight only; no mutations performed. Runtime constraints are checked on execution."};
             ToolCatalog.Write();string label=a.Value<string>("undo_group")??"TP-MCP author build";if(label.Length>120)throw new ArgumentException("undo_group max length is 120");
             Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(label);
@@ -228,7 +237,7 @@ namespace TimingPlanet.ProjectBridge
             float fov=a["field_of_view"]==null?(source==null?60:source.fieldOfView):EditorOps.Number(a["field_of_view"]);if(fov<1||fov>179)throw new ArgumentException("field_of_view must be 1–179");
             int width=Mathf.Clamp(a.Value<int?>("width")??960,128,1600),height=Mathf.Clamp(a.Value<int?>("height")??540,128,1200);
             GameObject temporary=null;Camera camera=source;RenderTexture target=null;var oldActive=RenderTexture.active;RenderTexture oldTarget=null;Texture2D image=null;
-            try {if(posed){temporary=new GameObject("TP-MCP capture",typeof(Camera));temporary.hideFlags=HideFlags.HideAndDontSave;camera=temporary.GetComponent<Camera>();if(source!=null)camera.CopyFrom(source);camera.enabled=false;camera.transform.SetPositionAndRotation(position,rotation);if(a["field_of_view"]!=null){camera.orthographic=false;camera.fieldOfView=fov;}}target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);oldTarget=camera.targetTexture;camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=posed?"temporary_pose":a["id"]==null?"scene_view_camera":"explicit_camera",["note"]=a["id"]==null?"Scene view camera render; editor overlays and gizmos may be absent.":"Explicit camera render, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
+            try {if(posed){temporary=EditorUtility.CreateGameObjectWithHideFlags("TP-MCP capture",HideFlags.HideAndDontSave,typeof(Camera));camera=temporary.GetComponent<Camera>();if(source!=null)camera.CopyFrom(source);camera.enabled=false;camera.transform.SetPositionAndRotation(position,rotation);if(a["field_of_view"]!=null){camera.orthographic=false;camera.fieldOfView=fov;}}target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);oldTarget=camera.targetTexture;camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=posed?"temporary_pose":a["id"]==null?"scene_view_camera":"explicit_camera",["note"]=a["id"]==null?"Scene view camera render; editor overlays and gizmos may be absent.":"Explicit camera render, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
             finally{if(camera!=null&&target!=null)camera.targetTexture=oldTarget;RenderTexture.active=oldActive;if(target!=null)RenderTexture.ReleaseTemporary(target);if(image!=null)Object.DestroyImmediate(image);if(temporary!=null)Object.DestroyImmediate(temporary);}
         }
         static JObject Text3D(JObject a)

@@ -303,6 +303,28 @@ namespace TimingPlanet.ProjectBridge
             }
             Set(c,"textures",values);
         }
+        // Conservative workload estimate for bulk creation, not a final vertex count.
+        internal static long EstimateCreationWork(JObject a)
+        {
+            string shape=ToolCatalog.Required(a,"shape");long work;
+            switch(shape)
+            {
+                case "hemisphere":work=4L*Count(a,"segments",32,3,64)*Count(a,"rings",12,2,32)*(a.Value<string>("faces")=="both"?2:1);break;
+                case "lathe":work=4L*Count(a,"segments",32,3,64)*Math.Max(1,((a["profile"] as JArray)?.Count??64)-1)*(a.Value<string>("faces")=="both"?2:1);break;
+                case "sweep":work=4L*((a["profile"] as JArray)?.Count??64)*Math.Max(1,((a["path_points"] as JArray)?.Count??64)-1)+128;break;
+                case "loft":
+                    var sections=a["sections"] as JArray;int stations=sections?.Count??64;
+                    int points=sections!=null&&sections.Count>0&&sections[0] is JArray first?first.Count:64;
+                    work=4L*points*Math.Max(1,stations-1)+128;break;
+                case "plane":long cuts=Count(a,"cuts",0,0,32)+2;work=4*cuts*cuts;break;
+                case "cylinder":case "pipe":work=8L*Count(a,"segments",16,3,64)*(Count(a,"cuts",0,0,32)+3)*(shape=="pipe"?2:1);break;
+                case "cone":case "arch":work=24L*Count(a,"segments",16,3,64);break;
+                case "stairs":work=32L*Count(a,"segments",8,1,64);break;
+                case "icosphere":work=60L<<(2*Count(a,"cuts",1,0,3));break;
+                default:work=64;break;
+            }
+            return a["bevel_width"]==null?work:work*4;
+        }
         static Component Generate(JObject a)
         {
             var shape=ToolCatalog.Required(a,"shape");if(shape=="hemisphere"||shape=="lathe")return Revolved(a,shape);if(shape=="sweep"||shape=="loft")return Swept(a,shape);var size=Size(a);var pivot=EnumValue("PivotLocation","Center");var generator=Need("ShapeGenerator");object[] args;string method;
@@ -432,7 +454,7 @@ namespace TimingPlanet.ProjectBridge
                     case "select_vertices":Call(mesh,"SetSelectedVertices",vertices);SelectionActive(mesh);return Info(mesh);
                     case "clear_selection":Call(mesh,"SetSelectedVertices",Array.Empty<int>());return Info(mesh);
                     case "rebuild":break;
-                    case "mesh_collider":{var filter=mesh.GetComponent<MeshFilter>();if(filter==null||filter.sharedMesh==null)throw new InvalidOperationException("No generated mesh");if(a.Value<bool?>("convex")==true&&faces.Sum(f=>Indices(f).Length/3)>255)throw new ArgumentException("Convex collider may exceed Unity triangle limit; simplify the mesh first");var collider=mesh.GetComponent<MeshCollider>();if(collider==null)collider=Undo.AddComponent<MeshCollider>(mesh.gameObject);if(collider==null)throw new InvalidOperationException("Collider creation failed");Undo.RecordObject(collider,"Configure mesh collider");collider.sharedMesh=filter.sharedMesh;collider.convex=a.Value<bool?>("convex")??false;EditorOps.Dirty(collider);return Info(mesh);}
+                    case "mesh_collider":{var filter=mesh.GetComponent<MeshFilter>();if(filter==null||filter.sharedMesh==null)throw new InvalidOperationException("No generated mesh");if(a.Value<bool?>("convex")==true&&faces.Sum(f=>Indices(f).Length/3)>255)throw new ArgumentException("Convex collider may exceed Unity triangle limit; simplify the mesh first");var collider=mesh.GetComponent<MeshCollider>();if(collider==null)collider=Undo.AddComponent<MeshCollider>(mesh.gameObject);if(collider==null)throw new InvalidOperationException("Collider creation failed");Undo.RecordObject(collider,"Configure mesh collider");collider.sharedMesh=filter.sharedMesh;collider.convex=a.Value<bool?>("convex")??false;EditorOps.Dirty(collider);return MutationInfo(mesh,a);}
                     default:throw new ArgumentException("Unknown ProBuilder action");
                 }
                 Rebuild(mesh);var info=MutationInfo(mesh,a);if(new[]{"bevel_edges","bridge_edges","connect_edges","connect_faces"}.Contains(action)&&info.Value<string>("revision")==a.Value<string>("expected_revision"))throw new InvalidOperationException("Topology edit produced no observable change");return info;

@@ -5,7 +5,7 @@ param(
     [switch]$IncludeTMP,
     [string]$FontPath,
     [string]$ReportPath,
-    [string]$ExpectedVersion = '1.0.4-dev.1'
+    [string]$ExpectedVersion = '1.0.4-dev.2'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $DisposableSceneMutation) { throw 'Explicit -DisposableSceneMutation required. Never run against Astral or production data.' }
@@ -115,10 +115,10 @@ try {
     $removed=(Call 'component' @{action='remove';id=$collider.id;confirm=$true;expected_domain=$domain}).data
     Require ([bool]$removed.removed) 'Collider removal failed'
     if($IncludeTMP){
-        $textArgs=@{action='text_3d';name='QA_Sign';text='TP-MCP QA';parent_path=$rootName;font_size=3;expected_domain=$domain}
+        $textArgs=@{kind='text';name='QA_Sign';text='TP-MCP QA';parent=$rootName;font_size=3;scale=0.25;ref='sign'}
         if($FontPath){$textArgs.font_path=$FontPath}
-        $text=(Call 'world_ui' $textArgs 'text_3d').data
-        Require ([bool]$text.component_id) 'TMP creation failed'
+        $text=(Call 'author' @{action='build';items=@($textArgs);response_detail='full';expected_domain=$domain} 'text_3d').data
+        Require ([bool]$text.refs.sign) 'TMP creation failed'
     }
     $capture=Call 'capture' @{position=@(10,6,-10);look_at=@(10,1,10);field_of_view=65;width=640;height=360;expected_domain=$domain} 'posed_capture'
     Require (@($capture.rpc.result.content | Where-Object { $_.type -eq 'image' }).Count -eq 1) 'Posed capture produced no image'

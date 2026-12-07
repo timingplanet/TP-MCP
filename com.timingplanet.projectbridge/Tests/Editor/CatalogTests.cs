@@ -226,6 +226,20 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void BulkTextUsesScalarScaleAndDenseMeshPlansAreBounded()
+        {
+            var text=WorkflowOps.Author(new JObject{["action"]="validate",["items"]=new JArray(new JObject{["kind"]="text",["scale"]=.25,["text"]="QA"})});
+            Assert.IsTrue(text.Value<bool>("ok"),text.ToString());
+            var tooDense=WorkflowOps.Author(new JObject{["action"]="validate",["on_error"]="continue",["items"]=new JArray(new JObject{
+                ["kind"]="probuilder",["shape"]="hemisphere",["segments"]=64,["rings"]=32,["faces"]="both",
+                ["pattern"]=new JObject{["type"]="linear",["count"]=64,["start"]=new JArray(0,0,0),["step"]=new JArray(1,0,0)}
+            })});
+            Assert.IsFalse(tooDense.Value<bool>("ok"));Assert.AreEqual(0,tooDense.Value<int>("created"));
+            Assert.That(tooDense.Value<string>("note"),Does.Contain("mesh work limit"));
+            Assert.Less(ProBuilderOps.EstimateCreationWork(new JObject{["shape"]="cube"})*256,500000);
+        }
+
+        [Test]
         public void StandardMaterialMapsClearAndResyncKeywords()
         {
             var shader=UnityEngine.Shader.Find("Standard");Assert.IsNotNull(shader);
@@ -243,6 +257,11 @@ namespace TimingPlanet.ProjectBridge.Tests
                 EditorOps.ApplyMaterialProperty(material,"_MainTex",new JObject{["tiling"]=new JArray(3,3),["offset"]=new JArray(.25,.5)});
                 Assert.AreEqual(new UnityEngine.Vector2(3,3),material.GetTextureScale("_MainTex"));
                 Assert.AreEqual(new UnityEngine.Vector2(.25f,.5f),material.GetTextureOffset("_MainTex"));
+                material.globalIlluminationFlags=UnityEngine.MaterialGlobalIlluminationFlags.BakedEmissive|UnityEngine.MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+                material.SetColor("_EmissionColor",UnityEngine.Color.white);
+                EditorOps.SyncStandard(material);
+                Assert.IsTrue(material.IsKeywordEnabled("_EMISSION"));
+                Assert.IsTrue((material.globalIlluminationFlags&UnityEngine.MaterialGlobalIlluminationFlags.BakedEmissive)!=0);
                 material.SetFloat("_Mode",3);EditorOps.SyncStandard(material,true);
                 Assert.IsTrue(material.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));Assert.AreEqual(3000,material.renderQueue);Assert.AreEqual(0,material.GetInt("_ZWrite"));
                 material.SetFloat("_Mode",0);EditorOps.SyncStandard(material,true);
