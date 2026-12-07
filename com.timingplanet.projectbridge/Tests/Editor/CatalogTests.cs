@@ -104,6 +104,17 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void CompactPolyHavenResultRetainsDestinationAndWarnings()
+        {
+            var source=new JObject{["destination"]="Assets/Test",["files"]=new JArray(new JObject{["url"]="https://example.invalid/file",["sha256"]="fixture"}),["warnings"]=new JArray("test warning"),["imported_assets"]=new JArray(new JObject{["path"]="Assets/Test/material.mat"})};
+            var compact=PolyHavenOps.CompactDownloadResult(source);
+            Assert.IsNull(compact["files"]);Assert.AreEqual(1,compact.Value<int>("file_count"));
+            Assert.AreEqual("Assets/Test",compact.Value<string>("destination"));
+            Assert.AreEqual("test warning",compact["warnings"][0].Value<string>());
+            Assert.IsNotNull(compact["imported_assets"]);Assert.IsNotNull(source["files"]);
+        }
+
+        [Test]
         public void SketchfabDownloadUsesPersonalTokenByDefault()
         {
             Assert.AreEqual("personal_token",SketchfabOps.SelectDownloadAuth(null,true,true));

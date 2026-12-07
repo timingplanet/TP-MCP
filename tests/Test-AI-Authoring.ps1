@@ -82,8 +82,16 @@ try {
     Require ($native.data.created -eq 25 -and $native.data.ok) 'Native build failed'
     Require ($native.metrics.response_bytes -lt 2000) 'Native compact result exceeds 2 KB goal'
     $paths=@();for($i=0;$i -lt 11;$i++){$paths+=($rootName+'/Native_'+$i.ToString('D2'))}
+    $lookupCalls=@()
+    foreach($path in $paths){$lookupCalls+=@{tool='scene';arguments=@{action='find';query=$path;exact=$true;response_detail='full';limit=2}}}
+    $legacyLookup=Call 'batch' @{calls=$lookupCalls;expected_domain=$domain} 'lookup11_full'
+    Require ($legacyLookup.data.completed -eq 11) 'Full lookup baseline failed'
+    foreach($entry in $legacyLookup.data.results){Require (@($entry.result.objects).Count -eq 1) 'Full lookup must identify exactly one object'}
     $resolved=(Call 'scene' @{action='resolve';paths=$paths;expected_domain=$domain} 'resolve11').data
     Require (@($resolved.results | Where-Object { $_.id }).Count -eq 11) 'Bulk scene paths did not resolve'
+    for($i=0;$i -lt 11;$i++){Require ($legacyLookup.data.results[$i].result.objects[0].id -eq $resolved.results[$i].id) 'Full and compact lookup identity mismatch'}
+    $colliderMesh=(Call 'probuilder' @{action='mesh_collider';target_path=$paths[0];expected_domain=$domain} 'mesh_collider_no_revision').data
+    Require ([bool]$colliderMesh.object.id) 'Collider-only operation without topology revision failed'
     $detail=(Call 'gameobject' @{action='inspect';target_path=$paths[0];expected_domain=$domain}).data
     Require ($detail.name -eq 'Native_00') 'Exact path target failed'
     $posts=(Call 'author' @{action='build';expected_domain=$domain;defaults=@{kind='probuilder';parent=$rootName;shape='cylinder';radius=0.04;size=@(0.08,1.2,0.08)};items=@(@{name='Post_{i:02}';pattern=@{type='radial';count=24;center=@(0,0,15);radius=7.94}})} 'radial24').data
@@ -96,7 +104,8 @@ try {
         @{shape='hemisphere';name='Dome';radius=2;segments=24;rings=8;faces='both';collider='none'},
         @{shape='lathe';name='Lathe';segments=24;profile=@(@(0.4,0),@(0.7,1),@(0.4,2));collider='none'},
         @{shape='sweep';name='Profile';profile=@(@(0,0),@(1,0),@(1,0.2),@(0.2,0.2),@(0.2,1),@(0,1));path_points=@(@(0,0,0),@(0,0,3));collider='none'},
-        @{shape='cube';name='Bevel';size=@(2,2,2);bevel_width=0.05;uv_tile_m=1;collider='none'}
+        @{shape='cube';name='Bevel';size=@(2,2,2);bevel_width=0.05;uv_tile_m=1;collider='none'},
+        @{shape='cylinder';name='Smooth';radius=1;size=@(2,2,2);segments=24;smoothing_angle=30;collider='none'}
     )
     foreach($shape in $shapes){$shape.action='create';$shape.parent_id=$root;$shape.expected_domain=$domain;$created=Call 'probuilder' $shape ('geometry_'+$shape.name);Require ([bool]$created.data.object.id) "No geometry ID: $($shape.name)"}
     $mesh=(Call 'probuilder' @{action='faces';target_path=($rootName+'/Dome');limit=100;fields=@('center_local','normal_local');expected_domain=$domain} 'faces_projected').data

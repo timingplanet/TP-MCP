@@ -148,8 +148,26 @@ namespace TimingPlanet.ProjectBridge
                 j.Task = null;
             }
         }
-        private static JObject View(Job j) => new JObject { ["job_id"]=j.Id, ["kind"]=j.Kind, ["state"]=j.State,
-            ["credit"]=Credit, ["error"]=j.Error, ["result"]=j.Data?.DeepClone(), ["staged_bytes"]=j.Payload?.Values.Sum(b=>(long)b.Length) ?? 0 };
+        internal static JObject CompactDownloadResult(JObject data)
+        {
+            if(data==null)return null;
+            var result=(JObject)data.DeepClone();
+            if(result["files"] is JArray files){result["file_count"]=files.Count;result.Remove("files");}
+            return result;
+        }
+        private static JObject View(Job j,bool full=false,bool inventory=false)
+        {
+            JObject result=null;
+            if(full||!inventory)
+                result=full||j.Kind!="download"?j.Data?.DeepClone():CompactDownloadResult(j.Data);
+            else if(j.Data!=null)
+            {
+                result=new JObject();
+                foreach(string key in new[]{"asset_id","asset_type","resolution","destination","partial_destination","total_bytes","note","warnings","provenance_path"})
+                    if(j.Data[key]!=null)result[key]=j.Data[key].DeepClone();
+            }
+            return new JObject{["job_id"]=j.Id,["kind"]=j.Kind,["state"]=j.State,["credit"]=Credit,["error"]=j.Error,["result"]=result,["staged_bytes"]=j.Payload?.Values.Sum(b=>(long)b.Length)??0};
+        }
         private static Job Find(JObject a)
         {
             string id = ToolCatalog.Required(a,"job_id");
@@ -170,8 +188,8 @@ namespace TimingPlanet.ProjectBridge
         {
             Poll();
             if(action=="status")return Summary();
-            if(action=="jobs")return new JObject{["credit"]=Credit,["jobs"]=new JArray(Jobs.Select(View))};
-            if(action=="job")return View(Find(a));
+            if(action=="jobs")return new JObject{["credit"]=Credit,["jobs"]=new JArray(Jobs.Select(j=>View(j,a.Value<string>("response_detail")=="full",true)))};
+            if(action=="job")return View(Find(a),a.Value<string>("response_detail")=="full");
             if(action=="discard") { var j=Find(a); if(j.State=="running"||j.State=="import_queued"||j.State=="importing")throw new InvalidOperationException("Wait for the running job to finish."); Jobs.Remove(j); return new JObject{["discarded"]=true,["job_id"]=j.Id}; }
             RequireNetwork();
             if(action=="search")
@@ -208,7 +226,7 @@ namespace TimingPlanet.ProjectBridge
                 var j=Find(a); if(j.Kind!="download"||j.State!="ready"||j.Payload==null)throw new ArgumentException("Use a ready download job ID.");
                 j.State="import_queued"; j.QueuedAt=DateTime.UtcNow;
                 EditorWake.RequestDeferred();
-                return View(j);
+                return View(j,a.Value<string>("response_detail")=="full");
             }
             throw new ArgumentException("Unknown Poly Haven action");
         }
