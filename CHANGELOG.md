@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.10 — Scene identity and collision workflow
+
+- Resolve component actions using exact owning GameObject path/global ID and unique component type. No stale ID auto-replay.
+- Add scene_token and optional expected_scene_token guards; invalidate on scene reopen/close/change and accepted Bakery bake. Keep clean-scene and pending-write guards.
+- Add conservative collider audit and confirmed selected-path mesh collider repair, with exclusions, scope and mesh budgets, grouped Undo.
+- Add exclude_terrain and max_bounds_size for spatial bounds queries.
+- Resolve a unique VizVid FrontendHandler from a scene object in its hierarchy; ambiguous targets fail.
+- Creation smoothing_angle=0 is treated as no smoothing, including double-sided shapes. Positive-angle double-sided smoothing remains unsupported.
+
 ## 1.0.9 — Scene queries and VizVid authoring
 
 - Add VizVid playlist inspection and confirmed append-only authoring for verified package proxies, validating offsets, parallel arrays, URLs and player indexes; preserve existing playlists and default playback. No generic protected-field bypass.

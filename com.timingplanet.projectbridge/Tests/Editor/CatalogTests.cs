@@ -268,6 +268,26 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void SceneIdentityAndBoundsFilters()
+        {
+            Assert.DoesNotThrow(()=>ToolCatalog.RequireSceneToken(null,"new"));
+            Assert.DoesNotThrow(()=>ToolCatalog.RequireSceneToken("same","same"));
+            Assert.Throws<ToolCatalog.SceneTokenMismatchException>(()=>ToolCatalog.RequireSceneToken("old","new"));
+            var go=UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+            try
+            {
+                go.transform.localScale=new UnityEngine.Vector3(20,1,1);
+                var bounds=new UnityEngine.Bounds(go.transform.position,UnityEngine.Vector3.one);
+                Assert.IsTrue(ToolCatalog.OverlapsBounds(go,bounds,"renderer"));
+                Assert.IsFalse(ToolCatalog.OverlapsBounds(go,bounds,"renderer",5));
+            }
+            finally{UnityEngine.Object.DestroyImmediate(go);}
+            Assert.IsTrue(ToolCatalog.HasToolArgument("component","target_path"));
+            Assert.IsTrue(ToolCatalog.HasToolArgument("gameobject","target_paths"));
+            Assert.IsTrue(ToolCatalog.HasToolArgument("integrations","expected_scene_token"));
+        }
+
+        [Test]
         public void BatchDryRunRejectsUnknownArgumentsWithoutCreating()
         {
             var result=WorkflowOps.Batch(new JObject{["validate_only"]=true,["calls"]=new JArray(

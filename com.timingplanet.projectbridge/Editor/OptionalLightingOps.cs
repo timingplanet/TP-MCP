@@ -452,7 +452,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject Status()
         {
             Tick();var busy=Busy();
-            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["note"]="No automatic cancellation or success inference. Completion is observation only."};
+            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["scene_token"]=BridgeServer.SceneToken,["note"]="No automatic cancellation or success inference. Completion is observation only. Bakery may reopen the scene; wait for terminal status and resolve paths before further edits."};
         }
         static JObject Start(JObject a)
         {
@@ -472,6 +472,7 @@ namespace TimingPlanet.ProjectBridge
             string eventName=mode=="lightmaps"?"OnFinishedFullRender":mode=="light_probes"?"OnFinishedProbes":"OnFinishedReflectionProbes";
             var evt=t.GetEvent(eventName,StaticPublic);
             job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["scene"]=scene.path,["scene_handle"]=scene.handle,["mode"]=mode,["state"]="queued",["requested_utc"]=DateTime.UtcNow.ToString("o")};
+            BridgeServer.InvalidateSceneToken();job["scene_token_at_acceptance"]=BridgeServer.SceneToken;
             string id=job.Value<string>("job_id");completionObserved=false;sawRunning=false;queuedAt=EditorApplication.timeSinceStartup;Save();
             // Return acceptance before invoking a potentially slow vendor API. The
             // shared deferred pump is also reached by the event-driven editor wake.

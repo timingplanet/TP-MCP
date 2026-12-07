@@ -21,6 +21,7 @@ namespace TimingPlanet.ProjectBridge
             int lightingTargets=calls.OfType<JObject>().Where(o=>o.Value<string>("tool")=="integrations").Sum(o=>o["arguments"].Value<string>("action")=="lighting_add_many"?((o["arguments"]["target_ids"] as JArray)?.Count??0):1);
             if(lightingTargets>128)throw new ArgumentException("Batch optional integration scope exceeds 128 targets");
             if(calls.OfType<JObject>().Count(o=>o.Value<string>("tool")=="integrations"&&o["arguments"].Value<string>("action")=="vizvid_playlist_append")>1)throw new ArgumentException("At most one VizVid append per batch");
+            if(calls.OfType<JObject>().Count(o=>o.Value<string>("tool")=="gameobject"&&o["arguments"].Value<string>("action")=="collider_fix")>1)throw new ArgumentException("At most one collider_fix per batch");
             var result=new JArray();var errors=new JArray();bool validate=a.Value<bool?>("validate_only")==true,keepGoing=a.Value<string>("on_error")=="continue";
             if(validate)
             {

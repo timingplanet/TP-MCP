@@ -276,8 +276,9 @@ namespace TimingPlanet.ProjectBridge
         static void Smooth(Component c,JObject a)
         {
             if(a["smoothing_angle"]==null)return;
-            if(a.Value<string>("faces")=="both")throw new ArgumentException("Automatic smoothing on coincident double-sided shells is unsupported; omit smoothing_angle");
             float angle=Number(a,"smoothing_angle",30,0,180);
+            if(angle==0)return;
+            if(a.Value<string>("faces")=="both")throw new ArgumentException("Automatic smoothing on coincident double-sided shells is unsupported; use smoothing_angle=0 or omit smoothing_angle");
             Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(Faces(c)),angle);
         }
         static void MetricUV(Component c,JObject a)

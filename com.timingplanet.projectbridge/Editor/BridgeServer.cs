@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.0.9";
+        internal const string Version = "1.0.10";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -31,6 +31,9 @@ namespace TimingPlanet.ProjectBridge
         private static int consecutiveFailures;
         private static double nextStart, nextHealth;
         internal static readonly string Domain = Guid.NewGuid().ToString("N");
+        // Main-thread scene identity, intentionally distinct from the editor domain.
+        internal static string SceneToken { get; private set; }=Guid.NewGuid().ToString("N");
+        internal static void InvalidateSceneToken()=>SceneToken=Guid.NewGuid().ToString("N");
         private const string LifecycleKey = "TimingPlanet.ProjectBridge.Lifecycle.v1";
         private const string ReceiptKey = "TimingPlanet.ProjectBridge.OperationReceipts.v1";
         static OperationJournal receipts;
@@ -120,6 +123,9 @@ namespace TimingPlanet.ProjectBridge
             if (token.Length != 32) { token = Guid.NewGuid().ToString("N"); EditorPrefs.SetString(Pref + "token", token); }
             desired = AutoStart;
             Record("domain_loaded", desired ? "Auto restart enabled" : "Auto restart disabled");
+            UnityEditor.SceneManagement.EditorSceneManager.sceneOpened += (scene,mode)=>InvalidateSceneToken();
+            UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
+            UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (oldScene,newScene)=>InvalidateSceneToken();
             EditorApplication.update += Pump;
             EditorWake.Initialize(() => { PumpDeferred(); DrainQueue("wake"); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;

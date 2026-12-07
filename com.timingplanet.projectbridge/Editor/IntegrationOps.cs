@@ -68,10 +68,27 @@ namespace TimingPlanet.ProjectBridge
                 throw new ArgumentException(field+" must contain 1–256 non-control characters");
             return value;
         }
+        static bool IsVizVidFrontend(Component c)=>c is MonoBehaviour mb&&c.GetType().FullName=="JLChnToZ.VRC.VVMW.FrontendHandler"&&
+            ScriptPath(mb).StartsWith(Root(Packages["vizvid"]),StringComparison.Ordinal)&&UdonIntegration.IsProxy(c);
+        static Component ResolveVizVidFrontend(int id)
+        {
+            var obj=EditorUtility.InstanceIDToObject(id);
+            if(obj is Component direct&&IsVizVidFrontend(direct))return direct;
+            var go=obj as GameObject??(obj as Component)?.gameObject;
+            if(go==null||EditorUtility.IsPersistent(go)||go.scene!=SceneManager.GetActiveScene())
+                throw new ArgumentException("Resolve an exact active-scene VizVid GameObject path or FrontendHandler component ID");
+            for(var t=go.transform;t!=null;t=t.parent)
+            {
+                var matches=t.GetComponentsInChildren<MonoBehaviour>(true).Where(IsVizVidFrontend).Take(2).ToArray();
+                if(matches.Length==1)return matches[0];
+                if(matches.Length>1)throw new ArgumentException("Multiple VizVid FrontendHandlers in scope; select an exact handler ID or a narrower player root");
+            }
+            throw new ArgumentException("No VizVid FrontendHandler found in this hierarchy; select a player root or exact handler ID");
+        }
         static JObject VizVidPlaylist(string action,JObject a)
         {
             if(!Installed(Packages["vizvid"]))throw new InvalidOperationException("VizVid is not registered");
-            var c=ToolCatalog.FindComponent(ToolCatalog.RequiredId(a,"id"));
+            var c=ResolveVizVidFrontend(ToolCatalog.RequiredId(a,"id"));
             var scene=SceneManager.GetActiveScene();
             if(!(c is MonoBehaviour mb)||c.GetType().FullName!="JLChnToZ.VRC.VVMW.FrontendHandler"||
                 !ScriptPath(mb).StartsWith(Root(Packages["vizvid"]),StringComparison.Ordinal)||!UdonIntegration.IsProxy(c)||

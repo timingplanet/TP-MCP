@@ -32,7 +32,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 
 ## Project status
 
-[TP-MCP 1.0.9](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.9) adds bounded VizVid playlist append, mixed-kind author default filtering, spatial bounds queries and compact component type lists. Live Unity and Claude qualification remains pending. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified published package; see the installation guide. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate. Stable VCC installation has not yet been independently tested.
+[TP-MCP 1.0.10](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.10) adds stable path-based component targeting, scene identity guards, reviewed bulk collider repair and bounds filters. Live Unity and Claude qualification remains pending. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified published package; see the installation guide. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate. Stable VCC installation has not yet been independently tested.
 
 Some integrations have limitations; see the [lighting guide](docs/LIGHTING.md) and [technical documentation](docs/TECHNICAL.md).
 

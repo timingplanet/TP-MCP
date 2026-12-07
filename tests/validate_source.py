@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.9'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.10'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
@@ -245,6 +245,11 @@ assert "LoadPrefabSource" in (pkg/"Editor/EditorOps.cs").read_text(encoding="utf
 assert "LightingBatchAllowed" in (pkg/"Editor/WorkflowOps.cs").read_text(encoding="utf-8")
 assert 'skipped_defaults' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8") and 'HasToolArgument' in catalog
 assert 'find_in_bounds' in catalog and 'OverlapsBounds' in catalog and 'component_types' in catalog
+for needle in ['expected_scene_token','RequireSceneToken','collider_audit','collider_fix','ColliderSkip','exclude_terrain','max_bounds_size']:
+    assert needle in catalog,needle
+assert 'ResolveVizVidFrontend' in addons
+assert 'InvalidateSceneToken' in server and 'sceneOpened +=' in server
+assert 'STALE_SCENE' in (pkg/'Editor/Rpc.cs').read_text(encoding="utf-8")
 for needle in ['playListUrlOffsets','playListPlayerIndex','playListUrlsQuest','VizVidPlaylist','PlaylistUrl','UdonIntegration.SyncProxy(c,backing)','Append requires confirm=true']:
     assert needle in addons,needle
 print('0.15.0 optional package, Sketchfab discovery and ProBuilder edge source guards passed.')
