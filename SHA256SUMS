@@ -7,6 +7,7 @@ b4651f80df74716fd88d2546a47aa9f579f92080de43696e40366efc6c2a8871  .github/workfl
 d0193ec2a9a2b3733e91e1a9929b49f2c63385292a04c5cf57c0c6070a21f29e  .github/workflows/publish-approved-1.0.4.yml
 ae3125980415275b31acaa25c6031d657e78a45c6c93acd0d1acb24e703c6258  .github/workflows/publish-approved-1.0.5.yml
 e56fd03017a3a2d447a3d2ff9965d2669e5f3246e3e2f45efa37a8407e9b8dc8  .github/workflows/publish-approved-1.0.6.yml
+dd9c8d462f6f0be6c26d2bd1de277ff32b840cb07b4b3e075a4a67a8255a91b3  .github/workflows/publish-approved-1.0.7.yml
 b5fe8860ddbc57bb3b9efde12b2eaa0c3991838ff2f9c7a824a0a24fdcc404a0  .github/workflows/validate-source.yml
 0d90a88768fcb73ed367753f153cbd9bc67e0b5228787c36891e0883ad0c9c2d  .github/workflows/verify-published-listing.yml
 977d2e3f9f8b8f1f11ca58211046dbf0342ddd136940915bf42ed35e267eeeec  .gitignore
