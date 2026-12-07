@@ -357,7 +357,7 @@ assert tests_asm['defineConstraints']==['UNITY_INCLUDE_TESTS'] and tests_asm['au
 assert 'TimingPlanet.ProjectBridge.Editor' in tests_asm['references']
 assert 'com.unity.test-framework' not in manifest['dependencies']  # optional for ordinary users
 test_files={f.name for f in (pkg/'Tests/Editor').glob('*.cs')}
-assert test_files=={'ArgumentValidationTests.cs','CatalogTests.cs','ClientConfigTests.cs','ExtensionRegistrationTests.cs','PathGuardTests.cs','ReleaseVersionTests.cs','TransportGuardTests.cs'}, test_files
+assert test_files=={'ArgumentValidationTests.cs','CatalogTests.cs','ClientConfigTests.cs','ExtensionRegistrationTests.cs','PathGuardTests.cs','ReleaseVersionTests.cs','TransportGuardTests.cs','OperationJournalTests.cs'}, test_files
 assert 'ClientConfig.Apply(' not in ''.join((pkg/'Tests/Editor'/n).read_text(encoding="utf-8") for n in test_files)  # never touch real user config
 assert not re.search(r'\[\s*(TimingPlanet\.ProjectBridge\.)?BridgeTool(Attribute)?\s*\(', ''.join((pkg/'Tests/Editor'/n).read_text(encoding="utf-8") for n in test_files))  # fixtures must not register live tools
 print('0.20.1 wake-up, transport guard, scene handle, registry, test assembly and documentation guards passed (source only).')
