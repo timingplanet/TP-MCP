@@ -104,6 +104,21 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void SketchfabDownloadUsesPersonalTokenByDefault()
+        {
+            Assert.AreEqual("personal_token",SketchfabOps.SelectDownloadAuth(null,true,true));
+            Assert.AreEqual("personal_token",SketchfabOps.SelectDownloadAuth("auto",true,false));
+            Assert.AreEqual("oauth",SketchfabOps.SelectDownloadAuth("auto",false,true));
+            Assert.AreEqual("oauth",SketchfabOps.SelectDownloadAuth("oauth",true,true));
+            Assert.Throws<ArgumentException>(()=>SketchfabOps.SelectDownloadAuth("personal_token",false,true));
+            Assert.Throws<ArgumentException>(()=>SketchfabOps.SelectDownloadAuth("auto",false,false));
+            Assert.Throws<ArgumentException>(()=>SketchfabOps.SelectDownloadAuth("unknown",true,true));
+            Assert.AreEqual("Token fixture",SketchfabOps.AuthorizationHeader("fixture",false));
+            Assert.AreEqual("Bearer fixture",SketchfabOps.AuthorizationHeader("fixture",true));
+            Assert.IsNull(SketchfabOps.AuthorizationHeader(null,false));
+        }
+
+        [Test]
         public void SketchfabLicenseAllowlistRejectsUnknownOrRestrictedTerms()
         {
             Assert.IsTrue(SketchfabOps.SupportedLicense("https://creativecommons.org/licenses/by/4.0/"));

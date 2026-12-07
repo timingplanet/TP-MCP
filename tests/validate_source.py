@@ -225,7 +225,9 @@ for guard in ['https://api.sketchfab.com/v3/','AllowAutoRedirect=false','MaxByte
 for guard in ['HttpRequestHeader.Authorization','SignedModelUrl','SupportedLicense','ValidateGlb','MaxModelBytes','FileMode.CreateNew','EditorOps.AssetPath','ToolCatalog.Write()','ImporterInstalled','ATTRIBUTION.txt','DownloadTokenConfigured','AllowAutoRedirect=false']:
     assert guard in sketch,guard
 assert 'File.Write' not in sketch and 'FileMode.Create,' not in sketch
-assert 'request.Headers[HttpRequestHeader.Authorization]' in sketch and 'never forward the OAuth token' in sketch
+assert 'request.Headers[HttpRequestHeader.Authorization]' in sketch and 'never forward the OAuth token or personal API token' in sketch
+for guard in ['SelectDownloadAuth','AuthorizationHeader(token,bearer)','SketchfabCredential.Get()','Fetch("models/"+uid+"/download",token,bearer)','No credential fallback or retry was attempted']:
+    assert guard in sketch,guard
 for guard in ['nadena.dev.modular-avatar','com.vrcfury.vrcfury','com.llealloo.audiolink','nadena.dev.ndmf','PrefabUtility.InstantiatePrefab','Undo.RegisterCreatedObjectUndo','ToolCatalog.Write()','EditorOps.Atomic','BindingFlags.Instance|BindingFlags.Public','EnumField(mergeMode,"Append")','delete.SetValue(c,false)','confirm=true','Target must be inside an avatar hierarchy']:
     assert guard in addons, guard
 for guard in ['EdgePage','shared_vertices','BevelEdges','AppendElements","Bridge','ConnectElements","Connect','SetSelectedEdges','exactly two boundary edges','manifold edges','Topology edits require confirm=true','Topology edit produced no observable change']:

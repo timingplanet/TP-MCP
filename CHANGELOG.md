@@ -7,7 +7,7 @@
 - Fix Standard material keywords, rendering modes and texture clearing/tiling. Add property-map editing, duplication, inline primitive assignment and bulk renderer assignment.
 - Add editable hemispheres, revolved profiles, profile sweeps and lofts, bevel-on-create, smoothing by angle, metric UV projection and optional collider suppression.
 - Add native light and reflection-probe creation, confirmed custom probe bake, TMP 3D signage, posed captures, component enable/remove and explicit asset refresh. Reuse existing optional Bakery bake dispatcher.
-- Add one-step Poly Haven acquisition, restricted authorized Sketchfab GLB download/import with attribution, and experimental hydraulic terrain erosion/ridge masks.
+- Add one-step Poly Haven acquisition, restricted authorized Sketchfab GLB download/import with attribution, personal API token authentication by default with optional OAuth, and experimental hydraulic terrain erosion/ridge masks. Live Sketchfab qualification remains pending.
 - See docs/1.0.4-AI-AUTHORING.md for API examples, limitations and live release gates. This development checkpoint is not published and has not passed Unity/Claude qualification.
 
 ## 1.0.3 — Native terrain authoring candidate

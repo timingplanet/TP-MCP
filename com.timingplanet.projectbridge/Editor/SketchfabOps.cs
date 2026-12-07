@@ -24,19 +24,35 @@ namespace TimingPlanet.ProjectBridge
         internal static bool DownloadTokenConfigured=>!string.IsNullOrEmpty(downloadAccessToken);
         internal static void SetDownloadToken(string value){value=(value??"").Trim();if(value.Length<8||value.Length>4096||value.Any(c=>char.IsControl(c)||char.IsWhiteSpace(c)))throw new ArgumentException("Enter a valid OAuth access token from an authorized Sketchfab application");downloadAccessToken=value;}
         internal static void ClearDownloadToken()=>downloadAccessToken=null;
-        static bool ImporterInstalled()=>UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Any(p=>new[]{"com.unity.cloud.gltfast","com.atteneder.gltfast","org.khronos.unitygltf"}.Contains(p.name));
+        internal static bool ImporterInstalled()=>UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Any(p=>new[]{"com.unity.cloud.gltfast","com.atteneder.gltfast","org.khronos.unitygltf"}.Contains(p.name));
+        // Credentials are selected locally and snapshotted before background work. No silent
+        // fallback after a provider rejection, and no secrets in MCP parameters or result objects.
+        internal static string SelectDownloadAuth(string mode,bool personal,bool oauth)
+        {
+            if(string.IsNullOrEmpty(mode)||mode=="auto")
+            {
+                if(personal)return "personal_token";
+                if(oauth)return "oauth";
+                throw new ArgumentException("Save your personal Sketchfab API token in the local dashboard first");
+            }
+            if(mode=="personal_token"&&personal||mode=="oauth"&&oauth)return mode;
+            if(mode=="personal_token"||mode=="oauth")throw new ArgumentException("The selected credential is not configured in the local dashboard");
+            throw new ArgumentException("auth_mode must be auto, personal_token or oauth");
+        }
+        internal static string AuthorizationHeader(string token,bool bearer)=>string.IsNullOrEmpty(token)?null:(bearer?"Bearer ":"Token ")+token;
+        internal static bool DownloadCredentialConfigured=>!string.IsNullOrEmpty(SketchfabCredential.Get())||DownloadTokenConfigured;
         static string Pref=>"TimingPlanet.ProjectBridge."+Application.dataPath+".sketchfab";
         internal static bool Enabled { get=>EditorPrefs.GetBool(Pref,false); set=>EditorPrefs.SetBool(Pref,value); }
         sealed class Job { internal string Id,Kind,State="running",Error; internal Task<JObject> Task; internal JObject Result; internal byte[] Payload; }
         static readonly List<Job> Jobs=new List<Job>();
         static DateTime lastRequest=DateTime.MinValue;
         static string Clip(string s,int max)=>s==null?null:s.Length>max?s.Substring(0,max):s;
-        internal static JObject Summary()=>new JObject{["provider"]="Sketchfab",["credit"]=Credit,["enabled"]=Enabled,["website"]="https://sketchfab.com/",["token_configured"]=!string.IsNullOrEmpty(SketchfabCredential.Get()),["download_oauth_configured"]=DownloadTokenConfigured,["gltf_importer_detected"]=ImporterInstalled(),["capability"]="metadata discovery; confirmed self-contained GLB download (separate OAuth access token) and import through optional glTF importer",["job_scope"]="current Unity domain"};
+        internal static JObject Summary()=>new JObject{["provider"]="Sketchfab",["credit"]=Credit,["enabled"]=Enabled,["website"]="https://sketchfab.com/",["token_configured"]=!string.IsNullOrEmpty(SketchfabCredential.Get()),["download_oauth_configured"]=DownloadTokenConfigured,["download_credential_configured"]=DownloadCredentialConfigured,["download_auth_preference"]="personal_token first; optional OAuth",["gltf_importer_detected"]=ImporterInstalled(),["capability"]="metadata discovery; confirmed self-contained GLB download using a personal API token by default (optional OAuth); import through optional glTF importer; live provider qualification pending",["job_scope"]="current Unity domain"};
         static string Uid(string s){if(!Regex.IsMatch(s??"",@"\A[0-9a-fA-F]{32}\z"))throw new ArgumentException("Expected a 32-character Sketchfab model UID");return s;}
         static string SafeLink(string value){return Uri.TryCreate(value,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&(uri.Host=="sketchfab.com"||uri.Host=="www.sketchfab.com"||uri.Host=="creativecommons.org"||uri.Host=="www.creativecommons.org")&&string.IsNullOrEmpty(uri.UserInfo)?uri.AbsoluteUri:null;}
         static JObject Fetch(string relative,string token,bool bearer=false)
         {
-            var request=(HttpWebRequest)WebRequest.Create(Api+relative);request.AllowAutoRedirect=false;request.Timeout=15000;request.ReadWriteTimeout=15000;request.UserAgent="TP-MCP/"+BridgeServer.Version+" (TimingPlanet)";request.Accept="application/json";if(!string.IsNullOrEmpty(token))request.Headers[HttpRequestHeader.Authorization]=(bearer?"Bearer ":"Token ")+token;
+            var request=(HttpWebRequest)WebRequest.Create(Api+relative);request.AllowAutoRedirect=false;request.Timeout=15000;request.ReadWriteTimeout=15000;request.UserAgent="TP-MCP/"+BridgeServer.Version+" (TimingPlanet)";request.Accept="application/json";if(!string.IsNullOrEmpty(token))request.Headers[HttpRequestHeader.Authorization]=AuthorizationHeader(token,bearer);
             using(var response=(HttpWebResponse)request.GetResponse()){
                 if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidOperationException("Unexpected Sketchfab response: "+response.StatusCode);
                 if(response.ContentLength>MaxBytes)throw new InvalidOperationException("Sketchfab response too large");
@@ -120,18 +136,24 @@ namespace TimingPlanet.ProjectBridge
                 return new JObject{["mesh_count"]=(json["meshes"] as JArray)?.Count??0,["node_count"]=(json["nodes"] as JArray)?.Count??0,["image_count"]=(json["images"] as JArray)?.Count??0};
             }
         }
-        static JObject Download(string uid,string expectedLicense,string oauth)
+        static JObject Download(string uid,string expectedLicense,string token,bool bearer)
         {
-            var model=Model(Fetch("models/"+uid,oauth,true));
+            var model=Model(Fetch("models/"+uid,token,bearer));
             string license=model["license"]?.Value<string>("url");
             if(model.Value<bool?>("downloadable")!=true||license!=expectedLicense||!SupportedLicense(license)||string.IsNullOrWhiteSpace(model.Value<string>("creator")))throw new SafeModelException("Model downloadability, reviewed license or creator changed; inspect metadata again");
-            var raw=Fetch("models/"+uid+"/download",oauth,true);
+            JObject raw;
+            try{raw=Fetch("models/"+uid+"/download",token,bearer);}
+            catch(WebException e) when(e.Response is HttpWebResponse response&&(response.StatusCode==HttpStatusCode.Unauthorized||response.StatusCode==HttpStatusCode.Forbidden))
+            {
+                int status=(int)response.StatusCode;response.Dispose();
+                throw new SafeModelException("Sketchfab Download API returned HTTP "+status+" using "+(bearer?"OAuth":"personal API token")+". Check account permissions and model downloadability. No credential fallback or retry was attempted.");
+            }
             var glb=raw["glb"] as JObject??throw new SafeModelException("Provider did not offer GLB; other archive formats are not yet supported");
             long length=glb.Value<long?>("size")??0;if(length<24||length>MaxModelBytes)throw new SafeModelException("GLB size unavailable or exceeds 96 MiB");
             var uri=SignedModelUrl(glb.Value<string>("url"));
             var request=(HttpWebRequest)WebRequest.Create(uri);request.AllowAutoRedirect=false;request.Timeout=15000;request.ReadWriteTimeout=15000;request.UserAgent="TP-MCP/"+BridgeServer.Version+" (TimingPlanet)";
             byte[] bytes;var clock=Stopwatch.StartNew();
-            // A signed provider URL authorizes the CDN fetch; never forward the OAuth token.
+            // A signed provider URL authorizes the CDN fetch; never forward the OAuth token or personal API token.
             using(var response=(HttpWebResponse)request.GetResponse())
             {
                 if(response.StatusCode!=HttpStatusCode.OK||response.ContentLength>length)throw new SafeModelException("Unexpected GLB response size or status");
@@ -190,13 +212,13 @@ namespace TimingPlanet.ProjectBridge
             if(action=="download")
             {
                 ToolCatalog.Write();if(a.Value<bool?>("confirm")!=true)throw new ArgumentException("Review model page, creator and license; confirm=true required");
-                if(!DownloadTokenConfigured)throw new InvalidOperationException("Configure an authorized OAuth access token in the local dashboard; personal Data API tokens do not grant Download API access");
+                string personal=SketchfabCredential.Get(),mode=SelectDownloadAuth(a.Value<string>("auth_mode"),!string.IsNullOrEmpty(personal),DownloadTokenConfigured);
                 var info=Jobs.FirstOrDefault(x=>x.Id==ToolCatalog.Required(a,"job_id")&&x.Kind=="info"&&x.State=="ready")??throw new ArgumentException("Use a ready info job ID");
                 string license=ToolCatalog.Required(a,"expected_license_url");
                 if(info.Result["license"]?.Value<string>("url")!=license||!SupportedLicense(license)||info.Result.Value<bool?>("downloadable")!=true)throw new ArgumentException("Only reviewed downloadable CC BY/CC0 models with an exact supported license URL are accepted");
                 if(Jobs.Any(x=>x.Payload!=null))throw new InvalidOperationException("Import or discard the staged model first");
-                string uid=Uid(info.Result.Value<string>("uid")),oauth=downloadAccessToken;
-                return Start("download",()=>Download(uid,license,oauth));
+                string uid=Uid(info.Result.Value<string>("uid")),credential=mode=="oauth"?downloadAccessToken:personal;
+                return Start("download",()=>Download(uid,license,credential,mode=="oauth"));
             }
             if(action=="import")
             {
@@ -206,9 +228,9 @@ namespace TimingPlanet.ProjectBridge
             }
             if(action=="download_auth_test")
             {
-                if(!DownloadTokenConfigured)throw new InvalidOperationException("Configure an authorized OAuth access token in the local dashboard first");
-                string bearer=downloadAccessToken;
-                return Start(action,()=>{Fetch("me",bearer,true);return new JObject{["authenticated"]=true,["note"]="Bearer token accepted for account metadata. Individual model downloads still require Download API entitlement and reviewed license."};});
+                string personal=SketchfabCredential.Get(),mode=SelectDownloadAuth(a.Value<string>("auth_mode"),!string.IsNullOrEmpty(personal),DownloadTokenConfigured);
+                string credential=mode=="oauth"?downloadAccessToken:personal;
+                return Start(action,()=>{Fetch("me",credential,mode=="oauth");return new JObject{["authenticated"]=true,["auth_mode"]=mode,["note"]="Credential accepted for account metadata. Only a successful reviewed model download establishes Download API access."};});
             }
             string token=SketchfabCredential.Get();
             if(action=="auth_test"){if(string.IsNullOrEmpty(token))throw new InvalidOperationException("Configure personal API token in the local TP-MCP dashboard first");return Start(action,()=>{Fetch("me",token);return new JObject{["authenticated"]=true,["note"]="Data API token accepted; this does not establish Download API access."};});}
