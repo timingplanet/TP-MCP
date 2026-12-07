@@ -4,9 +4,9 @@
 
 Connect Claude Desktop (Windows), Claude Code, Codex, Cursor, VS Code, Copilot and compatible MCP clients to the Unity Editor to create, edit and test worlds and avatars.
 
-## 1.0.4 development checkpoint
+## 1.0.4 — AI-first authoring
 
-For AI scene builds use `author.build` with shared `defaults`, `items`, optional `pattern` and `ref`; `author.validate` performs a nonmutating preflight. Mutations and scene/prefab/mesh pages now favor compact results; opt into `response_detail: full` or supported `fields` as needed. Use exact hierarchy paths or verified saved-scene global IDs, and guard transient IDs with `expected_domain`. Reconnect after updating tool schemas. Sketchfab GLB downloads default to your existing personal API token; optional OAuth is available. Unity import requires a compatible locally installed glTF importer. Live download qualification is pending; never send credentials to an MCP client. The development build requires live Unity validation before release.
+For AI scene builds use `author.build` with shared `defaults`, `items`, optional `pattern` and `ref`; `author.validate` performs a nonmutating preflight. Mutations and scene/prefab/mesh pages now favor compact results; opt into `response_detail: full` or supported `fields` as needed. Use exact hierarchy paths or verified saved-scene global IDs, and guard transient IDs with `expected_domain`. Reconnect after updating tool schemas. Sketchfab GLB downloads default to your existing personal API token; optional OAuth is available. Unity import requires a compatible locally installed glTF importer. Live download qualification is pending; never send credentials to an MCP client. Live Unity and Claude validation is pending; save and back up your project before updating.
 
 ## Get started
 

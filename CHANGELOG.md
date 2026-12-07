@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 — AI-first authoring
+
+- Promote the audited dev.2 source with stable version metadata and an immutable package timestamp.
+- Native bulk authoring and patterns, compact/paged responses, material fixes, procedural geometry, lighting/probes, signage, reload receipts and stable references, asset acquisition and experimental hydraulic erosion.
+- Sketchfab personal-token downloads and optional glTF importer support are implemented; live provider qualification remains pending.
+- Maintainer-approved stable-channel release; live Unity/Claude testing follows normal installation. See docs/RELEASE-1.0.4.md for details.
+
 ## 1.0.4-dev.2 — AI authoring qualification candidate
 
 - Fix scalar text scale in bulk preflight, bound dense mesh work across a build, return compact mesh-collider results, and create transient capture cameras with hide flags at construction.
