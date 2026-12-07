@@ -31,8 +31,11 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
         $hasId = $null -ne $message.PSObject.Properties['id']
         $id = $message.id
-        if ($hasId -and $message.method -ceq 'tools/call' -and $message.params -is [pscustomobject] -and
-            -not ($message.params.name -ceq 'project' -and $message.params.arguments.action -in @('health','operation_status','schema','status'))) {
+        # Only explicit read-only methods with no scene instance IDs are eligible for transport retries.
+        $readOnly = $hasId -and ($message.method -cin @('ping','tools/list') -or
+            ($message.method -ceq 'tools/call' -and $message.params.name -ceq 'project' -and
+             $message.params.arguments.action -cin @('health','operation_status','schema','status')))
+        if ($hasId -and $message.method -ceq 'tools/call' -and $message.params -is [pscustomobject] -and -not $readOnly) {
             if ($null -eq $message.params.PSObject.Properties['_meta']) { $message.params | Add-Member -NotePropertyName '_meta' -NotePropertyValue ([pscustomobject]@{}) }
             if ($message.params._meta -is [pscustomobject]) {
                 $existing = $message.params._meta.PSObject.Properties['timingplanet/operation_id']
@@ -48,19 +51,34 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             if ($hasId) { Send-Error $id -32600 'TP-MCP request exceeds 1 MiB' }
             continue
         }
-        $request = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($uri)
-        $request.Method = 'POST'
-        $request.ContentType = 'application/json'
-        $request.Accept = 'application/json, text/event-stream'
-        $request.Proxy = $null
-        $request.AllowAutoRedirect = $false
-        $request.KeepAlive = $false
-        $request.Timeout = 45000
-        $request.ReadWriteTimeout = 45000
-        $request.ContentLength = $bytes.Length
-        $stream = $request.GetRequestStream()
-        try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
-        $response = [System.Net.HttpWebResponse]$request.GetResponse()
+        $attempt = 0
+        while ($true) {
+            $attempt++
+            $request = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($uri)
+            $request.Method = 'POST'
+            $request.ContentType = 'application/json'
+            $request.Accept = 'application/json, text/event-stream'
+            $request.Proxy = $null
+            $request.AllowAutoRedirect = $false
+            $request.KeepAlive = $false
+            $request.Timeout = 45000
+            $request.ReadWriteTimeout = 45000
+            $request.ContentLength = $bytes.Length
+            try {
+                $stream = $request.GetRequestStream()
+                try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
+                $response = [System.Net.HttpWebResponse]$request.GetResponse()
+                break
+            } catch [System.Net.WebException] {
+                $ex = $_.Exception
+                $transient = $ex.Status -eq [System.Net.WebExceptionStatus]::ConnectFailure -or
+                    ($null -ne $ex.Response -and [int]$ex.Response.StatusCode -eq 503)
+                if (-not $readOnly -or -not $transient -or $attempt -ge 3) { throw }
+                if ($null -ne $ex.Response) { $ex.Response.Dispose() }
+                $request.Abort()
+                Start-Sleep -Milliseconds (250 * $attempt)
+            }
+        }
         if (-not $hasId) { continue }
         if ([int]$response.StatusCode -ne 200 -or $response.ContentType -notmatch '^application/json(?:\s*;|$)') {
             throw 'Unexpected HTTP response'
@@ -90,7 +108,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
             Send-Error $id -32000 $detail
         }
         elseif ($null -eq $message) { Send-Error $null -32700 'Invalid JSON-RPC JSON' }
-        [Console]::Error.WriteLine('TP-MCP: request failed. Check Unity server status; no automatic retry.')
+        [Console]::Error.WriteLine('TP-MCP: request failed. Check Unity server status; writes are never automatically retried.')
     } finally {
         if ($null -ne $response) { $response.Dispose() }
         if ($null -ne $memory) { $memory.Dispose() }

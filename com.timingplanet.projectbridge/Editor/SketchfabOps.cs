@@ -204,6 +204,12 @@ namespace TimingPlanet.ProjectBridge
                 var j=Jobs.FirstOrDefault(x=>x.Id==ToolCatalog.Required(a,"job_id")&&x.Kind=="download"&&x.State=="ready"&&x.Payload!=null)??throw new ArgumentException("Use ready download job ID in current domain");
                 return Import(j);
             }
+            if(action=="download_auth_test")
+            {
+                if(!DownloadTokenConfigured)throw new InvalidOperationException("Configure an authorized OAuth access token in the local dashboard first");
+                string bearer=downloadAccessToken;
+                return Start(action,()=>{Fetch("me",bearer,true);return new JObject{["authenticated"]=true,["note"]="Bearer token accepted for account metadata. Individual model downloads still require Download API entitlement and reviewed license."};});
+            }
             string token=SketchfabCredential.Get();
             if(action=="auth_test"){if(string.IsNullOrEmpty(token))throw new InvalidOperationException("Configure personal API token in the local TP-MCP dashboard first");return Start(action,()=>{Fetch("me",token);return new JObject{["authenticated"]=true,["note"]="Data API token accepted; this does not establish Download API access."};});}
             if(action=="info"){string uid=Uid(ToolCatalog.Required(a,"uid"));return Start(action,()=>Model(Fetch("models/"+uid,token)));}

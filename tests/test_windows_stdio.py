@@ -32,6 +32,12 @@ class WindowsStdioTests(unittest.TestCase):
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return
+                if payload.get('method') == 'ping' and payload.get('params',{}).get('transient') and sum(1 for _,p in seen if p.get('id')==payload.get('id'))==1:
+                    self.send_error(503)
+                    return
+                if payload.get('method') == 'tools/call' and payload.get('params',{}).get('arguments',{}).get('simulate_failure'):
+                    self.send_error(503)
+                    return
                 if payload.get('method') == 'failure':
                     self.send_error(503)
                     return
@@ -87,6 +93,19 @@ class WindowsStdioTests(unittest.TestCase):
         self.assertRegex(self.requests[0][1]['params']['_meta']['timingplanet/operation_id'],r'^[a-f0-9]{32}$')
         self.assertEqual(self.requests[0][1]['params']['arguments'],payload['params']['arguments'])
         self.assertNotIn(TOKEN,p.stderr.decode('utf-8',errors='replace'))
+
+    def test_only_safe_read_retries_transient_503(self):
+        read={'jsonrpc':'2.0','id':20,'method':'ping','params':{'transient':True}}
+        write={'jsonrpc':'2.0','id':21,'method':'tools/call','params':{'name':'gameobject','arguments':{'action':'create','simulate_failure':True}}}
+        p=self.run_adapter([json.dumps(read),json.dumps(write)])
+        self.assertEqual(p.returncode,0,p.stderr.decode('utf-8',errors='replace'))
+        self.assertEqual([r[1]['id'] for r in self.requests],[20,20,21])
+        output=[json.loads(x) for x in p.stdout.decode('utf-8-sig').splitlines()]
+        self.assertEqual(output[0]['id'],20)
+        self.assertIn('result',output[0])
+        self.assertEqual(output[1]['error']['code'],-32000)
+        receipt=self.requests[-1][1]['params']['_meta']['timingplanet/operation_id']
+        self.assertIn(receipt,output[1]['error']['message'])
 
     def test_reject_non_loopback(self):
         p=self.run_adapter([], 'http://localhost:1234'+PATH)

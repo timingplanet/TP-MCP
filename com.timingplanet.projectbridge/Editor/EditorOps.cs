@@ -57,7 +57,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JArray ColorJson(Color c) => new JArray(c.r,c.g,c.b,c.a);
         internal static JObject MaterialTool(string action, JObject a)
         {
-            if(action=="inspect_slot"){var r=ClipOps.ResolveRenderer(ToolCatalog.RequiredId(a,"id"));int slot=a.Value<int?>("slot")??0;var mats=r.sharedMaterials;if(slot<0||slot>=mats.Length)throw new ArgumentException("Material slot out of range");return mats[slot]==null?new JObject{["slot"]=slot,["missing"]=true}:MaterialInfo(mats[slot]);}
+            if(action=="inspect_slot"){var r=ClipOps.ResolveRenderer(ToolCatalog.RequiredId(a,"id"));int slot=a.Value<int?>("slot")??0;var mats=r.sharedMaterials;if(slot<0||slot>=mats.Length)throw new ArgumentException("Material slot out of range");return mats[slot]==null?new JObject{["slot"]=slot,["missing"]=true}:MaterialInspection(mats[slot],a);}
             if (action == "create")
             {
                 ToolCatalog.Write(); string path = AssetPath(a,"path",".mat",true); var shader = Shader.Find(a.Value<string>("shader") ?? "Standard"); if (shader == null) throw new ArgumentException("Shader not found");
@@ -70,7 +70,7 @@ namespace TimingPlanet.ProjectBridge
                 try { AssetDatabase.CreateAsset(copy,path); return MaterialMutation(copy,a); }
                 catch { if(!EditorUtility.IsPersistent(copy))Object.DestroyImmediate(copy); throw; }
             }
-            var m = Load<Material>(a,"path"); if (action == "inspect") return MaterialInfo(m);
+            var m = Load<Material>(a,"path"); if (action == "inspect") return MaterialInspection(m,a);
             if(action=="set_many")return Atomic("TP-MCP edit material properties",()=>{Undo.RecordObject(m,"Edit material properties");ApplyProperties(m,a);Dirty(m);return MaterialMutation(m,a);});
             if(action=="assign_many")
             {
@@ -208,6 +208,21 @@ namespace TimingPlanet.ProjectBridge
             var result=new JObject{["id"]=m.GetInstanceID(),["name"]=m.name,["path"]=AssetDatabase.GetAssetPath(m),["shader_keywords"]=new JArray(m.shaderKeywords)};
             if(key!=null)result["changed_property"]=key;
             return result;
+        }
+        static JObject MaterialInspection(Material m,JObject a)
+        {
+            if(a["property_names"] is JArray names)
+            {
+                var info=MaterialInfo(m);var rows=(JArray)info["properties"];var selected=new JArray();
+                foreach(string name in names.Values<string>().Distinct(StringComparer.Ordinal))
+                {
+                    var row=rows.OfType<JObject>().FirstOrDefault(x=>x.Value<string>("name")==name);
+                    selected.Add(row==null?new JObject{["name"]=name,["error"]="NOT_FOUND"}:(JObject)row.DeepClone());
+                }
+                info["properties"]=selected;return info;
+            }
+            if(a.Value<string>("response_detail")=="compact")return new JObject{["id"]=m.GetInstanceID(),["name"]=m.name,["path"]=AssetDatabase.GetAssetPath(m),["shader"]=m.shader==null?null:m.shader.name,["shader_keywords"]=new JArray(m.shaderKeywords)};
+            return MaterialInfo(m);
         }
         private static JObject MaterialInfo(Material m)
         {

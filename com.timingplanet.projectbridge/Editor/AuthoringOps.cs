@@ -25,6 +25,11 @@ namespace TimingPlanet.ProjectBridge
         {
             int offset=Math.Max(0,a.Value<int?>("offset")??0);return new JObject{["total"]=items.Length,["offset"]=offset,["items"]=new JArray(items.Skip(offset).Take(ToolCatalog.Limit(a,50,100)).Select(describe))};
         }
+        static JObject CompactOwner(JObject row,GameObject owner,JObject a)
+        {
+            if(a.Value<string>("response_detail")!="full")row["object"]=ToolCatalog.ObjectListRow(owner,a);
+            return row;
+        }
         static T[] SceneComponents<T>() where T:Component => ToolCatalog.Objects().SelectMany(g=>g.GetComponents<T>()).Where(c=>c!=null).ToArray();
         static JObject LightInfo(Light l)=>new JObject{["id"]=l.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(l.gameObject),["type"]=l.type.ToString(),["enabled"]=l.enabled,["color"]=EditorOps.ColorJson(l.color),["intensity"]=l.intensity,["range"]=l.range,["spot_angle"]=l.spotAngle,["shadows"]=l.shadows.ToString(),["shadow_strength"]=l.shadowStrength,["bake_type"]=l.lightmapBakeType.ToString(),["culling_mask"]=l.cullingMask};
         static JObject ProbeInfo(ReflectionProbe p)=>new JObject{["id"]=p.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(p.gameObject),["mode"]=p.mode.ToString(),["size"]=ToolCatalog.V(p.size),["center"]=ToolCatalog.V(p.center),["intensity"]=p.intensity,["resolution"]=p.resolution,["importance"]=p.importance,["box_projection"]=p.boxProjection,["blend_distance"]=p.blendDistance,["hdr"]=p.hdr,["culling_mask"]=p.cullingMask,["near_clip"]=p.nearClipPlane,["far_clip"]=p.farClipPlane,["custom_texture"]=AssetDatabase.GetAssetPath(p.customBakedTexture),["baked_texture"]=AssetDatabase.GetAssetPath(p.bakedTexture)};
@@ -47,7 +52,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject Probe(string action,JObject a)
         {
-            if(action=="probe_list")return Page(SceneComponents<ReflectionProbe>(),a,ProbeInfo);
+            if(action=="probe_list")return Page(SceneComponents<ReflectionProbe>(),a,p=>CompactOwner(ProbeInfo(p),p.gameObject,a));
             if(action=="probe_create")
             {
                 ToolCatalog.Write();int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;
@@ -76,7 +81,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Lighting(string action,JObject a)
         {
             if(action.StartsWith("probe_",StringComparison.Ordinal))return Probe(action,a);
-            if(action=="list")return Page(SceneComponents<Light>(),a,LightInfo);
+            if(action=="list")return Page(SceneComponents<Light>(),a,l=>CompactOwner(LightInfo(l),l.gameObject,a));
             if(action=="environment")return new JObject{["scene"]=SceneManager.GetActiveScene().path,["ambient_mode"]=RenderSettings.ambientMode.ToString(),["ambient_intensity"]=RenderSettings.ambientIntensity,["ambient_light"]=EditorOps.ColorJson(RenderSettings.ambientLight),["skybox"]=AssetDatabase.GetAssetPath(RenderSettings.skybox),["fog"]=RenderSettings.fog,["fog_mode"]=RenderSettings.fogMode.ToString(),["fog_color"]=EditorOps.ColorJson(RenderSettings.fogColor),["fog_density"]=RenderSettings.fogDensity,["reflection_intensity"]=RenderSettings.reflectionIntensity,["baking"]=Lightmapping.isRunning};
             if(action=="create")
             {
@@ -111,7 +116,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject AudioInfo(AudioSource s)=>new JObject{["id"]=s.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(s.gameObject),["clip"]=AssetDatabase.GetAssetPath(s.clip),["enabled"]=s.enabled,["volume"]=s.volume,["pitch"]=s.pitch,["loop"]=s.loop,["play_on_awake"]=s.playOnAwake,["mute"]=s.mute,["spatial_blend"]=s.spatialBlend,["min_distance"]=s.minDistance,["max_distance"]=s.maxDistance,["rolloff"]=s.rolloffMode.ToString(),["priority"]=s.priority,["playing"]=s.isPlaying};
         internal static JObject Audio(string action,JObject a)
         {
-            if(action=="list")return Page(SceneComponents<AudioSource>(),a,AudioInfo);
+            if(action=="list")return Page(SceneComponents<AudioSource>(),a,s=>CompactOwner(AudioInfo(s),s.gameObject,a));
             if(action=="clip_info"){var clip=EditorOps.Load<AudioClip>(a,"path");var r=EditorOps.Info(clip);r["length_seconds"]=clip.length;r["channels"]=clip.channels;r["frequency"]=clip.frequency;r["samples"]=clip.samples;return r;}
             var s=ToolCatalog.ResolveComponent<AudioSource>(ToolCatalog.RequiredId(a,"id"));if(action=="inspect")return AudioInfo(s);
             return EditorOps.Atomic("TP-MCP configure audio",()=>{
@@ -120,7 +125,7 @@ namespace TimingPlanet.ProjectBridge
                 if(a["volume"]!=null)s.volume=Num(a,"volume",0,1);if(a["pitch"]!=null)s.pitch=Num(a,"pitch",-3,3);if(a["spatial_blend"]!=null)s.spatialBlend=Num(a,"spatial_blend",0,1);
                 float min=a["min_distance"]==null?s.minDistance:Num(a,"min_distance",0.01f,100000),max=a["max_distance"]==null?s.maxDistance:Num(a,"max_distance",0.01f,100000);if(min>max)throw new ArgumentException("min_distance must not exceed max_distance");s.minDistance=min;s.maxDistance=max;
                 if(a["rolloff"]!=null)s.rolloffMode=EnumArg<AudioRolloffMode>(a,"rolloff");if(a["priority"]!=null){int n=a.Value<int>("priority");if(n<0||n>256)throw new ArgumentException("priority must be 0–256");s.priority=n;}
-                if(a["enabled"]!=null)s.enabled=a.Value<bool>("enabled");if(a["loop"]!=null)s.loop=a.Value<bool>("loop");if(a["mute"]!=null)s.mute=a.Value<bool>("mute");if(a["play_on_awake"]!=null)s.playOnAwake=a.Value<bool>("play_on_awake");EditorOps.Dirty(s);return AudioInfo(s);
+                if(a["enabled"]!=null)s.enabled=a.Value<bool>("enabled");if(a["loop"]!=null)s.loop=a.Value<bool>("loop");if(a["mute"]!=null)s.mute=a.Value<bool>("mute");if(a["play_on_awake"]!=null)s.playOnAwake=a.Value<bool>("play_on_awake");EditorOps.Dirty(s);return a.Value<string>("response_detail")=="full"?AudioInfo(s):new JObject{["id"]=s.GetInstanceID(),["object_id"]=s.gameObject.GetInstanceID(),["name"]=s.gameObject.name};
             });
         }
         static JObject TerrainInfo(TerrainData d)=>new JObject{["asset"]=EditorOps.Info(d),["size"]=ToolCatalog.V(d.size),["heightmap_resolution"]=d.heightmapResolution,["alphamap_resolution"]=d.alphamapResolution,["guid"]=AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(d)),["terrain_layers"]=new JArray(d.terrainLayers.Select(t=>AssetDatabase.GetAssetPath(t))),["sample_spacing_meters"]=new JArray(d.size.x/(d.heightmapResolution-1),d.size.z/(d.heightmapResolution-1)),["tree_instances"]=d.treeInstanceCount};
@@ -419,14 +424,14 @@ namespace TimingPlanet.ProjectBridge
             if(action=="create_layer")return CreateTerrainLayer(a);
             if(action=="inspect_layer")return LayerInfo(EditorOps.Load<TerrainLayer>(a,"path"));
             if(action=="configure")return ConfigureTerrain(a);
-            if(action=="list")return Page(SceneComponents<Terrain>(),a,t=>new JObject{["id"]=t.GetInstanceID(),["object"]=ToolCatalog.ObjectInfo(t.gameObject),["data_path"]=AssetDatabase.GetAssetPath(t.terrainData)});
+            if(action=="list")return Page(SceneComponents<Terrain>(),a,t=>new JObject{["id"]=t.GetInstanceID(),["object"]=ToolCatalog.ObjectListRow(t.gameObject,a),["data_path"]=AssetDatabase.GetAssetPath(t.terrainData)});
             if(action=="create_data"){
                 ToolCatalog.Write();string path=EditorOps.AssetPath(a,"path",".asset",true);var size=ToolCatalog.Vector(a["size"]);if(size.x<=0||size.y<=0||size.z<=0||size.x>10000||size.y>10000||size.z>10000)throw new ArgumentException("Terrain size axes must be positive and <=10000");
                 int resolution=HeightResolution(a.Value<int?>("resolution")??257);int alpha=a.Value<int?>("alphamap_resolution")??512;if(!new[]{128,256,512,1024}.Contains(alpha))throw new ArgumentException("alphamap_resolution must be 128, 256, 512 or 1024");
                 var data=new TerrainData();try{data.heightmapResolution=resolution;data.alphamapResolution=alpha;data.size=size;AssetDatabase.CreateAsset(data,path);}catch{if(!EditorUtility.IsPersistent(data))Object.DestroyImmediate(data);throw;}return TerrainInfo(data);
             }
             var d=EditorOps.Load<TerrainData>(a,"path");if(action=="inspect")return TerrainInfo(d);
-            if(action=="place")return EditorOps.Atomic("TP-MCP place terrain",()=>{var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);var go=Terrain.CreateTerrainGameObject(d);Undo.RegisterCreatedObjectUndo(go,"Place terrain");go.name=ToolCatalog.CreationName(a.Value<string>("name")??"Terrain",null,a);go.transform.position=pos;EditorOps.Dirty(go.transform);return ToolCatalog.ObjectInfo(go);});
+            if(action=="place")return EditorOps.Atomic("TP-MCP place terrain",()=>{var pos=a["position"]==null?Vector3.zero:ToolCatalog.Vector(a["position"]);var go=Terrain.CreateTerrainGameObject(d);Undo.RegisterCreatedObjectUndo(go,"Place terrain");go.name=ToolCatalog.CreationName(a.Value<string>("name")??"Terrain",null,a);go.transform.position=pos;EditorOps.Dirty(go.transform);return ToolCatalog.ObjectMutation(go,a);});
             if(action=="set_layers")return AssignTerrainLayers(d,a);
             if(action=="paint_rules")return PaintTerrain(d,a);
             if(action=="generate"){TerrainWrite(d,a);var settings=a["settings"] as JObject??new JObject();return CommitHeightMap(d,GenerateHeights(d.heightmapResolution,d.size,settings),"TP-MCP generate terrain");}

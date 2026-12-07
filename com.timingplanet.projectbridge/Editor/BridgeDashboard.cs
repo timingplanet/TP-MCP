@@ -440,6 +440,8 @@ namespace TimingPlanet.ProjectBridge
             Text(dl,"Use an access token obtained through an authorized Sketchfab OAuth application. Personal Data API tokens are not interchangeable. No OAuth login flow is bundled yet.",true);
             var oauthInput=new TextField("OAuth access token"){isPasswordField=true};AddField(dl,oauthInput);
             dl.Add(ButtonOf("Use token for this editor session",()=>{SketchfabOps.SetDownloadToken(oauthInput.value);oauthInput.SetValueWithoutNotify("");RefreshPage();},true));
+            var downloadTest=ButtonOf("Test OAuth access token",()=>{var job=SketchfabOps.Run("download_auth_test",new JObject());sketchJob=job.Value<string>("job_id");fingerprint=null;Tick();});
+            downloadTest.SetEnabled(SketchfabOps.Enabled&&SketchfabOps.DownloadTokenConfigured);dl.Add(downloadTest);
             dl.Add(ButtonOf("Forget Download API token",()=>{SketchfabOps.ClearDownloadToken();oauthInput.SetValueWithoutNotify("");RefreshPage();}));
             dl.Add(ButtonOf("Download API documentation",()=>Application.OpenURL("https://sketchfab.com/developers/download-api")));
             var query=new TextField("Search models"){value=sketchQuery};query.RegisterValueChangedCallback(evt=>sketchQuery=evt.newValue);AddField(c,query);

@@ -259,7 +259,9 @@ namespace TimingPlanet.ProjectBridge
                 if (done != work.Result.Task)
                 {
                     done = await Task.WhenAny(work.Result.Task, Task.Delay(25000)).ConfigureAwait(false);
-                    if (done != work.Result.Task) { Interlocked.Increment(ref unknownAfterStart); Reply(c, 200, Rpc.Error(message["id"], -32000, "Operation already started; result unknown. Inspect state before retrying.")); return; }
+                    if (done != work.Result.Task) { Interlocked.Increment(ref unknownAfterStart); string receipt=(message["params"]?["_meta"] as JObject)?["timingplanet/operation_id"]?.Type==JTokenType.String?message["params"]["_meta"].Value<string>("timingplanet/operation_id"):null;
+                        string recovery=OperationJournal.ValidId(receipt)?" Query project.operation_status with operation_id="+receipt+".":"";
+                        Reply(c, 200, Rpc.Error(message["id"], -32000, "Operation already started; result unknown. Inspect state before retrying."+recovery)); return; }
                 }
                 Reply(c, 200, await work.Result.Task.ConfigureAwait(false));
             }
