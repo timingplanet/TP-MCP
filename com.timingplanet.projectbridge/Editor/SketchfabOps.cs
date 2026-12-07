@@ -46,8 +46,100 @@ namespace TimingPlanet.ProjectBridge
         sealed class Job { internal string Id,Kind,State="running",Error; internal Task<JObject> Task; internal JObject Result; internal byte[] Payload; }
         static readonly List<Job> Jobs=new List<Job>();
         static DateTime lastRequest=DateTime.MinValue;
+        const string ReloadKey="TimingPlanet.ProjectBridge.Sketchfab.Reload.v1";
+        static string StageRoot=>Path.Combine(Path.GetDirectoryName(Application.dataPath),"Library","TPMCP-Sketchfab");
+        static SketchfabOps()
+        {
+            RestoreDownload();
+            AssemblyReloadEvents.beforeAssemblyReload+=SaveDownload;
+        }
+        static string StagePath(string stage)
+        {
+            if(!Regex.IsMatch(stage??"",@"\A[a-f0-9]{32}\z"))throw new IOException("Invalid staged model ID");
+            return Path.Combine(StageRoot,stage+".glb");
+        }
+        static void RejectLinkedStage(string path)
+        {
+            if((File.Exists(path)||Directory.Exists(path))&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("Linked Sketchfab stage paths are unsupported");
+        }
+        static void CleanStage(string stage)
+        {
+            try{var path=StagePath(stage);RejectLinkedStage(StageRoot);RejectLinkedStage(path);File.Delete(path);}catch{ /* Leave unexpected paths untouched. */ }
+        }
+        internal static void VerifyStagedDownload(JObject data,byte[] bytes)
+        {
+            if(data==null||bytes==null||bytes.Length<24||bytes.Length>MaxModelBytes||data.Value<long?>("bytes")!=bytes.LongLength)
+                throw new IOException("Staged GLB size mismatch");
+            Uid(data.Value<string>("uid"));
+            if(!SupportedLicense(data["license"]?.Value<string>("url"))||data.Value<bool?>("downloadable")!=true||string.IsNullOrWhiteSpace(data.Value<string>("creator")))
+                throw new IOException("Staged download provenance is incomplete");
+            using(var hash=System.Security.Cryptography.SHA256.Create())
+            {
+                var actual=BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+                if(actual!=data.Value<string>("sha256"))throw new IOException("Staged GLB integrity mismatch");
+            }
+            ValidateGlb(bytes);
+        }
+        // Preserve only completed reviewed payloads during a normal domain reload.
+        // Credentials, signed URLs and in-flight network work are not persisted.
+        static void SaveDownload()
+        {
+            JObject record=null;string stage=null;
+            try
+            {
+                Poll();
+                var j=Jobs.LastOrDefault(x=>x.Kind=="download"&&x.State=="ready"&&x.Payload!=null)
+                    ??Jobs.LastOrDefault(x=>x.Kind=="download"&&(x.State=="running"||x.State=="importing"));
+                if(j==null){SessionState.EraseString(ReloadKey);return;}
+                record=new JObject{["id"]=j.Id,["state"]="interrupted",["error"]="Reload interrupted work; inspect any partial import before retrying"};
+                if(j.State=="ready")
+                {
+                    VerifyStagedDownload(j.Result,j.Payload);
+                    RejectLinkedStage(StageRoot);Directory.CreateDirectory(StageRoot);
+                    stage=Guid.NewGuid().ToString("N");
+                    using(var file=new FileStream(StagePath(stage),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(j.Payload,0,j.Payload.Length);
+                    record["state"]="ready";record["data"]=j.Result.DeepClone();record["stage"]=stage;record.Remove("error");
+                }
+                SessionState.SetString(ReloadKey,record.ToString(Newtonsoft.Json.Formatting.None));
+            }
+            catch
+            {
+                if(stage!=null)CleanStage(stage);
+                if(record!=null)
+                {
+                    record.Remove("stage");record.Remove("data");record["state"]="interrupted";record["error"]="Could not preserve verified staged download during reload";
+                    SessionState.SetString(ReloadKey,record.ToString(Newtonsoft.Json.Formatting.None));
+                }
+                else SessionState.EraseString(ReloadKey);
+            }
+        }
+        static void RestoreDownload()
+        {
+            string json=SessionState.GetString(ReloadKey,"");if(string.IsNullOrEmpty(json))return;
+            SessionState.EraseString(ReloadKey);
+            Job j=null;string stage=null;
+            try
+            {
+                var record=JObject.Parse(json);string id=record.Value<string>("id");stage=record.Value<string>("stage");
+                if(!Regex.IsMatch(id??"",@"\A[a-f0-9]{32}\z"))throw new IOException("Invalid recovered job ID");
+                j=new Job{Id=id,Kind="download",State="interrupted",Error=record.Value<string>("error")};
+                Jobs.Add(j);
+                if(record.Value<string>("state")!="ready")return;
+                var path=StagePath(stage);RejectLinkedStage(StageRoot);RejectLinkedStage(path);
+                var data=record["data"] as JObject;long size=data?.Value<long?>("bytes")??0;
+                if(size<24||size>MaxModelBytes||new FileInfo(path).Length!=size)throw new IOException("Staged GLB size mismatch");
+                var bytes=File.ReadAllBytes(path);VerifyStagedDownload(data,bytes);
+                j.Result=data;j.Payload=bytes;j.State="ready";j.Error=null;
+            }
+            catch
+            {
+                if(j!=null){j.State="interrupted";j.Payload=null;j.Error="Staged download recovery failed integrity or provenance checks; no import was attempted";}
+            }
+            finally{if(stage!=null)CleanStage(stage);}
+        }
         static string Clip(string s,int max)=>s==null?null:s.Length>max?s.Substring(0,max):s;
-        internal static JObject Summary()=>new JObject{["provider"]="Sketchfab",["credit"]=Credit,["enabled"]=Enabled,["website"]="https://sketchfab.com/",["token_configured"]=!string.IsNullOrEmpty(SketchfabCredential.Get()),["download_oauth_configured"]=DownloadTokenConfigured,["download_credential_configured"]=DownloadCredentialConfigured,["download_auth_preference"]="personal_token first; optional OAuth",["gltf_importer_detected"]=ImporterInstalled(),["capability"]="metadata discovery; confirmed self-contained GLB download using a personal API token by default (optional OAuth); import through optional glTF importer; live provider qualification pending",["job_scope"]="current Unity domain"};
+        internal static JObject Summary()=>new JObject{["provider"]="Sketchfab",["credit"]=Credit,["enabled"]=Enabled,["website"]="https://sketchfab.com/",["token_configured"]=!string.IsNullOrEmpty(SketchfabCredential.Get()),["download_oauth_configured"]=DownloadTokenConfigured,["download_credential_configured"]=DownloadCredentialConfigured,["download_auth_preference"]="personal_token first; optional OAuth",["gltf_importer_detected"]=ImporterInstalled(),["capability"]="metadata discovery; confirmed self-contained GLB download using a personal API token by default (optional OAuth); import through optional glTF importer; live provider qualification pending",["job_scope"]="Search/info jobs: current Unity domain. One completed staged download: normal domain reload in same editor process."};
         static string Uid(string s){if(!Regex.IsMatch(s??"",@"\A[0-9a-fA-F]{32}\z"))throw new ArgumentException("Expected a 32-character Sketchfab model UID");return s;}
         static string SafeLink(string value){return Uri.TryCreate(value,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&(uri.Host=="sketchfab.com"||uri.Host=="www.sketchfab.com"||uri.Host=="creativecommons.org"||uri.Host=="www.creativecommons.org")&&string.IsNullOrEmpty(uri.UserInfo)?uri.AbsoluteUri:null;}
         static JObject Fetch(string relative,string token,bool bearer=false)
@@ -206,7 +298,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Run(string action,JObject a)
         {
-            Poll();if(action=="status")return Summary();if(action=="jobs")return new JObject{["jobs"]=new JArray(Jobs.Select(View)),["credit"]=Credit};if(action=="job"){var id=ToolCatalog.Required(a,"job_id");return View(Jobs.FirstOrDefault(j=>j.Id==id)??throw new ArgumentException("Unknown job in current domain"));}
+            Poll();if(action=="status")return Summary();if(action=="jobs")return new JObject{["jobs"]=new JArray(Jobs.Select(View)),["credit"]=Credit};if(action=="job"){var id=ToolCatalog.Required(a,"job_id");return View(Jobs.FirstOrDefault(j=>j.Id==id)??throw new ArgumentException("Unknown job; search/info jobs are domain-local, only a verified completed download survives normal reload"));}
             if(!Enabled)throw new InvalidOperationException("Enable Sketchfab discovery in TP-MCP > Permissions first");
             if(action=="discard"){string id=ToolCatalog.Required(a,"job_id");var j=Jobs.FirstOrDefault(x=>x.Id==id)??throw new ArgumentException("Unknown job");if(j.State=="running"||j.State=="importing")throw new InvalidOperationException("Wait for running job");Jobs.Remove(j);return new JObject{["discarded"]=true,["job_id"]=id};}
             if(action=="download")
@@ -223,7 +315,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="import")
             {
                 ToolCatalog.Write();if(a.Value<bool?>("confirm")!=true)throw new ArgumentException("confirm=true required to import reviewed downloaded model");
-                var j=Jobs.FirstOrDefault(x=>x.Id==ToolCatalog.Required(a,"job_id")&&x.Kind=="download"&&x.State=="ready"&&x.Payload!=null)??throw new ArgumentException("Use ready download job ID in current domain");
+                var j=Jobs.FirstOrDefault(x=>x.Id==ToolCatalog.Required(a,"job_id")&&x.Kind=="download"&&x.State=="ready"&&x.Payload!=null)??throw new ArgumentException("Use ready download job ID from sketchfab.jobs");
                 return Import(j);
             }
             if(action=="download_auth_test")

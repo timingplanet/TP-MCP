@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.7'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.8'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
@@ -235,6 +235,9 @@ for guard in ['EdgePage','shared_vertices','BevelEdges','AppendElements","Bridge
 for action in ['edges','bevel_edges','bridge_edges','connect_edges','connect_faces','select_edges']:
     assert '"'+action+'"' in catalog
 assert 'SketchfabOps.Enabled' in dash and 'RenderSketchfab' in dash and 'IntegrationOps.Status()' in dash
+assert "VerifyStagedDownload" in sketch and "AssemblyReloadEvents.beforeAssemblyReload+=SaveDownload" in sketch and "SessionState.SetString(ReloadKey" in sketch
+assert "LoadPrefabSource" in (pkg/"Editor/EditorOps.cs").read_text(encoding="utf-8") and "package_list" in catalog
+assert "LightingBatchAllowed" in (pkg/"Editor/WorkflowOps.cs").read_text(encoding="utf-8")
 print('0.15.0 optional package, Sketchfab discovery and ProBuilder edge source guards passed.')
 
 # 0.16.0: static guards; the Unity GPU readback, prefab, room and bake paths require live tests.

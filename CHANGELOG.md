@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.8 — Package prefab and reload workflow
+
+- Discover, inspect and instantiate prefab sources from registered installed packages without writing package assets. Package placement requires confirmation; save stays Assets-only.
+- Preserve one verified completed Sketchfab GLB and its job ID across normal Unity domain reload in the same editor process. Recheck size, SHA-256, GLB format and license/provenance. No automatic network or import replay.
+- Permit a restricted set of optional lighting operations through batch, with a 128-target limit, for stale client schema compatibility. Bake and other integration operations remain blocked.
+- 1.0.7 background Bakery dispatch, settings on add and bulk creation were confirmed by Astral. New 1.0.8 functionality needs live Unity validation.
+
 ## 1.0.7 — Bakery workflow repair
 
 - Route queued Bakery work through the existing main-thread deferred wake pump, with queue timing and vendor invocation evidence. Retain expiration and no automatic replay.

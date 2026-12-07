@@ -253,10 +253,54 @@ namespace TimingPlanet.ProjectBridge
                 switch(type) { case UnityEngine.Rendering.ShaderPropertyType.Color: item["value"]=ColorJson(m.GetColor(key)); break; case UnityEngine.Rendering.ShaderPropertyType.Float: case UnityEngine.Rendering.ShaderPropertyType.Range: item["value"]=m.GetFloat(key);break; case UnityEngine.Rendering.ShaderPropertyType.Vector: var v=m.GetVector(key); item["value"]=new JArray(v.x,v.y,v.z,v.w);break; case UnityEngine.Rendering.ShaderPropertyType.Texture: item["value"]=AssetDatabase.GetAssetPath(m.GetTexture(key));var scale=m.GetTextureScale(key);var offset=m.GetTextureOffset(key);item["tiling"]=new JArray(scale.x,scale.y);item["offset"]=new JArray(offset.x,offset.y);break; } props.Add(item); }
             result["properties"]=props; return result;
         }
+        // Package paths are AssetDatabase identifiers, never filesystem write destinations.
+        // The normal Assets-only write boundary is deliberately unchanged.
+        internal static string PackagePrefabId(string path,bool list)
+        {
+            if(list&&path=="Packages")return null;
+            if(string.IsNullOrEmpty(path)||!path.StartsWith("Packages/",StringComparison.Ordinal)||path.Contains("\\"))
+                throw new ArgumentException("Use an exact Packages/<package-id> path");
+            var parts=path.Split('/');
+            if(parts.Length<(list?2:3)||parts.Any(s=>s.Length==0||s=="."||s==".."||s.Any(char.IsControl)||s.IndexOfAny(new[]{':','*','?','"','<','>','|'})>=0))
+                throw new ArgumentException("Invalid package asset path");
+            if(!list&&!path.EndsWith(".prefab",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Package source must be a .prefab asset");
+            return parts[1];
+        }
+        static string RegisteredPackagePrefabId(string path,bool list)
+        {
+            var id=PackagePrefabId(path,list);
+            if(id!=null&&!UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Any(p=>p.name==id))
+                throw new ArgumentException("Package is not registered: "+id);
+            return id;
+        }
+        internal static GameObject LoadPrefabSource(JObject a,bool placement)
+        {
+            var path=ToolCatalog.Required(a,"path");
+            if(!path.StartsWith("Packages/",StringComparison.Ordinal))return Load<GameObject>(a,"path");
+            RegisteredPackagePrefabId(path,false);
+            if(placement&&a.Value<bool?>("confirm")!=true)throw new ArgumentException("Review installed package prefab, then confirm=true for scene placement");
+            var asset=AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if(asset==null||!PrefabUtility.IsPartOfPrefabAsset(asset)||AssetDatabase.GetAssetPath(asset)!=path)
+                throw new ArgumentException("Registered package prefab not found at exact path: "+path);
+            return asset;
+        }
+        static JObject ListPackagePrefabs(JObject a)
+        {
+            string path=ToolCatalog.Required(a,"path"),id=RegisteredPackagePrefabId(path,true);
+            var packages=new HashSet<string>(UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().Select(p=>p.name),StringComparer.Ordinal);
+            string query=a.Value<string>("name")??"";
+            if(query.Length>200)throw new ArgumentException("Package prefab name filter max 200 characters");
+            var rows=AssetDatabase.GetAllAssetPaths().Where(p=>p.StartsWith(path+"/",StringComparison.Ordinal)&&p.EndsWith(".prefab",StringComparison.OrdinalIgnoreCase)&&
+                packages.Contains(p.Split('/')[1])&&(query.Length==0||Path.GetFileNameWithoutExtension(p).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)).OrderBy(p=>p,StringComparer.Ordinal).ToArray();
+            int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,50,200);
+            return new JObject{["package"]=id,["total"]=rows.Length,["offset"]=offset,["truncated"]=(long)offset+limit<rows.Length,
+                ["items"]=new JArray(rows.Skip(offset).Take(limit).Select(p=>new JObject{["path"]=p,["guid"]=AssetDatabase.AssetPathToGUID(p)}))};
+        }
         internal static JObject PrefabTool(string action,JObject a)
         {
-            if (action=="inspect") { var go=Load<GameObject>(a,"path");var all=go.GetComponentsInChildren<Transform>(true);int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,100,500);return new JObject{["asset"]=Info(go),["total"]=all.Length,["offset"]=offset,["truncated"]=(long)offset+limit<all.Length,["hierarchy"]=new JArray(all.Skip(offset).Take(limit).Select(t=>ToolCatalog.ObjectListRow(t.gameObject,a)))}; }
-            if (action=="instantiate") { var asset=Load<GameObject>(a,"path"); if (!PrefabUtility.IsPartOfPrefabAsset(asset)) throw new ArgumentException("Prefab asset required"); int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;var requested=a.Value<string>("name");string instanceName=requested==null?null:ToolCatalog.CreationName(requested,parent,a); var pos=a["position"]==null?(Vector3?)null:ToolCatalog.Vector(a["position"]); var rot=a["rotation"]==null?(Vector3?)null:ToolCatalog.Vector(a["rotation"]); var scale=a["scale"]==null?(Vector3?)null:ToolCatalog.Vector(a["scale"]); return Atomic("Bridge instantiate prefab",()=>{ var go=(GameObject)PrefabUtility.InstantiatePrefab(asset,parent==null?SceneManager.GetActiveScene():parent.gameObject.scene); Undo.RegisterCreatedObjectUndo(go,"Instantiate prefab"); if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent prefab");if(instanceName!=null)go.name=instanceName; go.transform.localPosition=asset.transform.localPosition; go.transform.localRotation=asset.transform.localRotation; go.transform.localScale=asset.transform.localScale; ToolCatalog.Place(go.transform,pos,rot,a); if(scale.HasValue)ToolCatalog.ApplyScale(go.transform,scale.Value,a); Dirty(go.transform); return ToolCatalog.ObjectMutation(go,a); }); }
+            if(action=="package_list")return ListPackagePrefabs(a);
+            if (action=="inspect") { var go=LoadPrefabSource(a,false);var all=go.GetComponentsInChildren<Transform>(true);int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,100,500);return new JObject{["asset"]=Info(go),["total"]=all.Length,["offset"]=offset,["truncated"]=(long)offset+limit<all.Length,["hierarchy"]=new JArray(all.Skip(offset).Take(limit).Select(t=>ToolCatalog.ObjectListRow(t.gameObject,a)))}; }
+            if (action=="instantiate") { var asset=LoadPrefabSource(a,true); if (!PrefabUtility.IsPartOfPrefabAsset(asset)) throw new ArgumentException("Prefab asset required"); int parentId=a.Value<int?>("parent_id")??0;var parent=parentId==0?null:ToolCatalog.FindObject(parentId).transform;var requested=a.Value<string>("name");string instanceName=requested==null?null:ToolCatalog.CreationName(requested,parent,a); var pos=a["position"]==null?(Vector3?)null:ToolCatalog.Vector(a["position"]); var rot=a["rotation"]==null?(Vector3?)null:ToolCatalog.Vector(a["rotation"]); var scale=a["scale"]==null?(Vector3?)null:ToolCatalog.Vector(a["scale"]); return Atomic("Bridge instantiate prefab",()=>{ var go=(GameObject)PrefabUtility.InstantiatePrefab(asset,parent==null?SceneManager.GetActiveScene():parent.gameObject.scene); if(go==null)throw new InvalidOperationException("Prefab instantiation failed"); Undo.RegisterCreatedObjectUndo(go,"Instantiate prefab"); if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent prefab");if(instanceName!=null)go.name=instanceName; go.transform.localPosition=asset.transform.localPosition; go.transform.localRotation=asset.transform.localRotation; go.transform.localScale=asset.transform.localScale; ToolCatalog.Place(go.transform,pos,rot,a); if(scale.HasValue)ToolCatalog.ApplyScale(go.transform,scale.Value,a); Dirty(go.transform); return ToolCatalog.ObjectMutation(go,a); }); }
             ToolCatalog.Write(); string path=AssetPath(a,"path",".prefab",true); var source=ToolCatalog.FindObject(a.Value<int>("id")); var saved=PrefabUtility.SaveAsPrefabAsset(source,path); if(saved==null)throw new InvalidOperationException("Prefab save failed"); return Info(saved);
         }
         static string PersistentPath(Object x) => (x is AssetImporter importer ? importer.assetPath : AssetDatabase.GetAssetPath(x)) ?? "";

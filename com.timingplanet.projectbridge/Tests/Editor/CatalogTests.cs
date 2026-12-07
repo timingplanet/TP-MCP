@@ -149,6 +149,11 @@ namespace TimingPlanet.ProjectBridge.Tests
             }
             var valid=Fixture("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":4}],\"meshes\":[{}]}");
             Assert.AreEqual(1,SketchfabOps.ValidateGlb(valid).Value<int>("mesh_count"));
+            string digest;using(var hash=System.Security.Cryptography.SHA256.Create())digest=BitConverter.ToString(hash.ComputeHash(valid)).Replace("-","").ToLowerInvariant();
+            var staged=new JObject{["uid"]=new string('a',32),["creator"]="Fixture",["downloadable"]=true,["license"]=new JObject{["url"]="https://creativecommons.org/licenses/by/4.0/"},["bytes"]=valid.Length,["sha256"]=digest};
+            Assert.DoesNotThrow(()=>SketchfabOps.VerifyStagedDownload(staged,valid));
+            staged["sha256"]=new string('0',64);
+            Assert.Throws<System.IO.IOException>(()=>SketchfabOps.VerifyStagedDownload(staged,valid));
             var external=Fixture("{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":4,\"uri\":\"https://example.invalid/file.bin\"}]}");
             Assert.Catch<InvalidOperationException>(()=>SketchfabOps.ValidateGlb(external));
             var model=SketchfabOps.Model(new JObject{["uid"]=new string('a',32),["license"]=new JObject{["url"]="http://creativecommons.org/licenses/by/4.0/"}});
@@ -214,6 +219,21 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual(6,grid.Count);Assert.AreEqual(4f,grid[5]["position"][2].Value<float>());
             Assert.Throws<ArgumentException>(()=>WorkflowOps.ExpandPattern(new JObject{["type"]="linear",["count"]=257,["start"]=new JArray(0,0,0),["step"]=new JArray(1,0,0)}));
             Assert.Throws<ArgumentException>(()=>WorkflowOps.ExpandPattern(new JObject{["type"]="grid",["counts"]=new JArray(16,16,2),["start"]=new JArray(0,0,0),["step"]=new JArray(1,1,1)}));
+        }
+
+        [Test]
+        public void PackagePrefabPathsAreReadScopedAndBatchLightingIsLimited()
+        {
+            Assert.IsNull(EditorOps.PackagePrefabId("Packages",true));
+            Assert.AreEqual("example.viz",EditorOps.PackagePrefabId("Packages/example.viz/Prefabs/Screen.prefab",false));
+            Assert.Throws<ArgumentException>(()=>EditorOps.PackagePrefabId("Packages/example.viz/../Other.prefab",false));
+            Assert.Throws<ArgumentException>(()=>EditorOps.PackagePrefabId("Packages/example.viz/file.cs",false));
+            Assert.Throws<ArgumentException>(()=>EditorOps.PackagePrefabId("Assets/Screen.prefab",false));
+            Assert.IsTrue(WorkflowOps.LightingBatchAllowed("lighting_add_many"));
+            Assert.IsTrue(WorkflowOps.LightingBatchAllowed("lighting_configure"));
+            Assert.IsFalse(WorkflowOps.LightingBatchAllowed("bakery_start"));
+            Assert.IsFalse(WorkflowOps.LightingBatchAllowed("lighting_generate_atlas"));
+            Assert.IsFalse(WorkflowOps.LightingBatchAllowed("place_prefab"));
         }
 
         [Test]
