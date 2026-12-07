@@ -192,7 +192,10 @@ for guard in ['ToolCatalog.ResolveComponent<Light>','ToolCatalog.ResolveComponen
     assert guard in auth,guard
 assert '"diff","diffuse","albedo"' in poly and 'MapInventory(tree,res)' in poly and 'StringComparison.OrdinalIgnoreCase' in poly
 assert 'mesh.colors32' in pb and 'mesh.uv' in pb and 'dimension_contract' in pb and 'revision_scope' in pb
-assert '"polyhaven","asset_importer","sketchfab","integrations"}.Contains' in workflow
+assert '"polyhaven","asset_importer","sketchfab"}.Contains' in workflow
+assert 'o.Value<string>("tool")=="integrations"&&!LightingBatchAllowed' in workflow
+assert 'new[]{"lighting_add","lighting_add_many","lighting_configure","lighting_inspect"}.Contains(action)' in workflow
+assert 'lightingTargets>128' in workflow
 print('0.12.0 planner aliases, mesh revision and authoring source guards passed.')
 
 # 0.13.0 UI-only source and package checks. Not a Unity API compilation or rendered UI test.
