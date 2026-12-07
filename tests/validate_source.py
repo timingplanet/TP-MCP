@@ -243,7 +243,7 @@ assert 'SketchfabOps.Enabled' in dash and 'RenderSketchfab' in dash and 'Integra
 assert "VerifyStagedDownload" in sketch and "AssemblyReloadEvents.beforeAssemblyReload+=SaveDownload" in sketch and "SessionState.SetString(ReloadKey" in sketch
 assert "LoadPrefabSource" in (pkg/"Editor/EditorOps.cs").read_text(encoding="utf-8") and "package_list" in catalog
 assert "LightingBatchAllowed" in (pkg/"Editor/WorkflowOps.cs").read_text(encoding="utf-8")
-assert 'skipped_defaults' in workflow and 'HasToolArgument' in catalog
+assert 'skipped_defaults' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8") and 'HasToolArgument' in catalog
 assert 'find_in_bounds' in catalog and 'OverlapsBounds' in catalog and 'component_types' in catalog
 for needle in ['playListUrlOffsets','playListPlayerIndex','playListUrlsQuest','VizVidPlaylist','PlaylistUrl','UdonIntegration.SyncProxy(c,backing)','Append requires confirm=true']:
     assert needle in addons,needle
