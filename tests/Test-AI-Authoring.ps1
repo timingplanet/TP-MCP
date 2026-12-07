@@ -29,7 +29,7 @@ function Rpc([string]$Method, [hashtable]$Params, [string]$Label = '') {
     $text = @($response.result.content | Where-Object { $_.type -eq 'text' })
     $data = $null
     if ($text.Count -gt 0) { $data = $text[0].text | ConvertFrom-Json }
-    $row = [pscustomobject]@{label=$Label;method=$Method;request_bytes=$bytes.Length;response_bytes=[Text.Encoding]::UTF8.GetByteCount($raw);elapsed_ms=$timer.ElapsedMilliseconds;is_error=[bool]($response.error -or $response.result.isError)}
+    $row = [pscustomobject]@{label=$Label;method=$Method;round_trips=1;native_operations=$null;request_bytes=$bytes.Length;response_bytes=[Text.Encoding]::UTF8.GetByteCount($raw);elapsed_ms=$timer.ElapsedMilliseconds;is_error=[bool]($response.error -or $response.result.isError)}
     if ($Label) { $script:metrics.Add($row) }
     return [pscustomobject]@{rpc=$response;data=$data;metrics=$row}
 }
@@ -37,6 +37,10 @@ function Call([string]$Name,[hashtable]$Args,[string]$Label='',[switch]$ExpectEr
     $r = Rpc 'tools/call' @{name=$Name;arguments=$Args} $Label
     if ($ExpectError) { if (-not $r.metrics.is_error) { throw "Expected rejection: $Name" } }
     elseif ($r.metrics.is_error) { throw "Tool failed: $Name / $($Args.action): $($r.data.error)" }
+    if ($Name -eq 'batch') { $r.metrics.native_operations = @($Args.calls).Count }
+    elseif ($Name -eq 'author' -and $Args.action -eq 'build' -and $null -ne $r.data.created) { $r.metrics.native_operations = [int]$r.data.created }
+    elseif ($Name -eq 'scene' -and $Args.action -eq 'resolve') { $r.metrics.native_operations = @($Args.paths).Count }
+    else { $r.metrics.native_operations = 1 }
     return $r
 }
 function Require([bool]$Condition,[string]$Message) { if (-not $Condition) { throw $Message } }
@@ -120,6 +124,6 @@ finally {
             else{Write-Warning "Cleanup skipped: scene/domain changed. Inspect $rootName manually."}
         } catch { Write-Warning "Cleanup uncertain. Inspect $rootName in the disposable scene; do not save automatically." }
     }
-    $script:metrics | Format-Table label,request_bytes,response_bytes,elapsed_ms,is_error -AutoSize
+    $script:metrics | Format-Table label,round_trips,native_operations,request_bytes,response_bytes,elapsed_ms,is_error -AutoSize
     if($ReportPath){@($script:metrics) | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $ReportPath -Encoding UTF8}
 }

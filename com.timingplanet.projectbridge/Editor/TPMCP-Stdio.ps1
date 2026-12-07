@@ -1,4 +1,4 @@
-# TP-MCP local stdio-to-HTTP transport. No external packages, proxies, redirects or retries.
+# TP-MCP local stdio-to-HTTP transport. No external packages, proxies, redirects or write retries.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
@@ -22,6 +22,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     $memory = $null
     $id = $null
     $hasId = $false
+    $operationId = $null
     try {
         $message = ConvertFrom-Json -InputObject $line -ErrorAction Stop
         if ($message -isnot [pscustomobject] -or $message.jsonrpc -cne '2.0' -or $message.method -isnot [string]) {
@@ -30,6 +31,18 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
         $hasId = $null -ne $message.PSObject.Properties['id']
         $id = $message.id
+        if ($hasId -and $message.method -ceq 'tools/call' -and $message.params -is [pscustomobject] -and
+            -not ($message.params.name -ceq 'project' -and $message.params.arguments.action -in @('health','operation_status','schema','status'))) {
+            if ($null -eq $message.params.PSObject.Properties['_meta']) { $message.params | Add-Member -NotePropertyName '_meta' -NotePropertyValue ([pscustomobject]@{}) }
+            if ($message.params._meta -is [pscustomobject]) {
+                $existing = $message.params._meta.PSObject.Properties['timingplanet/operation_id']
+                if ($null -eq $existing) {
+                    $operationId = [Guid]::NewGuid().ToString('N')
+                    $message.params._meta | Add-Member -NotePropertyName 'timingplanet/operation_id' -NotePropertyValue $operationId
+                } elseif ($existing.Value -is [string] -and $existing.Value -cmatch '\A[a-f0-9]{32}\z') { $operationId = $existing.Value }
+                $line = $message | ConvertTo-Json -Compress -Depth 64
+            }
+        }
         $bytes = $utf8.GetBytes($line)
         if ($bytes.Length -gt 1048576) {
             if ($hasId) { Send-Error $id -32600 'TP-MCP request exceeds 1 MiB' }
@@ -71,7 +84,11 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     } catch {
         # Never log the exception, headers or URL (the path contains the token).
         if ($_.Exception -is [System.Net.WebException] -and $null -ne $_.Exception.Response) { $_.Exception.Response.Dispose() }
-        if ($hasId) { Send-Error $id -32000 'TP-MCP local transport unavailable or outcome unknown. Check Unity and reconnect; do not automatically retry writes.' }
+        if ($hasId) {
+            $detail = 'TP-MCP local transport unavailable or outcome unknown. Check Unity and reconnect; do not automatically retry writes.'
+            if ($operationId) { $detail += " Check project.operation_status with operation_id=$operationId after reconnect." }
+            Send-Error $id -32000 $detail
+        }
         elseif ($null -eq $message) { Send-Error $null -32700 'Invalid JSON-RPC JSON' }
         [Console]::Error.WriteLine('TP-MCP: request failed. Check Unity server status; no automatic retry.')
     } finally {

@@ -79,6 +79,15 @@ class WindowsStdioTests(unittest.TestCase):
         self.assertEqual([x[0] for x in self.requests],[PATH]*len(payloads))
         self.assertNotIn(TOKEN,p.stderr.decode('utf-8',errors='replace'))
 
+    def test_operation_receipt_is_added_without_replaying(self):
+        payload={'jsonrpc':'2.0','id':11,'method':'tools/call','params':{'name':'gameobject','arguments':{'action':'create'}}}
+        p=self.run_adapter([json.dumps(payload)])
+        self.assertEqual(p.returncode,0)
+        self.assertEqual(len(self.requests),1)
+        self.assertRegex(self.requests[0][1]['params']['_meta']['timingplanet/operation_id'],r'^[a-f0-9]{32}$')
+        self.assertEqual(self.requests[0][1]['params']['arguments'],payload['params']['arguments'])
+        self.assertNotIn(TOKEN,p.stderr.decode('utf-8',errors='replace'))
+
     def test_reject_non_loopback(self):
         p=self.run_adapter([], 'http://localhost:1234'+PATH)
         self.assertNotEqual(p.returncode,0)

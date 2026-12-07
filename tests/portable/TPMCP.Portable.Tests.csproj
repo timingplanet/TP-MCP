@@ -12,6 +12,8 @@
     <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/RequestGuard.cs" Link="Production/RequestGuard.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Editor/OperationJournal.cs" Link="Production/OperationJournal.cs" />
+    <Compile Include="../../com.timingplanet.projectbridge/Tests/Editor/OperationJournalTests.cs" Link="Fixtures/OperationJournalTests.cs" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/EditorWake.cs" Link="Production/EditorWake.cs" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/ClientConfig.cs" Link="Production/ClientConfig.cs" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/ReleaseUpdates.cs" Link="Production/ReleaseUpdates.cs" />

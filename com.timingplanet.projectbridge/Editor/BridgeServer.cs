@@ -32,6 +32,20 @@ namespace TimingPlanet.ProjectBridge
         private static double nextStart, nextHealth;
         internal static readonly string Domain = Guid.NewGuid().ToString("N");
         private const string LifecycleKey = "TimingPlanet.ProjectBridge.Lifecycle.v1";
+        private const string ReceiptKey = "TimingPlanet.ProjectBridge.OperationReceipts.v1";
+        static OperationJournal receipts;
+        static OperationJournal Receipts=>receipts??(receipts=new OperationJournal(SessionState.GetString(ReceiptKey,"[]")));
+        internal static JObject OperationStatus(string id)=>Receipts.Status(id,Domain);
+        internal static bool BeginOperation(string id)
+        {
+            if(!Receipts.Begin(id,Domain))return false;
+            SessionState.SetString(ReceiptKey,Receipts.Serialize());
+            return true;
+        }
+        internal static void FinishOperation(string id,bool error)
+        {
+            Receipts.Finish(id,error);SessionState.SetString(ReceiptKey,Receipts.Serialize());
+        }
         private static string healthJson = "{}";
         private static string transitionJson = "{}";
         internal static void PublishTransition(JObject job) => Volatile.Write(ref transitionJson, job.ToString(Formatting.None));
