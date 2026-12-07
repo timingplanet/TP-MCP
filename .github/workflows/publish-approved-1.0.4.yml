@@ -51,39 +51,16 @@ jobs:
           python tools/verify_release_candidate.py --expected-tag v1.0.4 --directory release-staging --output "$RUNNER_TEMP/tp-tag.txt"
           [[ "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]
           [[ "$(sha256sum release-staging/com.timingplanet.projectbridge-1.0.4.zip | cut -d ' ' -f 1)" == "$APPROVED_SHA256" ]]
-      - name: Upload verified package to a new stable draft
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="$(cat "$RUNNER_TEMP/tp-tag.txt")"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            echo "Tag already exists; refusing to reuse it."
-            exit 1
-          else
-            code=$?
-            [[ "$code" == 2 ]] || exit "$code"
-          fi
-          # A draft may exist without a Git tag. Fail closed rather than create duplicates.
-          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.4") | .id')"
-          if [[ -n "$existing" ]]; then
-            echo "Stable release or draft already exists; refusing to create a duplicate."
-            exit 1
-          fi
-          # Do not edit or replace an existing release, even a draft.
-          gh release create "$tag" "release-staging/com.timingplanet.projectbridge-${tag#v}.zip" release-staging/SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$APPROVED_COMMIT" --title "TP-MCP ${tag#v}" \
-            --draft --notes-file docs/RELEASE-1.0.4.md
-          echo "Draft created; checking uploaded assets before approved publication." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify draft assets before publication
         shell: bash
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.4")' > "$RUNNER_TEMP/draft.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/471678157" > "$RUNNER_TEMP/draft.json"
           python - <<'PY'
           import hashlib, json, os, pathlib
           p=pathlib.Path(os.environ['RUNNER_TEMP'])
           r=json.loads((p/'draft.json').read_text())
-          assert r['draft'] is True and r['prerelease'] is False
+          assert r['id']==471678157 and r['draft'] is True and r['prerelease'] is False
           assert r['tag_name']=='v1.0.4' and r['target_commitish']==os.environ['APPROVED_COMMIT']
           files={f.name:f for f in pathlib.Path('release-staging').iterdir()}
           assert len(r['assets'])==len(files)==2
