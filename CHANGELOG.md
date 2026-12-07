@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5 — Unity compilation hotfix
+
+- Correct the JObject conversion in Poly Haven job responses (CS0266).
+- Rename the nested component inspection variable to avoid a C# local scope conflict (CS0136).
+- Retain all 1.0.4 authoring features and package identity. Live Unity recompilation remains to be confirmed.
+
 ## 1.0.4 — AI-first authoring
 
 - Promote the audited dev.2 source with stable version metadata and an immutable package timestamp.

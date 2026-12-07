@@ -159,7 +159,7 @@ namespace TimingPlanet.ProjectBridge
         {
             JObject result=null;
             if(full||!inventory)
-                result=full||j.Kind!="download"?j.Data?.DeepClone():CompactDownloadResult(j.Data);
+                result=full||j.Kind!="download"?(JObject)j.Data?.DeepClone():CompactDownloadResult(j.Data);
             else if(j.Data!=null)
             {
                 result=new JObject();

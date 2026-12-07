@@ -518,7 +518,7 @@ namespace TimingPlanet.ProjectBridge
                         var property=serialized.FindProperty(name);
                         rows.Add(property==null?new JObject{["path"]=name,["error"]="NOT_FOUND"}:new JObject{["path"]=name,["type"]=property.propertyType.ToString(),["value"]=PropertyValue(property)});
                     }
-                    var result=ComponentSummary(target);result["properties"]=rows;return result;
+                    var inspection=ComponentSummary(target);inspection["properties"]=rows;return inspection;
                 }
                 return a.Value<string>("response_detail")=="compact"?ComponentSummary(target):ComponentInfo(target);
             }
