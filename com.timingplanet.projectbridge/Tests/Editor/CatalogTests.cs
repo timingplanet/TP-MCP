@@ -237,6 +237,37 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void MixedAuthorDefaultsAndVizVidScope()
+        {
+            var args=new JObject{["action"]="validate",["defaults"]=new JObject{["collider"]="none"},["items"]=new JArray(new JObject{["kind"]="primitive"},new JObject{["kind"]="text",["text"]="QA"})};
+            var result=WorkflowOps.Author(args);
+            Assert.IsTrue(result.Value<bool>("ok"),result.ToString());
+            Assert.That(result["skipped_defaults"].Values<string>(),Does.Contain("text:collider"));
+            args["items"][1]["collider"]="none";
+            Assert.IsFalse(WorkflowOps.Author(args).Value<bool>("ok"));
+            Assert.IsTrue(WorkflowOps.IntegrationBatchAllowed("vizvid_playlist_append"));
+            Assert.IsFalse(WorkflowOps.IntegrationBatchAllowed("bakery_start"));
+            Assert.AreEqual("https://example.com/video",IntegrationOps.PlaylistUrl("https://example.com/video"));
+            Assert.Throws<ArgumentException>(()=>IntegrationOps.PlaylistUrl("file:///video.mp4"));
+            Assert.Throws<ArgumentException>(()=>IntegrationOps.PlaylistUrl("https://user:secret@example.com/video"));
+        }
+
+        [Test]
+        public void BoundsAndComponentTypeSummaryUseLiveSceneGeometry()
+        {
+            var go=UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+            try
+            {
+                go.transform.position=new UnityEngine.Vector3(12,3,0);
+                Assert.IsTrue(ToolCatalog.OverlapsBounds(go,new UnityEngine.Bounds(go.transform.position,UnityEngine.Vector3.one),"renderer"));
+                Assert.IsFalse(ToolCatalog.OverlapsBounds(go,new UnityEngine.Bounds(UnityEngine.Vector3.zero,UnityEngine.Vector3.one),"renderer"));
+                var row=ToolCatalog.ObjectListRow(go,new JObject{["fields"]=new JArray("component_types")});
+                Assert.That(row["component_types"].Values<string>(),Does.Contain("UnityEngine.MeshRenderer"));Assert.IsNull(row["components"]);
+            }
+            finally{UnityEngine.Object.DestroyImmediate(go);}
+        }
+
+        [Test]
         public void BatchDryRunRejectsUnknownArgumentsWithoutCreating()
         {
             var result=WorkflowOps.Batch(new JObject{["validate_only"]=true,["calls"]=new JArray(

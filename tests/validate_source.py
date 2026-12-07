@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.8'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.9'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
@@ -193,7 +193,9 @@ for guard in ['ToolCatalog.ResolveComponent<Light>','ToolCatalog.ResolveComponen
 assert '"diff","diffuse","albedo"' in poly and 'MapInventory(tree,res)' in poly and 'StringComparison.OrdinalIgnoreCase' in poly
 assert 'mesh.colors32' in pb and 'mesh.uv' in pb and 'dimension_contract' in pb and 'revision_scope' in pb
 assert '"polyhaven","asset_importer","sketchfab"}.Contains' in workflow
-assert 'o.Value<string>("tool")=="integrations"&&!LightingBatchAllowed' in workflow
+assert 'o.Value<string>("tool")=="integrations"&&!IntegrationBatchAllowed' in workflow
+assert 'LightingBatchAllowed(action)||action=="vizvid_playlist_inspect"||action=="vizvid_playlist_append"' in workflow
+assert 'At most one VizVid append per batch' in workflow
 assert 'new[]{"lighting_add","lighting_add_many","lighting_configure","lighting_inspect"}.Contains(action)' in workflow
 assert 'lightingTargets>128' in workflow
 print('0.12.0 planner aliases, mesh revision and authoring source guards passed.')
@@ -241,6 +243,10 @@ assert 'SketchfabOps.Enabled' in dash and 'RenderSketchfab' in dash and 'Integra
 assert "VerifyStagedDownload" in sketch and "AssemblyReloadEvents.beforeAssemblyReload+=SaveDownload" in sketch and "SessionState.SetString(ReloadKey" in sketch
 assert "LoadPrefabSource" in (pkg/"Editor/EditorOps.cs").read_text(encoding="utf-8") and "package_list" in catalog
 assert "LightingBatchAllowed" in (pkg/"Editor/WorkflowOps.cs").read_text(encoding="utf-8")
+assert 'skipped_defaults' in workflow and 'HasToolArgument' in catalog
+assert 'find_in_bounds' in catalog and 'OverlapsBounds' in catalog and 'component_types' in catalog
+for needle in ['playListUrlOffsets','playListPlayerIndex','playListUrlsQuest','VizVidPlaylist','PlaylistUrl','UdonIntegration.SyncProxy(c,backing)','Append requires confirm=true']:
+    assert needle in addons,needle
 print('0.15.0 optional package, Sketchfab discovery and ProBuilder edge source guards passed.')
 
 # 0.16.0: static guards; the Unity GPU readback, prefab, room and bake paths require live tests.

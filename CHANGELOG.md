@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.9 — Scene queries and VizVid authoring
+
+- Add VizVid playlist inspection and confirmed append-only authoring for verified package proxies, validating offsets, parallel arrays, URLs and player indexes; preserve existing playlists and default playback. No generic protected-field bypass.
+- Add active-scene renderer/collider world-AABB queries and lightweight component_types projection.
+- Filter known incompatible shared author defaults per tool and report skipped defaults; invalid explicit fields still fail.
+- Permit the two scoped VizVid playlist actions through batch, at most one append. Retain existing Bakery restrictions.
+- New features require live Unity and VizVid testing. Client schema refresh and Sketchfab persistence qualification remain open.
+
 ## 1.0.8 — Package prefab and reload workflow
 
 - Discover, inspect and instantiate prefab sources from registered installed packages without writing package assets. Package placement requires confirmation; save stays Assets-only.

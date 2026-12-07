@@ -13,12 +13,14 @@ namespace TimingPlanet.ProjectBridge
     internal static class WorkflowOps
     {
         internal static bool LightingBatchAllowed(string action)=>new[]{"lighting_add","lighting_add_many","lighting_configure","lighting_inspect"}.Contains(action);
+        internal static bool IntegrationBatchAllowed(string action)=>LightingBatchAllowed(action)||action=="vizvid_playlist_inspect"||action=="vizvid_playlist_append";
         internal static JObject Batch(JObject a)
         {
             var calls=a["calls"] as JArray; if(calls==null||calls.Count<1||calls.Count>25)throw new ArgumentException("Provide 1 to 25 calls");
-            foreach(var x in calls) { if(!(x is JObject o)||o["tool"]?.Type!=JTokenType.String||!(o["arguments"] is JObject)||o.Properties().Any(p=>p.Name!="tool"&&p.Name!="arguments"))throw new ArgumentException("Each batch call requires only tool and arguments object"); if(!ToolCatalog.IsBuiltIn(o.Value<string>("tool")))throw new ArgumentException("Unknown or extension batch tool: "+o.Value<string>("tool")); if((o.Value<string>("tool")=="lighting"&&o["arguments"].Value<string>("action")=="probe_bake_custom")||(o.Value<string>("tool")=="terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}.Contains(o["arguments"].Value<string>("action")))||(o.Value<string>("tool")=="assets"&&o["arguments"].Value<string>("action")=="trash")||new[]{"environment","model_materials"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="scene"&&(new[]{"save_as","create_isolated","open","restore_setup"}.Contains(o["arguments"].Value<string>("action"))||(o["arguments"].Value<string>("action")=="save"&&o["arguments"]["scene_handle"]!=null)))||new[]{"batch","capture","project","udonsharp","udon_behaviour","runtime_test","editor_code","polyhaven","asset_importer","sketchfab"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="integrations"&&!LightingBatchAllowed(o["arguments"].Value<string>("action")))||o.Value<string>("tool")=="author")throw new ArgumentException("Batch cannot contain nested batches, captures, project transitions, runtime tests, Udon operations editor code, online asset or extension tools"); }
+            foreach(var x in calls) { if(!(x is JObject o)||o["tool"]?.Type!=JTokenType.String||!(o["arguments"] is JObject)||o.Properties().Any(p=>p.Name!="tool"&&p.Name!="arguments"))throw new ArgumentException("Each batch call requires only tool and arguments object"); if(!ToolCatalog.IsBuiltIn(o.Value<string>("tool")))throw new ArgumentException("Unknown or extension batch tool: "+o.Value<string>("tool")); if((o.Value<string>("tool")=="lighting"&&o["arguments"].Value<string>("action")=="probe_bake_custom")||(o.Value<string>("tool")=="terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}.Contains(o["arguments"].Value<string>("action")))||(o.Value<string>("tool")=="assets"&&o["arguments"].Value<string>("action")=="trash")||new[]{"environment","model_materials"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="scene"&&(new[]{"save_as","create_isolated","open","restore_setup"}.Contains(o["arguments"].Value<string>("action"))||(o["arguments"].Value<string>("action")=="save"&&o["arguments"]["scene_handle"]!=null)))||new[]{"batch","capture","project","udonsharp","udon_behaviour","runtime_test","editor_code","polyhaven","asset_importer","sketchfab"}.Contains(o.Value<string>("tool"))||(o.Value<string>("tool")=="integrations"&&!IntegrationBatchAllowed(o["arguments"].Value<string>("action")))||o.Value<string>("tool")=="author")throw new ArgumentException("Batch cannot contain nested batches, captures, project transitions, runtime tests, Udon operations editor code, online asset or extension tools"); }
             int lightingTargets=calls.OfType<JObject>().Where(o=>o.Value<string>("tool")=="integrations").Sum(o=>o["arguments"].Value<string>("action")=="lighting_add_many"?((o["arguments"]["target_ids"] as JArray)?.Count??0):1);
-            if(lightingTargets>128)throw new ArgumentException("Batch optional lighting scope exceeds 128 targets");
+            if(lightingTargets>128)throw new ArgumentException("Batch optional integration scope exceeds 128 targets");
+            if(calls.OfType<JObject>().Count(o=>o.Value<string>("tool")=="integrations"&&o["arguments"].Value<string>("action")=="vizvid_playlist_append")>1)throw new ArgumentException("At most one VizVid append per batch");
             var result=new JArray();var errors=new JArray();bool validate=a.Value<bool?>("validate_only")==true,keepGoing=a.Value<string>("on_error")=="continue";
             if(validate)
             {
@@ -138,7 +140,7 @@ namespace TimingPlanet.ProjectBridge
             if(defaults["ref"]!=null||defaults["pattern"]!=null||defaults["action"]!=null||defaults["id"]!=null)throw new ArgumentException("defaults cannot contain ref, pattern, action or id");
             bool validate=a.Value<string>("action")=="validate"||a.Value<bool?>("validate_only")==true;
             bool keepGoing=a.Value<string>("on_error")=="continue";string detail=a.Value<string>("response_detail")??"compact";
-            var plan=new List<AuthorItem>();var errors=new JArray();var declared=new HashSet<string>(StringComparer.Ordinal);
+            var plan=new List<AuthorItem>();var errors=new JArray();var declared=new HashSet<string>(StringComparer.Ordinal);var skippedDefaults=new SortedSet<string>(StringComparer.Ordinal);
             var paths=ToolCatalog.Objects().ToLookup(ToolCatalog.HierarchyPath,StringComparer.Ordinal);
             int expanded=0;long meshWork=0;
             for(int i=0;i<items.Count;i++)
@@ -180,6 +182,12 @@ namespace TimingPlanet.ProjectBridge
                         case "text":tool="world_ui";action="text_3d";break;
                         default:throw new ArgumentException("Unknown author kind: "+kind);
                     }
+                    foreach(var field in defaults.Properties())
+                    {
+                        string key=field.Name;
+                        if(args[key]!=null&&row[key]==null&&!ToolCatalog.HasToolArgument(tool,key)&&new[]{"gameobject","probuilder","prefab","lighting","world_ui"}.Any(t=>ToolCatalog.HasToolArgument(t,key)))
+                        {args.Remove(key);skippedDefaults.Add(kind+":"+key);}
+                    }
                     // The existing creation APIs own material/geometry and permission validation.
                     args["action"]=action;args["response_detail"]=detail=="full"?"full":"compact";
                     var pending=new List<AuthorItem>();var keys=new HashSet<string>(StringComparer.Ordinal);
@@ -220,7 +228,7 @@ namespace TimingPlanet.ProjectBridge
             }
             // Enforce the global limit even in continue mode; never execute an oversized plan.
             if(expanded>256||meshWork>500000)return new JObject{["ok"]=false,["created"]=0,["errors"]=errors,["note"]="Expanded object or mesh work limit exceeded; no mutations performed."};
-            if(validate||(!keepGoing&&errors.Count>0))return new JObject{["ok"]=errors.Count==0,["validated"]=plan.Count,["created"]=0,["errors"]=errors,["note"]="Preflight only; no mutations performed. Runtime constraints are checked on execution."};
+            if(validate||(!keepGoing&&errors.Count>0))return new JObject{["ok"]=errors.Count==0,["validated"]=plan.Count,["created"]=0,["errors"]=errors,["skipped_defaults"]=new JArray(skippedDefaults),["note"]="Preflight only; no mutations performed. Runtime constraints are checked on execution."};
             ToolCatalog.Write();string label=a.Value<string>("undo_group")??"TP-MCP author build";if(label.Length>120)throw new ArgumentException("undo_group max length is 120");
             Undo.IncrementCurrentGroup();int group=Undo.GetCurrentGroup();Undo.SetCurrentGroupName(label);
             var refs=new JObject();var ids=new JArray();var results=new JArray();var resolved=new Dictionary<string,int>(StringComparer.Ordinal);int created=0,attempted=0;
@@ -244,6 +252,7 @@ namespace TimingPlanet.ProjectBridge
             }
             finally{Undo.CollapseUndoOperations(group);}
             var summary=new JObject{["ok"]=errors.Count==0,["created"]=created,["failed"]=errors.Count,["not_attempted"]=plan.Count-attempted,["refs"]=refs,["errors"]=errors};
+            if(skippedDefaults.Count>0)summary["skipped_defaults"]=new JArray(skippedDefaults);
             if(a.Value<string>("refs_format")=="arrays")summary["refs"]=PackPatternReferences(refs,plan.Where(x=>x.Reference!=null).Select(x=>x.Reference));
             if(detail=="ids")summary["ids"]=ids;if(detail=="full")summary["results"]=results;
             return summary;
