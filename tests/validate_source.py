@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.6'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.7'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
@@ -384,7 +384,7 @@ assert "bakery" not in manifest["dependencies"] and "red.sim.lightvolumes" not i
 print("0.21.0 optional lighting source guards passed (source only).")
 
 # Deferred Bakery dispatch and uncertain-state interlock.
-for needle in ["ObserveBakery", "EditorApplication.delayCall", "NeedsReview", "ReviewUnknownLocally", "scene.handle!=job.Value<int>", "renderSettingsBounces", "LightVolumeManager"]:
+for needle in ["ObserveBakery", "EditorWake.RequestDeferred()", "NeedsPump", "pendingDispatch", "NeedsReview", "ReviewUnknownLocally", "scene.handle!=job.Value<int>", "renderSettingsBounces", "LightVolumeManager"]:
     assert needle in lighting,needle
 assert "BakeryObservationNeverInventsCompletion" in (pkg/"Tests/Editor/CatalogTests.cs").read_text(encoding="utf-8")
 
@@ -476,6 +476,9 @@ assert "Protected field" in catalog and "Use vrchat_world.set_spawns or world_ne
 assert "ApplyArchPivot" in pb and "arc_center" in pb and "bounds_center" in pb
 assert "ComponentMutationResult" in catalog and "response_detail" in catalog and "ComponentSummary" in catalog
 assert "deferredCursor" in server
+assert "OptionalLightingOps.NeedsPump" in server and "OptionalLightingOps.Pump()" in server
+assert "pendingDispatch=()=>Dispatch" in lighting and "EditorApplication.delayCall += ()=>Dispatch" not in lighting
+assert "lighting_add_many" in catalog and "StageSettings(c,values)" in lighting and "copy_unity_light" in lighting
 
 # 1.0.3 terrain authoring source contracts; real Unity terrain rendering/Undo remain live gates.
 for needle in ['GenerateHeights','ResampleHeights','PaintTerrain','HeightBand','SculptTerrain','ImportHeightmap','CreateTerrainLayer','TerrainWrite','TerrainLayer','SetAlphamaps','normalMapTexture','heightmapPixelError','native_material','erosion_iterations','plateau_radius']:

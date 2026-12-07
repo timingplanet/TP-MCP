@@ -36,6 +36,18 @@ namespace TimingPlanet.ProjectBridge
         static double requestedAt;
         static volatile bool completionObserved;
         static bool sawRunning;
+        static Action pendingDispatch;
+        internal static bool NeedsPump => Pending && job.Value<string>("state")!="dispatching";
+        // Main-thread only, outside RPC dispatch. Take the closure before invocation so
+        // reentrant editor callbacks cannot dispatch the same bake twice.
+        internal static void Pump()
+        {
+            Tick();
+            if(job.Value<string>("state")!="queued")return;
+            var dispatch=pendingDispatch;pendingDispatch=null;
+            if(dispatch==null){End("canceled_before_dispatch","Bakery queued dispatch was lost; no vendor render invoked.");return;}
+            dispatch();
+        }
         static OptionalLightingOps()
         {
             try { job = JObject.Parse(SessionState.GetString(Key,"{}")); } catch { job = new JObject(); }
@@ -293,38 +305,33 @@ namespace TimingPlanet.ProjectBridge
                 EditorOps.Dirty(c);
             }
         }
-        static JObject Add(JObject a)
+        static void ValidateAddTarget(GameObject go,Type t)
         {
-            CheckEdit(a,false);string kind=ToolCatalog.Required(a,"kind");var t=ComponentType(kind);
-            if(t==null)throw new InvalidOperationException("Optional component API unavailable");
-            if(kind=="bakery_settings")throw new ArgumentException("Use an existing Bakery-owned render settings storage; creation is not supported");
-            RequireVolume(kind);var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));
             if(go.scene!=SceneManager.GetActiveScene()||PrefabUtility.IsPartOfPrefabInstance(go))throw new ArgumentException("Use a non-prefab GameObject in the active scene");
             if(go.GetComponent(t)!=null)throw new ArgumentException("Component already exists; inspect and configure it");
-            if(IsVolume(kind))
-            {
-                var managers=Managers();
-                if(kind=="volume_manager"&&managers.Length!=0)throw new InvalidOperationException("A Light Volume Manager already exists");
-                if(kind!="volume_manager"&&(managers.Length!=1||managers[0].gameObject.scene!=go.scene))throw new InvalidOperationException("Require exactly one Light Volume Manager in the active scene first");
-            }
-            return EditorOps.Atomic("TP-MCP add optional lighting component",()=>{
-                var c=UdonIntegration.IsProxyType(t)?UdonIntegration.AddProxy(go,t):Undo.AddComponent(go,t);if(c==null)throw new InvalidOperationException("Package component creation failed");
-                if(kind=="light_volume"||kind=="point_light_volume")
-                {
-                    var manager=Managers().Single();var so=new SerializedObject(c);var p=so.FindProperty("LightVolumeManager");
-                    if(p==null||p.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Installed volume manager reference API unavailable");
-                    p.objectReferenceValue=manager;if(p.objectReferenceValue!=manager)throw new InvalidOperationException("Manager reference is not assignable");ApplyLightingChange(c,so,"Assign Light Volume Manager");
-                }
-                EditorOps.Dirty(c);return Inspect(c);
-            });
         }
-        static JObject Configure(JObject a)
+        static JObject RequestedSettings(JObject a,GameObject go,string kind)
         {
-            CheckEdit(a,false);var c=Resolve(a);string kind=Kind(c);RequireVolume(kind);
-            if(PrefabUtility.IsPartOfPrefabInstance(c))throw new ArgumentException("Use a non-prefab scene component for experimental lighting edits");
-            if(!(a["settings"] is JObject values)||values.Count==0||values.Count>24)throw new ArgumentException("Provide 1–24 settings from lighting_inspect");
-            var allowed=Fields(kind);var so=new SerializedObject(c);
-            // All property values are validated and staged before any ApplyModifiedProperties call.
+            var values=new JObject();
+            if(a.Value<bool?>("copy_unity_light")==true)
+            {
+                if(kind!="bakery_point"&&kind!="bakery_direct")throw new ArgumentException("copy_unity_light supports bakery_point and bakery_direct");
+                var light=go.GetComponent<Light>();
+                if(light==null||(kind=="bakery_point"&&light.type!=LightType.Point)||(kind=="bakery_direct"&&light.type!=LightType.Directional))
+                    throw new ArgumentException("Select a matching Unity Point or Directional light: "+ToolCatalog.HierarchyPath(go));
+                values["color"]=EditorOps.ColorJson(light.color);values["intensity"]=light.intensity;
+            }
+            if(a["settings"]!=null)
+            {
+                if(!(a["settings"] is JObject requested)||requested.Count==0||requested.Count>24)throw new ArgumentException("Provide 1–24 settings from lighting_inspect");
+                foreach(var pair in requested.Properties())values[pair.Name]=pair.Value.DeepClone();
+            }
+            return values;
+        }
+        static SerializedObject StageSettings(Component c,JObject values)
+        {
+            if(values.Count<1||values.Count>24)throw new ArgumentException("Provide 1–24 settings from lighting_inspect");
+            var allowed=Fields(Kind(c));var so=new SerializedObject(c);
             foreach(var pair in values.Properties())
             {
                 if(!allowed.Contains(pair.Name))throw new ArgumentException("Unsupported setting: "+pair.Name);
@@ -332,6 +339,62 @@ namespace TimingPlanet.ProjectBridge
                 if(pair.Name=="BakingMode"&&pair.Value.Type==JTokenType.Integer&&pair.Value.Value<int>()==1&&RendererType()==null)throw new InvalidOperationException("Bakery is not detected");
                 Assign(p,pair.Value);
             }
+            return so;
+        }
+        static Component AddComponentWithSettings(GameObject go,Type t,string kind,JObject values)
+        {
+            var c=UdonIntegration.IsProxyType(t)?UdonIntegration.AddProxy(go,t):Undo.AddComponent(go,t);if(c==null)throw new InvalidOperationException("Package component creation failed");
+            if(kind=="light_volume"||kind=="point_light_volume")
+            {
+                var manager=Managers().Single();var so=new SerializedObject(c);var p=so.FindProperty("LightVolumeManager");
+                if(p==null||p.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Installed volume manager reference API unavailable");
+                p.objectReferenceValue=manager;if(p.objectReferenceValue!=manager)throw new InvalidOperationException("Manager reference is not assignable");ApplyLightingChange(c,so,"Assign Light Volume Manager");
+            }
+            if(values.Count>0)ApplyLightingChange(c,StageSettings(c,values),"Configure new optional light");
+            EditorOps.Dirty(c);return c;
+        }
+        static JObject Add(JObject a)
+        {
+            CheckEdit(a,false);string kind=ToolCatalog.Required(a,"kind");var t=ComponentType(kind);
+            if(t==null)throw new InvalidOperationException("Optional component API unavailable");
+            if(kind=="bakery_settings")throw new ArgumentException("Use an existing Bakery-owned render settings storage; creation is not supported");
+            RequireVolume(kind);var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));ValidateAddTarget(go,t);
+            if(IsVolume(kind))
+            {
+                var managers=Managers();
+                if(kind=="volume_manager"&&managers.Length!=0)throw new InvalidOperationException("A Light Volume Manager already exists");
+                if(kind!="volume_manager"&&(managers.Length!=1||managers[0].gameObject.scene!=go.scene))throw new InvalidOperationException("Require exactly one Light Volume Manager in the active scene first");
+            }
+            var values=RequestedSettings(a,go,kind);
+            return EditorOps.Atomic("TP-MCP add optional lighting component",()=>Inspect(AddComponentWithSettings(go,t,kind,values)));
+        }
+        static JObject AddMany(JObject a)
+        {
+            CheckEdit(a,false);string kind=ToolCatalog.Required(a,"kind");
+            if(kind!="bakery_point"&&kind!="bakery_direct"&&kind!="bakery_sky"&&kind!="bakery_mesh")throw new ArgumentException("lighting_add_many supports Bakery light components only");
+            var t=ComponentType(kind);if(t==null)throw new InvalidOperationException("Optional component API unavailable");
+            if(a["id"]!=null||!(a["target_ids"] is JArray targets)||targets.Count<1||targets.Count>128||targets.Any(x=>x.Type!=JTokenType.Integer))
+                throw new ArgumentException("Provide 1–128 unique target_ids (GameObject IDs), not id");
+            var ids=targets.Values<int>().ToArray();if(ids.Distinct().Count()!=ids.Length)throw new ArgumentException("Duplicate target IDs");
+            var objects=ids.Select(ToolCatalog.FindObject).ToArray();
+            var requested=new JObject[objects.Length];
+            for(int i=0;i<objects.Length;i++){ValidateAddTarget(objects[i],t);requested[i]=RequestedSettings(a,objects[i],kind);}
+            return EditorOps.Atomic("TP-MCP add Bakery lights",()=>{
+                var rows=new JArray();
+                for(int i=0;i<objects.Length;i++)
+                {
+                    var c=AddComponentWithSettings(objects[i],t,kind,requested[i]);
+                    rows.Add(new JObject{["id"]=c.GetInstanceID(),["object_id"]=objects[i].GetInstanceID()});
+                }
+                return new JObject{["created"]=rows.Count,["kind"]=kind,["results"]=rows,["note"]="Copied numeric color/intensity only when requested; Unity lights remain unchanged. Verify Bakery brightness and range before baking."};
+            });
+        }
+        static JObject Configure(JObject a)
+        {
+            CheckEdit(a,false);var c=Resolve(a);string kind=Kind(c);RequireVolume(kind);
+            if(PrefabUtility.IsPartOfPrefabInstance(c))throw new ArgumentException("Use a non-prefab scene component for experimental lighting edits");
+            if(!(a["settings"] is JObject values))throw new ArgumentException("Provide settings from lighting_inspect");
+            var so=StageSettings(c,values);
             return EditorOps.Atomic("TP-MCP configure optional lighting",()=>{ApplyLightingChange(c,so,"Configure optional lighting");return Inspect(c);});
         }
         static JObject BindAudio(JObject a)
@@ -360,7 +423,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static void End(string state,string note)
         {
-            job["state"]=state;job["note"]=note;job["finished_utc"]=DateTime.UtcNow.ToString("o");Save();Unsubscribe();
+            pendingDispatch=null;job["state"]=state;job["note"]=note;job["finished_utc"]=DateTime.UtcNow.ToString("o");Save();Unsubscribe();
         }
         // Pure decision function: a missing busy observation or idle startup is not a successful bake.
         internal static string ObserveBakery(string state,bool? busy,bool sawRunning,bool completion,double elapsed)
@@ -382,7 +445,7 @@ namespace TimingPlanet.ProjectBridge
             var next=ObserveBakery(previous,busy,sawRunning,completionObserved,elapsed);
             if(next=="running"){sawRunning=true;if(previous!=next){job["state"]=next;Save();}return;}
             if(next==previous)return;
-            if(next=="canceled_before_dispatch")End(next,"Bakery dispatch expired before invocation; no vendor render invoked.");
+            if(next=="canceled_before_dispatch")End(next,"Bakery dispatch expired before invocation; no vendor render invoked. Check project.health editor_wake and local editor dialogs before retrying.");
             else if(next=="completion_event_observed")End(next,"Inspect generated assets and console; completion event is not proof of success.");
             else End(next,"Bakery outcome is uncertain; inspect locally before allowing further edits or bakes.");
         }
@@ -410,8 +473,11 @@ namespace TimingPlanet.ProjectBridge
             var evt=t.GetEvent(eventName,StaticPublic);
             job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["scene"]=scene.path,["scene_handle"]=scene.handle,["mode"]=mode,["state"]="queued",["requested_utc"]=DateTime.UtcNow.ToString("o")};
             string id=job.Value<string>("job_id");completionObserved=false;sawRunning=false;queuedAt=EditorApplication.timeSinceStartup;Save();
-            // Return the accepted job before invoking a potentially slow vendor API.
-            EditorApplication.delayCall += ()=>Dispatch(id,t,load,render,evt);
+            // Return acceptance before invoking a potentially slow vendor API. The
+            // shared deferred pump is also reached by the event-driven editor wake.
+            pendingDispatch=()=>Dispatch(id,t,load,render,evt);
+            job["dispatch_route"]="deferred_pump";Save();
+            EditorWake.RequestDeferred();
             return Status();
         }
         static void Dispatch(string id,Type t,MethodInfo load,MethodInfo render,EventInfo evt)
@@ -425,15 +491,15 @@ namespace TimingPlanet.ProjectBridge
                 EditorSceneManager.IsPreviewScene(scene)||ToolCatalog.IsNdmfPreviewScene(scene)||PrefabStageUtility.GetCurrentPrefabStage()!=null||
                 scenes.Length!=1||scenes[0]!=scene||Lightmapping.isRunning||EnvironmentOps.NativeBakePending||Busy()!=false)
             {End("canceled_before_dispatch","Scene, permissions or editor/bake state changed before dispatch; no vendor render invoked.");return;}
-            requestedAt=EditorApplication.timeSinceStartup;job["state"]="dispatching";Save();
+            requestedAt=EditorApplication.timeSinceStartup;job["state"]="dispatching";job["dispatch_started_utc"]=DateTime.UtcNow.ToString("o");job["queue_wait_ms"]=Math.Round((requestedAt-queuedAt)*1000,1);Save();
             try
             {
                 var instance=ReadStatic(t,"instance");
                 if(instance!=null&&!t.IsInstanceOfType(instance))throw new InvalidOperationException("Unexpected Bakery instance type");
                 if(evt!=null&&evt.EventHandlerType==typeof(EventHandler)){finishEvent=evt;finishHandler=(sender,args)=>{completionObserved=true;};evt.AddEventHandler(null,finishHandler);}
                 if(instance==null)instance=typeof(ScriptableObject).IsAssignableFrom(t)?ScriptableObject.CreateInstance(t):Activator.CreateInstance(t);
-                load.Invoke(instance,null);render.Invoke(instance,new object[]{false});
-                job["state"]="awaiting_activity";Save();Tick();
+                load.Invoke(instance,null);job["vendor_invocation_utc"]=DateTime.UtcNow.ToString("o");Save();render.Invoke(instance,new object[]{false});
+                job["vendor_returned_utc"]=DateTime.UtcNow.ToString("o");job["state"]="awaiting_activity";Save();Tick();
             }
             catch(Exception e){End("dispatch_outcome_unknown","Bakery API threw; partial effects may remain: "+e.GetBaseException().Message);}
         }
@@ -479,6 +545,7 @@ namespace TimingPlanet.ProjectBridge
                     return new JObject{["total"]=rows.Length,["offset"]=offset,["items"]=new JArray(rows.Skip(offset).Take(ToolCatalog.Limit(a,50,200)).Select(Inspect))};
                 case "lighting_inspect":return Inspect(Resolve(a));
                 case "lighting_add":return Add(a);
+                case "lighting_add_many":return AddMany(a);
                 case "lighting_configure":return Configure(a);
                 case "lighting_bind_audiolink":return BindAudio(a);
                 case "lighting_generate_atlas":return RunVolumeOutput(a,false);

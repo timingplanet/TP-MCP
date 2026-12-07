@@ -5,7 +5,7 @@ param(
     [switch]$IncludeTMP,
     [string]$FontPath,
     [string]$ReportPath,
-    [string]$ExpectedVersion = '1.0.6'
+    [string]$ExpectedVersion = '1.0.7'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $DisposableSceneMutation) { throw 'Explicit -DisposableSceneMutation required. Never run against Astral or production data.' }

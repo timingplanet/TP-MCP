@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7 — Bakery workflow repair
+
+- Route queued Bakery work through the existing main-thread deferred wake pump, with queue timing and vendor invocation evidence. Retain expiration and no automatic replay.
+- Apply supplied settings when adding optional lighting components. Copy matching Unity Point/Directional light color and intensity on request, with explicit overrides.
+- Add bounded lighting_add_many for Bakery lights with one Undo group and compact results. Existing Unity lights remain untouched.
+- Live Bakery dispatch and brightness validation remain pending.
+
 ## 1.0.6 — Lighting workflow and authoring fixes
 
 - Add scoped, Undoable static flag changes with preview and exclusions.

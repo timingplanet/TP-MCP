@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.0.6";
+        internal const string Version = "1.0.7";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -289,17 +289,18 @@ namespace TimingPlanet.ProjectBridge
             pumpingDeferred = true;
             try
             {
-                if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump) return;
+                if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump && !OptionalLightingOps.NeedsPump) return;
                 EditorWake.RequestDeferred();
                 EditorApplication.QueuePlayerLoopUpdate();
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending) return;
                 // One deferred operation at a time, outside RPC dispatch. Recheck on the next wake.
-                for(int i=0;i<3;i++)
+                for(int i=0;i<4;i++)
                 {
-                    int next=deferredCursor; deferredCursor=(deferredCursor+1)%3;
+                    int next=deferredCursor; deferredCursor=(deferredCursor+1)%4;
                     if(next==0&&ScriptImports.NeedsPump){ScriptImports.Pump();break;}
                     if(next==1&&BridgeLogs.NeedsPump){BridgeLogs.PumpExplicit();break;}
                     if(next==2&&PolyHavenOps.NeedsPump){PolyHavenOps.Pump();break;}
+                    if(next==3&&OptionalLightingOps.NeedsPump){OptionalLightingOps.Pump();break;}
                 }
             }
             catch (Exception e) { Debug.LogException(e); }

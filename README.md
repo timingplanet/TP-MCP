@@ -32,7 +32,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 
 ## Project status
 
-[TP-MCP 1.0.6](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.6) adds static flag management, corrects Standard emission synchronization, and improves compact inspection and pattern authoring. Live Unity and Claude qualification remains pending. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified published package; see the installation guide. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate. Stable VCC installation has not yet been independently tested.
+[TP-MCP 1.0.7](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.7) improves Bakery dispatch and bulk light setup, retaining the 1.0.6 static flags and material improvements. Live Unity and Claude qualification remains pending. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains the verified published package; see the installation guide. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate. Stable VCC installation has not yet been independently tested.
 
 Some integrations have limitations; see the [lighting guide](docs/LIGHTING.md) and [technical documentation](docs/TECHNICAL.md).
 
