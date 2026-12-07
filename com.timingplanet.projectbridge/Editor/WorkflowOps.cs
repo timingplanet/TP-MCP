@@ -57,6 +57,26 @@ namespace TimingPlanet.ProjectBridge
         // Pure deterministic pattern expansion, with no scene or editor dependencies.
         internal static JArray ExpandPattern(JObject p)
         {
+            var core=(JObject)p.DeepClone();
+            var explicitRotations=core["rotations"];var start=core["rotation_start"];var step=core["rotation_step"];
+            core.Remove("rotations");core.Remove("rotation_start");core.Remove("rotation_step");
+            var rows=ExpandPatternCore(core);
+            if(explicitRotations==null&&start==null&&step==null)return rows;
+            if(rows.Any(row=>row["rotation"]!=null))throw new ArgumentException("Choose orient or explicit pattern rotations");
+            if(explicitRotations!=null)
+            {
+                if(start!=null||step!=null||!(explicitRotations is JArray list)||list.Count!=rows.Count)throw new ArgumentException("rotations requires one XYZ vector per copy and no rotation_start/rotation_step");
+                for(int i=0;i<rows.Count;i++)rows[i]["rotation"]=ToolCatalog.V(ToolCatalog.Vector(list[i]));
+            }
+            else
+            {
+                var initial=start==null?Vector3.zero:ToolCatalog.Vector(start);var delta=step==null?Vector3.zero:ToolCatalog.Vector(step);
+                for(int i=0;i<rows.Count;i++)rows[i]["rotation"]=ToolCatalog.V(initial+delta*i);
+            }
+            return rows;
+        }
+        static JArray ExpandPatternCore(JObject p)
+        {
             string type=ToolCatalog.Required(p,"type");var output=new JArray();
             if(type=="points")
             {
@@ -221,8 +241,23 @@ namespace TimingPlanet.ProjectBridge
             }
             finally{Undo.CollapseUndoOperations(group);}
             var summary=new JObject{["ok"]=errors.Count==0,["created"]=created,["failed"]=errors.Count,["not_attempted"]=plan.Count-attempted,["refs"]=refs,["errors"]=errors};
+            if(a.Value<string>("refs_format")=="arrays")summary["refs"]=PackPatternReferences(refs,plan.Where(x=>x.Reference!=null).Select(x=>x.Reference));
             if(detail=="ids")summary["ids"]=ids;if(detail=="full")summary["results"]=results;
             return summary;
+        }
+        internal static JObject PackPatternReferences(JObject flat,IEnumerable<string> declared)
+        {
+            var packed=new JObject();
+            foreach(string key in declared)
+            {
+                int bracket=key.IndexOf('[');
+                if(bracket<0){if(flat[key]!=null)packed[key]=flat[key].DeepClone();continue;}
+                string name=key.Substring(0,bracket);int index=int.Parse(key.Substring(bracket+1,key.Length-bracket-2),CultureInfo.InvariantCulture);
+                if(!(packed[name] is JArray array)){array=new JArray();packed[name]=array;}
+                while(array.Count<=index)array.Add(JValue.CreateNull());
+                array[index]=flat[key]?.DeepClone()??JValue.CreateNull();
+            }
+            return packed;
         }
         internal static JObject Capture(JObject a)
         {

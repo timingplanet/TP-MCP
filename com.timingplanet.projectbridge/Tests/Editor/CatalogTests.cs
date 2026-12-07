@@ -257,6 +257,16 @@ namespace TimingPlanet.ProjectBridge.Tests
                 EditorOps.ApplyMaterialProperty(material,"_MainTex",new JObject{["tiling"]=new JArray(3,3),["offset"]=new JArray(.25,.5)});
                 Assert.AreEqual(new UnityEngine.Vector2(3,3),material.GetTextureScale("_MainTex"));
                 Assert.AreEqual(new UnityEngine.Vector2(.25f,.5f),material.GetTextureOffset("_MainTex"));
+                material.SetTexture("_BumpMap",texture);
+                EditorOps.ApplyMaterialProperty(material,"_BumpMap",new JObject{["value"]="null"});
+                Assert.IsNull(material.GetTexture("_BumpMap"));
+                material.globalIlluminationFlags=UnityEngine.MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+                material.SetColor("_EmissionColor",new UnityEngine.Color(4,1,0));
+                EditorOps.SyncStandard(material);
+                Assert.IsTrue(material.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(UnityEngine.MaterialGlobalIlluminationFlags.None,material.globalIlluminationFlags);
+                material.SetColor("_EmissionColor",UnityEngine.Color.black);EditorOps.SyncStandard(material);
+                Assert.IsFalse(material.IsKeywordEnabled("_EMISSION"));
                 material.globalIlluminationFlags=UnityEngine.MaterialGlobalIlluminationFlags.BakedEmissive|UnityEngine.MaterialGlobalIlluminationFlags.EmissiveIsBlack;
                 material.SetColor("_EmissionColor",UnityEngine.Color.white);
                 EditorOps.SyncStandard(material);
@@ -268,6 +278,25 @@ namespace TimingPlanet.ProjectBridge.Tests
                 Assert.IsFalse(material.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"));Assert.AreEqual(1,material.GetInt("_ZWrite"));
             }
             finally{UnityEngine.Object.DestroyImmediate(material);UnityEngine.Object.DestroyImmediate(texture);}
+        }
+
+        [Test]
+        public void StaticFlagsPreserveUnrelatedBitsAndRejectConflict()
+        {
+            var original=UnityEditor.StaticEditorFlags.OccluderStatic|UnityEditor.StaticEditorFlags.ReflectionProbeStatic;
+            var merged=ToolCatalog.MergeStaticFlags(original,UnityEditor.StaticEditorFlags.ContributeGI,UnityEditor.StaticEditorFlags.ReflectionProbeStatic);
+            Assert.AreEqual(UnityEditor.StaticEditorFlags.OccluderStatic|UnityEditor.StaticEditorFlags.ContributeGI,merged);
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.MergeStaticFlags(original,UnityEditor.StaticEditorFlags.ContributeGI,UnityEditor.StaticEditorFlags.ContributeGI));
+        }
+
+        [Test]
+        public void PatternRotationsAndPackedReferencesPreserveIndices()
+        {
+            var pattern=WorkflowOps.ExpandPattern(new JObject{["type"]="linear",["count"]=3,["start"]=new JArray(0,0,0),["step"]=new JArray(1,0,0),["rotation_start"]=new JArray(0,10,0),["rotation_step"]=new JArray(0,30,0)});
+            Assert.AreEqual(70f,pattern[2]["rotation"][1].Value<float>());
+            var packed=WorkflowOps.PackPatternReferences(new JObject{["root"]=1,["posts[0]"]=7,["posts[2]"]=9},new[]{"root","posts[0]","posts[1]","posts[2]"});
+            Assert.AreEqual(1,packed.Value<int>("root"));Assert.AreEqual(3,((JArray)packed["posts"]).Count);
+            Assert.AreEqual(JTokenType.Null,packed["posts"][1].Type);Assert.AreEqual(9,packed["posts"][2].Value<int>());
         }
 
         [Test]

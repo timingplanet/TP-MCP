@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6 — Lighting workflow and authoring fixes
+
+- Add scoped, Undoable static flag changes with preview and exclusions.
+- Synchronize Standard emission directly from its RGB color, preserving GI mode; add explicit set_emission with GI selection.
+- Compact GameObject inspect, string-null texture clearing, per-copy pattern rotations, optional packed reference arrays and actionable integer range errors.
+- Existing Bakery reflection probe dispatcher remains available; no new unverified Unity all-probe bake API. Live Unity qualification pending.
+
 ## 1.0.5 — Unity compilation hotfix
 
 - Correct the JObject conversion in Poly Haven job responses (CS0266).

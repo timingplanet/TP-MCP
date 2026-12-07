@@ -85,6 +85,22 @@ namespace TimingPlanet.ProjectBridge
                     return new JObject{["assigned_renderers"]=renderers.Length,["assigned_slots"]=slots,["material_path"]=AssetDatabase.GetAssetPath(m)};
                 });
             }
+            if(action=="set_emission")return Atomic("TP-MCP set emission",()=>{
+                if(!IsStandard(m))throw new ArgumentException("set_emission supports Standard and Standard (Specular setup); use shader-specific properties for custom shaders");
+                var color=ColorValue(a["value"]);string gi=a.Value<string>("emission_gi")??"preserve";
+                if(color.r<0||color.g<0||color.b<0)throw new ArgumentException("Emission RGB must be nonnegative HDR values");
+                Undo.RecordObject(m,"Set Standard emission");
+                if(gi!="preserve")
+                {
+                    var flags=m.globalIlluminationFlags&~(MaterialGlobalIlluminationFlags.BakedEmissive|MaterialGlobalIlluminationFlags.RealtimeEmissive);
+                    if(gi=="baked")flags|=MaterialGlobalIlluminationFlags.BakedEmissive;
+                    else if(gi=="realtime")flags|=MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    else if(gi!="none")throw new ArgumentException("Unknown emission_gi");
+                    m.globalIlluminationFlags=flags;
+                }
+                m.SetColor("_EmissionColor",color);SyncStandard(m);Dirty(m);
+                var result=MaterialMutation(m,a,"_EmissionColor");result["emission_gi_flags"]=m.globalIlluminationFlags.ToString();return result;
+            });
             if(action=="set_mode")return Atomic("Bridge material mode",()=>{
                 if(!IsStandard(m))throw new ArgumentException("set_mode supports the built-in Standard and Standard (Specular setup) shaders only");
                 string mode=ToolCatalog.Required(a,"mode");int n=Array.IndexOf(new[]{"opaque","cutout","fade","transparent"},mode);
@@ -164,7 +180,7 @@ namespace TimingPlanet.ProjectBridge
                     if(val!=null)
                     {
                         if(val.Type!=JTokenType.Null&&val.Type!=JTokenType.String)throw new ArgumentException("Texture value must be a path, empty string or null");
-                        string path=val.Type==JTokenType.Null?null:val.Value<string>();
+                        string path=val.Type==JTokenType.Null?null:val.Value<string>();if(string.Equals(path,"null",StringComparison.Ordinal))path=null;
                         var tex=string.IsNullOrEmpty(path)?null:AssetDatabase.LoadAssetAtPath<Texture>(path);
                         if(!string.IsNullOrEmpty(path)&&tex==null)throw new ArgumentException("Texture asset not found: "+path+". Use null or an empty string to clear.");
                         m.SetTexture(key,tex);
@@ -189,8 +205,13 @@ namespace TimingPlanet.ProjectBridge
             Keyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A",m.HasProperty("_SmoothnessTextureChannel")&&m.GetFloat("_SmoothnessTextureChannel")==1);
             if(m.HasProperty("_EmissionColor"))
             {
-                MaterialEditor.FixupEmissiveFlag(m);
-                Keyword("_EMISSION",(m.globalIlluminationFlags&MaterialGlobalIlluminationFlags.EmissiveIsBlack)==0);
+                // Emission visibility is independent of whether the material contributes to GI.
+                // A fresh Standard material can have only EmissiveIsBlack set; Fixup alone
+                // does not reliably clear that flag when a script assigns an HDR color.
+                bool emits=m.GetColor("_EmissionColor").maxColorComponent>0f;
+                var flags=m.globalIlluminationFlags;
+                m.globalIlluminationFlags=emits?flags&~MaterialGlobalIlluminationFlags.EmissiveIsBlack:flags|MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+                Keyword("_EMISSION",emits);
             }
             if(!syncMode)return;
             int mode=(int)m.GetFloat("_Mode");

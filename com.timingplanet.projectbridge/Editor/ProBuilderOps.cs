@@ -56,7 +56,7 @@ namespace TimingPlanet.ProjectBridge
             var ids=arr.Values<int>().ToArray();if(ids.Distinct().Count()!=ids.Length||ids.Any(i=>i<0||i>=count))throw new ArgumentException("Duplicate or out-of-range "+key);return ids;
         }
         static float Number(JObject a,string key,float fallback,float min,float max){float n=a[key]==null?fallback:EditorOps.Number(a[key]);if(float.IsNaN(n)||float.IsInfinity(n)||n<min||n>max)throw new ArgumentException(key+" out of range: "+min+" to "+max);return n;}
-        static int Count(JObject a,string key,int fallback,int min,int max){int n=a.Value<int?>(key)??fallback;if(n<min||n>max)throw new ArgumentException(key+" out of range");return n;}
+        static int Count(JObject a,string key,int fallback,int min,int max){int n=a.Value<int?>(key)??fallback;if(n<min||n>max)throw new ArgumentException(key+" out of range: "+min+" to "+max);return n;}
         static Vector3 Size(JObject a){var v=a["size"]==null?Vector3.one:ToolCatalog.Vector(a["size"]);if(v.x<0.001f||v.y<0.001f||v.z<0.001f||v.x>1000||v.y>1000||v.z>1000)throw new ArgumentException("size axes must be 0.001–1000");return v;}
         static Vector3 Vector(JObject a,string key,Vector3 fallback)=>a[key]==null?fallback:ToolCatalog.Vector(a[key]);
         internal static JObject Status()
