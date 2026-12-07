@@ -11,8 +11,7 @@
     <PackageReference Include="NUnit" Version="3.14.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath><Private>true</Private></Reference>
-    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath><Private>true</Private></Reference>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/RequestGuard.cs" Link="Production/RequestGuard.cs" />
     <Compile Include="../../com.timingplanet.projectbridge/Editor/OperationJournal.cs" Link="Production/OperationJournal.cs" />
     <Compile Include="../../com.timingplanet.projectbridge/Tests/Editor/OperationJournalTests.cs" Link="Fixtures/OperationJournalTests.cs" />
