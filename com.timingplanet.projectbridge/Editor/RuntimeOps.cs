@@ -88,7 +88,7 @@ namespace TimingPlanet.ProjectBridge
         private static void RequirePlay(bool mutate)
         {
             if (mutate) ToolCatalog.Write(true);
-            if (!EditorApplication.isPlaying || EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Enter stable Play Mode first and reacquire instance IDs.");
+            if (!EditorApplication.isPlaying || !EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending || EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Enter stable Play Mode first and reacquire instance IDs.");
         }
         private static Animator ReadyAnimator(int id)
         {
@@ -113,9 +113,35 @@ namespace TimingPlanet.ProjectBridge
             var rows=new JArray(parameters.Skip(offset).Take(limit).Select(p=>new JObject{["name"]=p.name,["type"]=p.type.ToString(),["value"]=p.type==AnimatorControllerParameterType.Bool?(JToken)new JValue(animator.GetBool(p.name)):p.type==AnimatorControllerParameterType.Int?new JValue(animator.GetInteger(p.name)):p.type==AnimatorControllerParameterType.Float?new JValue(animator.GetFloat(p.name)):JValue.CreateNull()}));
             return new JObject{["animator_id"]=animator.GetInstanceID(),["object_id"]=animator.gameObject.GetInstanceID(),["hierarchy_path"]=ToolCatalog.HierarchyPath(animator.gameObject),["initialized"]=ready,["enabled"]=animator.enabled,["active_in_hierarchy"]=animator.gameObject.activeInHierarchy,["controller"]=controller==null?null:EditorOps.Info(controller),["live_parameters_available"]=ready,["parameter_count"]=ready?(JToken)new JValue(parameters.Length):JValue.CreateNull(),["controller_declared_parameter_count"]=declared==null?JValue.CreateNull():new JValue(declaredParameters.Length),["controller_declared_parameters"]=new JArray(declaredParameters.Skip(offset).Take(limit).Select(p=>new JObject{["name"]=p.name,["type"]=p.type.ToString()})),["offset"]=offset,["parameters"]=rows,["layers"]=new JArray(Enumerable.Range(0,ready?animator.layerCount:0).Select(i=>new JObject{["index"]=i,["name"]=animator.GetLayerName(i),["weight"]=animator.GetLayerWeight(i),["state_hash"]=animator.GetCurrentAnimatorStateInfo(i).fullPathHash})),["note"]="Live Unity Animator only; generated playable graph or SDK runtime may use other controllers. Uninitialized means parameter inventory is unavailable, not absent."};
         }
+        static JObject LocalPlayer(string action,JObject a)
+        {
+            bool teleport=action=="teleport_local_player";RequirePlay(teleport);
+            if(ClientSim().Value<int>("active_instances")!=1)throw new InvalidOperationException("Exactly one active ClientSim instance is required");
+            var networking=VrchatTools.FindType("VRC.SDKBase.Networking");
+            var playerType=VrchatTools.FindType("VRC.SDKBase.VRCPlayerApi");
+            var player=networking?.GetProperty("LocalPlayer",System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static)?.GetValue(null,null);
+            if(player==null||playerType==null||!playerType.IsInstanceOfType(player))throw new InvalidOperationException("ClientSim local player not available");
+            var isLocal=playerType.GetProperty("isLocal")?.GetValue(player,null)??playerType.GetField("isLocal")?.GetValue(player);
+            if(!(isLocal is bool local)||!local)throw new InvalidOperationException("SDK did not confirm local player identity");
+            var getPosition=playerType.GetMethod("GetPosition",Type.EmptyTypes);
+            if(getPosition==null||getPosition.ReturnType!=typeof(Vector3))throw new InvalidOperationException("SDK GetPosition unavailable");
+            Vector3 ReadPosition(){var pos=(Vector3)getPosition.Invoke(player,null);if(float.IsNaN(pos.x)||float.IsNaN(pos.y)||float.IsNaN(pos.z)||float.IsInfinity(pos.x)||float.IsInfinity(pos.y)||float.IsInfinity(pos.z))throw new InvalidOperationException("Invalid SDK position");return pos;}
+            var before=ReadPosition();var result=new JObject{["position"]=ToolCatalog.V(before),["frame"]=Time.frameCount};
+            if(!teleport)return result;
+            if(a.Value<bool?>("confirm")!=true||EditorApplication.isPaused)throw new ArgumentException("Teleport requires confirm=true and unpaused stable Play Mode");
+            var destination=ToolCatalog.Vector(a["position"]);if(destination.sqrMagnitude>1000000f*1000000f)throw new ArgumentException("Destination outside supported coordinate range");
+            var rotation=playerType.GetMethod("GetRotation",Type.EmptyTypes);
+            var method=playerType.GetMethod("TeleportTo",new[]{typeof(Vector3),typeof(Quaternion)});
+            if(method==null||rotation==null||rotation.ReturnType!=typeof(Quaternion))throw new InvalidOperationException("Installed SDK public teleport API unavailable");
+            method.Invoke(player,new object[]{destination,(Quaternion)rotation.Invoke(player,null)});
+            var after=ReadPosition();float distance=Vector3.Distance(after,destination);
+            result["before"]=ToolCatalog.V(before);result["position"]=ToolCatalog.V(after);result["requested_position"]=ToolCatalog.V(destination);result["distance_m"]=distance;result["verified"]=distance<=.1f;result["note"]="Immediate SDK position observation, not proof of trigger execution. Poll local_player_position after a frame; do not blindly retry if not yet verified.";
+            return result;
+        }
         internal static JObject Run(string action, JObject a)
         {
             if (action == "status") return new JObject { ["playing"] = EditorApplication.isPlaying, ["paused"] = EditorApplication.isPaused, ["transitioning_to_play"] = !EditorApplication.isPlaying && EditorApplication.isPlayingOrWillChangePlaymode, ["play_transition"] = PlayTransitions.Status(), ["event_systems"] = EventSystems(), ["event_system_warning_history"] = BridgeLogs.EventSystemWarnings(), ["event_system_startup_trace"] = BridgeLogs.EventSystemTrace(), ["compiling"] = EditorApplication.isCompiling, ["scene"] = SceneManager.GetActiveScene().path, ["frame"] = Time.frameCount, ["clientsim"] = ClientSim(), ["compilation"] = BridgeLogs.Compilation() };
+            if(action=="local_player_position"||action=="teleport_local_player")return LocalPlayer(action,a);
             if (action == "mark_logs") return BridgeLogs.Mark();
             if (action == "logs_since") return BridgeLogs.Since(ToolCatalog.Required(a,"generation"), a.Value<long?>("sequence") ?? throw new ArgumentException("Missing sequence"), ToolCatalog.Limit(a,100,200));
             if (action == "pause" || action == "resume" || action == "step")

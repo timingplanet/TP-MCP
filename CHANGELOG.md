@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.11 — Geometry, references and runtime testing
+
+- Ensure default ProBuilder collision and report actual collider presence; preserve collider=none.
+- Clarify collider repair root requirements and report skipped prefab roots and optional read-only candidates.
+- Add closed lathe profiles, normalized angular UV projections and separate double-sided smoothing groups.
+- Resolve uniquely compatible component references from live GameObjects, including arrays.
+- Reawaken undispatched script imports and expand session receipt coverage and discovery; never automatically replay interrupted mutations.
+- Add confirmed ClientSim local player teleport and position observation. Live Unity qualification pending.
+
 ## 1.0.10 — Scene identity and collision workflow
 
 - Resolve component actions using exact owning GameObject path/global ID and unique component type. No stale ID auto-replay.

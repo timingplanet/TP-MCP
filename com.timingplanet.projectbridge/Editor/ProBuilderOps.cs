@@ -100,13 +100,20 @@ namespace TimingPlanet.ProjectBridge
         }
         // Each face owns its vertex indices, while coincident positions are shared by ProBuilder.
         // This preserves editable quads and supports an explicit inside surface without degenerate pole faces.
-        internal static void RevolvedGeometry(Vector2[] profile,int segments,bool inward,List<Vector3> vertices,List<int[]> triangles)
+        internal static void RevolvedGeometry(Vector2[] profile,int segments,bool inward,List<Vector3> vertices,List<int[]> triangles,bool closed=false)
         {
             if(profile==null||profile.Length<2||profile.Length>64||segments<3||segments>64)throw new ArgumentException("Invalid revolved mesh dimensions");
             for(int j=0;j<profile.Length;j++)
             {
                 var p=profile[j];if(float.IsNaN(p.x)||float.IsInfinity(p.x)||float.IsNaN(p.y)||float.IsInfinity(p.y)||p.x<0||p.x>500||Mathf.Abs(p.y)>1000)throw new ArgumentException("Lathe radius must be 0–500 and height -1000–1000");
-                if(j>0&&(p.y<profile[j-1].y||Vector2.Distance(p,profile[j-1])<.000001f||(p.x==0&&profile[j-1].x==0)))throw new ArgumentException("Profile must run bottom to top, with distinct points and no consecutive axis points");
+                if(j>0&&((!closed&&p.y<profile[j-1].y)||Vector2.Distance(p,profile[j-1])<.000001f||(p.x==0&&profile[j-1].x==0)))throw new ArgumentException("Profile must run bottom to top, with distinct points and no consecutive axis points");
+            }
+            if(closed)
+            {
+                if(profile.Length<3||profile.Any(v=>v.x<=0))throw new ArgumentException("Closed lathe requires 3–64 points with strictly positive radii");
+                float area=0;for(int j=0;j<profile.Length;j++){var a=profile[j];var b=profile[(j+1)%profile.Length];area+=a.x*b.y-b.x*a.y;}
+                if(area<0)profile=profile.Reverse().ToArray();
+                TriangulateProfile(profile); // validates simplicity, winding and nondegeneracy
             }
             Vector3 At(Vector2 p,int index)
             {
@@ -117,11 +124,11 @@ namespace TimingPlanet.ProjectBridge
                 int start=vertices.Count;vertices.AddRange(points);
                 if(inward)Array.Reverse(indices);triangles.Add(indices.Select(x=>x+start).ToArray());
             }
-            for(int j=0;j<profile.Length-1;j++)for(int i=0;i<segments;i++)
+            for(int j=0;j<(closed?profile.Length:profile.Length-1);j++)for(int i=0;i<segments;i++)
             {
-                var a=At(profile[j],i);var b=At(profile[j+1],i);var c=At(profile[j+1],i+1);var d=At(profile[j],i+1);
+                var next=profile[(j+1)%profile.Length];var a=At(profile[j],i);var b=At(next,i);var c=At(next,i+1);var d=At(profile[j],i+1);
                 if(profile[j].x==0)Face(new[]{a,b,c},new[]{0,1,2});
-                else if(profile[j+1].x==0)Face(new[]{a,b,d},new[]{0,1,2});
+                else if(next.x==0)Face(new[]{a,b,d},new[]{0,1,2});
                 else Face(new[]{a,b,c,d},new[]{0,1,2,0,2,3});
             }
         }
@@ -139,10 +146,11 @@ namespace TimingPlanet.ProjectBridge
                 if(!(a["profile"] is JArray input)||input.Count<2||input.Count>64)throw new ArgumentException("Lathe requires 2–64 [radius,y] points");
                 profile=input.Select(row=>{if(!(row is JArray pair)||pair.Count!=2)throw new ArgumentException("Each profile point is [radius,y]");return new Vector2(EditorOps.Number(pair[0]),EditorOps.Number(pair[1]));}).ToArray();
             }
+            bool closed=a.Value<bool?>("closed_profile")??false;if(closed&&shape!="lathe")throw new ArgumentException("closed_profile applies only to lathe");
             int segments=Count(a,"segments",32,3,64);string side=a.Value<string>("faces")??"outward";
             var positions=new List<Vector3>();var triangles=new List<int[]>();int outside=0;
-            if(side!="inward"){RevolvedGeometry(profile,segments,false,positions,triangles);outside=triangles.Count;}
-            if(side!="outward")RevolvedGeometry(profile,segments,true,positions,triangles);
+            if(side!="inward"){RevolvedGeometry(profile,segments,false,positions,triangles,closed);outside=triangles.Count;}
+            if(side!="outward")RevolvedGeometry(profile,segments,true,positions,triangles,closed);
             return CustomMesh(positions,triangles,i=>i<outside?1:2);
         }
         static Component CustomMesh(List<Vector3> positions,List<int[]> triangles,Func<int,int> smoothing)
@@ -277,13 +285,37 @@ namespace TimingPlanet.ProjectBridge
         {
             if(a["smoothing_angle"]==null)return;
             float angle=Number(a,"smoothing_angle",30,0,180);
-            if(angle==0)return;
-            if(a.Value<string>("faces")=="both")throw new ArgumentException("Automatic smoothing on coincident double-sided shells is unsupported; use smoothing_angle=0 or omit smoothing_angle");
-            Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(Faces(c)),angle);
+            var faces=Faces(c);
+            if(angle==0){foreach(var f in faces)Set(f,"smoothingGroup",0);return;}
+            if(a.Value<string>("faces")!="both"){Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(faces),angle);return;}
+            // Generated revolved shells have matching outward/inward halves. Apply native smoothing
+            // separately, and give each positive smoothing group a distinct ID across both halves.
+            if(faces.Length%2!=0)throw new InvalidOperationException("Unexpected double-sided face topology");
+            int half=faces.Length/2,nextGroup=1;
+            var sides=new[]{faces.Take(half).ToArray(),faces.Skip(half).ToArray()};
+            var groupSets=new List<int[]>();
+            foreach(var side in sides)
+            {
+                Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(side),angle);
+                groupSets.Add(side.Select(f=>Convert.ToInt32(Get(f,"smoothingGroup"))).ToArray());
+            }
+            for(int sideIndex=0;sideIndex<sides.Length;sideIndex++)
+            {
+                var side=sides[sideIndex];var groups=groupSets[sideIndex];
+                var map=new Dictionary<int,int>();
+                for(int i=0;i<side.Length;i++)
+                {
+                    int group=groups[i];if(group<=0||group>=25&&group<=42){Set(side[i],"smoothingGroup",0);continue;}
+                    if(!map.TryGetValue(group,out int mapped)){if(nextGroup==25)nextGroup=43;mapped=nextGroup++;map.Add(group,mapped);}
+                    Set(side[i],"smoothingGroup",mapped);
+                }
+            }
         }
         static void MetricUV(Component c,JObject a)
         {
-            if(a["uv_tile_m"]==null){if(a["uv_space"]!=null)throw new ArgumentException("uv_space requires uv_tile_m");return;}
+            string projection=a.Value<string>("uv_projection")??"planar";
+            if(projection!="planar"){AngularUV(c,a,projection);return;}
+            if(a["uv_tile_m"]==null){if(a["uv_space"]!=null||a["uv_projection"]!=null)throw new ArgumentException("Planar UV projection requires uv_tile_m");return;}
             float tile=Number(a,"uv_tile_m",1,.001f,10000);bool world=a.Value<string>("uv_space")=="world";
             var positions=Positions(c);if(world)positions=positions.Select(c.transform.TransformPoint).ToArray();
             var values=new Vector2[positions.Length];var used=new bool[positions.Length];var faces=Faces(c);
@@ -304,6 +336,54 @@ namespace TimingPlanet.ProjectBridge
             }
             Set(c,"textures",values);
         }
+        // Angular UVs use the bounds center and +Y axis. U wraps at the negative X seam;
+        // unwrap per face and interpolate longitude at poles rather than crossing the texture.
+        static void AngularUV(Component c,JObject a,string projection)
+        {
+            if(a["uv_tile_m"]!=null)throw new ArgumentException("Angular UVs are normalized; omit uv_tile_m");
+            var positions=Positions(c);if(a.Value<string>("uv_space")=="world")positions=positions.Select(c.transform.TransformPoint).ToArray();
+            if(positions.Length==0)throw new ArgumentException("Empty UV mesh");
+            var bounds=new Bounds(positions[0],Vector3.zero);foreach(var p in positions)bounds.Encapsulate(p);
+            var values=new Vector2[positions.Length];var used=new bool[positions.Length];
+            foreach(var f in Faces(c))
+            {
+                var ids=Indices(f).Distinct().ToArray();var local=new Vector2[ids.Length];var pole=new bool[ids.Length];
+                for(int j=0;j<ids.Length;j++)
+                {
+                    var p=positions[ids[j]]-bounds.center;float radial=Mathf.Sqrt(p.x*p.x+p.z*p.z);pole[j]=radial<1e-6f;
+                    float u=Mathf.Atan2(p.z,p.x)/(2*Mathf.PI)+.5f;
+                    float v=projection=="spherical"?(p.sqrMagnitude<1e-12f?.5f:Mathf.Asin(Mathf.Clamp(p.y/p.magnitude,-1,1))/Mathf.PI+.5f):(bounds.size.y<1e-6f?.5f:p.y/bounds.size.y+.5f);
+                    local[j]=new Vector2(u,v);
+                }
+                var nonPole=Enumerable.Range(0,ids.Length).Where(j=>!pole[j]).ToArray();
+                if(nonPole.Length>0)
+                {
+                    float min=nonPole.Min(j=>local[j].x),max=nonPole.Max(j=>local[j].x);
+                    if(max-min>.5f)foreach(int j in nonPole)if(local[j].x<.5f)local[j].x+=1;
+                    float average=nonPole.Average(j=>local[j].x);
+                    for(int j=0;j<ids.Length;j++)if(pole[j])local[j].x=average;
+                }
+                for(int j=0;j<ids.Length;j++)
+                {
+                    int i=ids[j];if(used[i]&&(values[i]-local[j]).sqrMagnitude>1e-8f)throw new ArgumentException("Angular UV seam requires independent face vertices; use editable face-local geometry");
+                    used[i]=true;values[i]=local[j];
+                }
+                Set(f,"manualUV",true);
+            }
+            Set(c,"textures",values);
+        }
+        static bool ConfigureCreationCollider(Component c,JObject a)
+        {
+            var go=c.gameObject;
+            if(a.Value<string>("collider")=="none"){foreach(var collider in go.GetComponents<Collider>())Undo.DestroyObjectImmediate(collider);return false;}
+            var filter=go.GetComponent<MeshFilter>();var mesh=filter==null?null:filter.sharedMesh;
+            if(mesh==null||mesh.vertexCount<3)throw new InvalidOperationException("Generated mesh unavailable for collision");
+            var existing=go.GetComponent<Collider>();
+            if(existing==null){existing=Undo.AddComponent<MeshCollider>(go);if(existing==null)throw new InvalidOperationException("Collider creation failed");}
+            if(existing is MeshCollider mc){Undo.RecordObject(mc,"Assign generated mesh collider");mc.sharedMesh=mesh;if(mc.sharedMesh!=mesh)throw new InvalidOperationException("Collider mesh assignment failed");EditorOps.Dirty(mc);}
+            if(!existing.enabled)throw new InvalidOperationException("Generated collider is disabled");
+            return true;
+        }
         // Conservative workload estimate for bulk creation, not a final vertex count.
         internal static long EstimateCreationWork(JObject a)
         {
@@ -311,7 +391,7 @@ namespace TimingPlanet.ProjectBridge
             switch(shape)
             {
                 case "hemisphere":work=4L*Count(a,"segments",32,3,64)*Count(a,"rings",12,2,32)*(a.Value<string>("faces")=="both"?2:1);break;
-                case "lathe":work=4L*Count(a,"segments",32,3,64)*Math.Max(1,((a["profile"] as JArray)?.Count??64)-1)*(a.Value<string>("faces")=="both"?2:1);break;
+                case "lathe":work=4L*Count(a,"segments",32,3,64)*Math.Max(1,((a["profile"] as JArray)?.Count??64)-(a.Value<bool?>("closed_profile")==true?0:1))*(a.Value<string>("faces")=="both"?2:1);break;
                 case "sweep":work=4L*((a["profile"] as JArray)?.Count??64)*Math.Max(1,((a["path_points"] as JArray)?.Count??64)-1)+128;break;
                 case "loft":
                     var sections=a["sections"] as JArray;int stations=sections?.Count??64;
@@ -328,7 +408,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static Component Generate(JObject a)
         {
-            var shape=ToolCatalog.Required(a,"shape");if(shape=="hemisphere"||shape=="lathe")return Revolved(a,shape);if(shape=="sweep"||shape=="loft")return Swept(a,shape);var size=Size(a);var pivot=EnumValue("PivotLocation","Center");var generator=Need("ShapeGenerator");object[] args;string method;
+            var shape=ToolCatalog.Required(a,"shape");if(a["closed_profile"]!=null&&shape!="lathe")throw new ArgumentException("closed_profile applies only to lathe");if(shape=="hemisphere"||shape=="lathe")return Revolved(a,shape);if(shape=="sweep"||shape=="loft")return Swept(a,shape);var size=Size(a);var pivot=EnumValue("PivotLocation","Center");var generator=Need("ShapeGenerator");object[] args;string method;
             switch(shape){
                 case "cube":method="GenerateCube";args=new object[]{pivot,size};break;
                 case "prism":method="GeneratePrism";args=new object[]{pivot,size};break;
@@ -380,7 +460,7 @@ namespace TimingPlanet.ProjectBridge
             if(pivotMode=="arc_center"&&ToolCatalog.Required(a,"shape")!="arch")throw new ArgumentException("arc_center is only supported for arch shapes");
             Material mat=ShapeMaterial(a,"material_path");
             string name=ToolCatalog.CreationName(a.Value<string>("name")??a.Value<string>("shape")??"ProBuilder Mesh",parent,a);
-            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");if(pivotMode=="arc_center")ApplyArchPivot(c,a);go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);if(a.Value<string>("collider")=="none")Set(c,"userCollisions",true);if(a["bevel_width"]!=null){if(a.Value<string>("faces")=="both")throw new ArgumentException("Bevel on coincident double-sided shells is unsupported");float width=Number(a,"bevel_width",.01f,.0001f,100);var edges=Edges(c).Where(e=>e.Faces.Count==2).ToArray();if(edges.Length==0)throw new ArgumentException("No manifold edges to bevel");var beveled=Op("Bevel","BevelEdges",c,TypedEdges(edges),width) as ICollection;if(beveled==null||beveled.Count==0)throw new InvalidOperationException("Native bevel produced no faces");}Smooth(c,a);MetricUV(c,a);Rebuild(c);if(a.Value<string>("collider")=="none")foreach(var collider in go.GetComponents<Collider>())Undo.DestroyObjectImmediate(collider);if(a.Value<string>("response_detail")!="full")return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID(),["faces"]=Faces(c).Length};var result=Info(c);string shape=ToolCatalog.Required(a,"shape");result["pivot_mode"]=pivotMode;result["dimension_contract"]=shape=="hemisphere"?"radius defines open hemisphere above Y=0; size ignored":shape=="lathe"?"profile radius and Y define the revolved surface; size ignored":shape=="sweep"||shape=="loft"?"profile/path or sections define mesh-local geometry; size ignored":shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
+            return EditorOps.Atomic("TP-MCP create ProBuilder shape",()=>{var c=Generate(a);var go=c.gameObject;Undo.RegisterCreatedObjectUndo(go,"Create ProBuilder shape");if(pivotMode=="arc_center")ApplyArchPivot(c,a);go.name=name;if(parent!=null)Undo.SetTransformParent(go.transform,parent,"Parent ProBuilder shape");ToolCatalog.Place(go.transform,pos,rot,a);ToolCatalog.ApplyScale(go.transform,scale,a);if(mat!=null)Call(c,"SetMaterial",TypedFaces(Faces(c)),mat);if(a.Value<string>("collider")=="none")Set(c,"userCollisions",true);if(a["bevel_width"]!=null){if(a.Value<string>("faces")=="both")throw new ArgumentException("Bevel on coincident double-sided shells is unsupported");float width=Number(a,"bevel_width",.01f,.0001f,100);var edges=Edges(c).Where(e=>e.Faces.Count==2).ToArray();if(edges.Length==0)throw new ArgumentException("No manifold edges to bevel");var beveled=Op("Bevel","BevelEdges",c,TypedEdges(edges),width) as ICollection;if(beveled==null||beveled.Count==0)throw new InvalidOperationException("Native bevel produced no faces");}Smooth(c,a);MetricUV(c,a);Rebuild(c);bool hasCollider=ConfigureCreationCollider(c,a);if(a.Value<string>("response_detail")!="full")return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID(),["faces"]=Faces(c).Length,["collider"]=hasCollider};var result=Info(c);result["collider"]=hasCollider;string shape=ToolCatalog.Required(a,"shape");result["pivot_mode"]=pivotMode;result["dimension_contract"]=shape=="hemisphere"?"radius defines open hemisphere above Y=0; size ignored":shape=="lathe"?"profile radius and Y define the revolved surface; size ignored":shape=="sweep"||shape=="loft"?"profile/path or sections define mesh-local geometry; size ignored":shape=="arch"?"radius and angle determine XY profile; size.z is depth; size.x/y ignored":shape=="icosphere"?"radius determines all dimensions; size ignored":new[]{"cylinder","cone","pipe"}.Contains(shape)?"radius determines XZ; size.y is height; size.x/z ignored":shape=="plane"?"size.x/z determine plane dimensions; size.y ignored":"size sets local mesh dimensions";return result;});
         }
         // Interior dimensions, floor top at Y=0; wall thickness extends outward.
         static JObject Room(JObject a)
@@ -417,7 +497,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="list"){var all=ToolCatalog.Objects().Select(g=>g.GetComponent(MeshType)).Where(c=>c!=null).ToArray();int offset=Math.Max(0,a.Value<int?>("offset")??0);return new JObject{["total"]=all.Length,["offset"]=offset,["items"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,50,100)).Select(c=>new JObject{["id"]=c.gameObject.GetInstanceID(),["component_id"]=c.GetInstanceID(),["path"]=ToolCatalog.HierarchyPath(c.gameObject)}))};}
             var mesh=Resolve(a);if(action=="inspect")return Info(mesh);if(action=="faces"||action=="vertices")return Page(mesh,a,action=="faces");if(action=="edges")return EdgePage(mesh,a);
             ToolCatalog.Write();if(action!="mesh_collider"||a["expected_revision"]!=null)RequireRevision(mesh,a);var faces=Faces(mesh);var positions=Positions(mesh);int[] ids=null;Array selected=null;int[] vertices=null;
-            if(new[]{"extrude","delete_faces","reverse_faces","triangulate","detach_faces","set_face_material","set_face_color","set_smoothing","select_faces","auto_uv","connect_faces"}.Contains(action)){bool all=(action=="set_smoothing"&&a["smoothing_angle"]!=null||action=="auto_uv"&&a["uv_tile_m"]!=null)&&a["face_indices"]==null;ids=all?Enumerable.Range(0,faces.Length).ToArray():Selection(a,"face_indices",faces.Length);selected=TypedFaces(ids.Select(i=>faces[i]));}
+            if(new[]{"extrude","delete_faces","reverse_faces","triangulate","detach_faces","set_face_material","set_face_color","set_smoothing","select_faces","auto_uv","connect_faces"}.Contains(action)){bool all=(action=="set_smoothing"&&a["smoothing_angle"]!=null||action=="auto_uv"&&(a["uv_tile_m"]!=null||a["uv_projection"]!=null))&&a["face_indices"]==null;ids=all?Enumerable.Range(0,faces.Length).ToArray():Selection(a,"face_indices",faces.Length);selected=TypedFaces(ids.Select(i=>faces[i]));}
             if(action=="move_vertices"||action=="select_vertices")vertices=Selection(a,"vertex_indices",positions.Length);
             EdgeRow[] chosenEdges=null;Array typedEdges=null;
             if(new[]{"bevel_edges","bridge_edges","connect_edges","select_edges"}.Contains(action)){
@@ -449,7 +529,7 @@ namespace TimingPlanet.ProjectBridge
                     case "set_face_material":Call(mesh,"SetMaterial",selected,EditorOps.Load<Material>(a,"material_path"));break;
                     case "set_face_color":{var color=EditorOps.ColorValue(a["color"]);foreach(var i in ids)Call(mesh,"SetFaceColor",faces[i],color);break;}
                     case "set_smoothing":{if(a["smoothing_angle"]!=null){if(a["smoothing_group"]!=null)throw new ArgumentException("Choose smoothing_angle or smoothing_group");Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",mesh,selected,Number(a,"smoothing_angle",30,0,180));}else{int group=Count(a,"smoothing_group",0,0,255);foreach(var i in ids)Set(faces[i],"smoothingGroup",group);}break;}
-                    case "auto_uv":if(a["uv_tile_m"]!=null){if(a["face_indices"]!=null)throw new ArgumentException("Metric UV projection applies to the entire mesh; omit face_indices");MetricUV(mesh,a);}else foreach(var i in ids)Set(faces[i],"manualUV",false);break;
+                    case "auto_uv":if(a["uv_tile_m"]!=null||a["uv_projection"]!=null){if(a["face_indices"]!=null)throw new ArgumentException("Metric UV projection applies to the entire mesh; omit face_indices");MetricUV(mesh,a);}else foreach(var i in ids)Set(faces[i],"manualUV",false);break;
                     case "move_vertices":{var delta=ToolCatalog.Vector(a["delta"]);if(ToolCatalog.WorldSpace(a)){if(Mathf.Abs(mesh.transform.localToWorldMatrix.determinant)<1e-8f)throw new ArgumentException("Cannot transform delta through a degenerate mesh transform");delta=mesh.transform.InverseTransformVector(delta);if(float.IsNaN(delta.x)||float.IsInfinity(delta.x)||float.IsNaN(delta.y)||float.IsInfinity(delta.y)||float.IsNaN(delta.z)||float.IsInfinity(delta.z))throw new ArgumentException("World delta not representable");}var expanded=new HashSet<int>(vertices);foreach(var group in (IEnumerable)Get(mesh,"sharedVertices")){var members=((IEnumerable)group).Cast<int>().ToArray();if(members.Any(expanded.Contains))expanded.UnionWith(members);}foreach(int i in expanded)positions[i]+=delta;Set(mesh,"positions",positions);break;}
                     case "select_faces":Call(mesh,"SetSelectedFaces",selected);SelectionActive(mesh);return Info(mesh);
                     case "select_vertices":Call(mesh,"SetSelectedVertices",vertices);SelectionActive(mesh);return Info(mesh);

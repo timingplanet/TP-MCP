@@ -199,6 +199,33 @@ namespace TimingPlanet.ProjectBridge.Tests
             var f0=faces[192];Assert.Less(UnityEngine.Vector3.Dot(UnityEngine.Vector3.Cross(vertices[f0[1]]-vertices[f0[0]],vertices[f0[2]]-vertices[f0[0]]),vertices[f0[0]]),0f);
         }
         [Test]
+        public void ClosedLatheWrapsProfileAndRejectsAxis()
+        {
+            var p=new[]{new UnityEngine.Vector2(1,0),new UnityEngine.Vector2(2,0),new UnityEngine.Vector2(2,1),new UnityEngine.Vector2(1,1)};
+            var v=new System.Collections.Generic.List<UnityEngine.Vector3>();var f=new System.Collections.Generic.List<int[]>();
+            ProBuilderOps.RevolvedGeometry(p,12,false,v,f,true);
+            Assert.AreEqual(48,f.Count);
+            Assert.IsTrue(f.All(x=>x.Length==6));
+            Assert.IsTrue(v.All(x=>x.x*x.x+x.z*x.z>=.99f));
+            p[0]=UnityEngine.Vector2.zero;
+            Assert.Throws<ArgumentException>(()=>ProBuilderOps.RevolvedGeometry(p,12,false,v,f,true));
+        }
+        [Test]
+        public void ReferenceResolutionRequiresUniqueCompatibleComponent()
+        {
+            var go=new UnityEngine.GameObject("reference-test");
+            try
+            {
+                Assert.AreSame(go.transform,ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.Transform)));
+                var source=go.AddComponent<UnityEngine.AudioSource>();
+                Assert.AreSame(source,ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.AudioSource)));
+                go.AddComponent<UnityEngine.AudioSource>();
+                Assert.Throws<ArgumentException>(()=>ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.AudioSource)));
+                Assert.AreSame(source,ToolCatalog.ResolvePropertyReference(source,typeof(UnityEngine.AudioSource)));
+            }
+            finally{UnityEngine.Object.DestroyImmediate(go);}
+        }
+        [Test]
         public void PackedTerrainIsLittleEndianAndBounded()
         {
             var samples=new float[64,64];samples[0,1]=.5f;samples[1,0]=1f;

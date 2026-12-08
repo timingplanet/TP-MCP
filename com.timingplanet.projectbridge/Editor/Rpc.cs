@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -29,6 +30,8 @@ namespace TimingPlanet.ProjectBridge
                     string operationId=null;bool tracked=false;
                     try {
                         operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");
+                        bool receiptQuery=name=="project"&&new[]{"operation_status","health","schema","status"}.Contains(args.Value<string>("action"));
+                        if(operationId==null&&!receiptQuery)operationId=Guid.NewGuid().ToString("N");
                         if(operationId!=null)
                         {
                             if(!OperationJournal.ValidId(operationId))throw new ArgumentException("Invalid operation receipt ID");
@@ -39,7 +42,7 @@ namespace TimingPlanet.ProjectBridge
                         var result=ToolCatalog.Call(name, args); bool error = (name=="batch" && result["failed_index"]!=null)||((name=="batch"||name=="author")&&result.Value<bool?>("ok")==false); ok=!error; if(ToolCatalog.IsBuiltIn(name)&&result is JObject body){body["domain"]=BridgeServer.Domain;body["scene_token"]=BridgeServer.SceneToken;if(tracked)body["operation_id"]=operationId;} return Result(id, ToolResult(result, error)); }
                     catch (ToolCatalog.SceneTokenMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_SCENE",["error"]=e.Message,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["executed"]=false},true)); }
                     catch (ToolCatalog.DomainMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_DOMAIN",["error"]=e.Message,["domain"]=BridgeServer.Domain,["executed"]=false},true)); }
-                    catch (Exception e) { return Result(id, ToolResult(new JObject { ["error"] = e.GetBaseException().Message, ["domain"]=BridgeServer.Domain }, true)); }
+                    catch (Exception e) { return Result(id, ToolResult(new JObject { ["error"] = e.GetBaseException().Message, ["domain"]=BridgeServer.Domain, ["operation_id"]=tracked?operationId:null }, true)); }
                     finally { if(tracked){try{BridgeServer.FinishOperation(operationId,!ok);}catch{/* Missing receipt is unknown, not permission to replay. */}} BridgeActivity.Record(name, args["action"]?.Type==JTokenType.String && System.Text.RegularExpressions.Regex.IsMatch(args.Value<string>("action"), "^[a-z_]{1,32}$") ? args.Value<string>("action") : null, ok, watch.ElapsedMilliseconds); }
                 default: return Error(id, -32601, "Method not found");
             }

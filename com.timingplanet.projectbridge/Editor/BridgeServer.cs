@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.0.10";
+        internal const string Version = "1.0.11";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -38,7 +38,7 @@ namespace TimingPlanet.ProjectBridge
         private const string ReceiptKey = "TimingPlanet.ProjectBridge.OperationReceipts.v1";
         static OperationJournal receipts;
         static OperationJournal Receipts=>receipts??(receipts=new OperationJournal(SessionState.GetString(ReceiptKey,"[]")));
-        internal static JObject OperationStatus(string id)=>Receipts.Status(id,Domain);
+        internal static JObject OperationStatus(string id)=>id==null?new JObject{["receipts"]=Receipts.Recent(Domain),["note"]="Newest first; bounded editor-session receipts. Missing receipt is not evidence of cancellation."}:Receipts.Status(id,Domain);
         internal static bool BeginOperation(string id)
         {
             if(!Receipts.Begin(id,Domain))return false;
@@ -176,7 +176,7 @@ namespace TimingPlanet.ProjectBridge
             }
         }
         internal static void Stop() { desired = false; CloseListener(); Record("manual_stop"); PublishHealth(); }
-        private static void BeforeReload() { shuttingDown = true; Record("reload_begin"); EditorWake.StopDeferred(); CloseListener(); }
+        private static void BeforeReload() { shuttingDown = true; Record("reload_begin"); if(receipts!=null)SessionState.SetString(ReceiptKey,receipts.Serialize()); EditorWake.StopDeferred(); CloseListener(); }
         private static void BeforeQuit() { shuttingDown = true; EditorWake.StopDeferred(); CloseListener(); }
         private static void CloseListener()
         {

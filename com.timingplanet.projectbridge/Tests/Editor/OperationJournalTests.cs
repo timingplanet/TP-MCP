@@ -12,6 +12,7 @@ namespace TimingPlanet.ProjectBridge
             Assert.IsFalse(journal.Begin(Id,"old"));
             var recovered=new OperationJournal(journal.Serialize());
             Assert.AreEqual("interrupted_unknown",recovered.Status(Id,"new").Value<string>("state"));
+            Assert.AreEqual("interrupted_unknown",recovered.Recent("new")[0].Value<string>("state"));
             Assert.IsFalse(recovered.Begin(Id,"new"));
             journal.Finish(Id,false);
             recovered=new OperationJournal(journal.Serialize());

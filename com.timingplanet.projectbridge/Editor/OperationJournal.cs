@@ -28,6 +28,7 @@ namespace TimingPlanet.ProjectBridge
             if(result.Value<string>("state")=="started"&&result.Value<string>("domain")!=domain)result["state"]="interrupted_unknown";
             return result;
         }
+        internal JArray Recent(string domain)=>new JArray(entries.OfType<JObject>().Reverse().Select(e=>Status(e.Value<string>("operation_id"),domain)));
         internal bool Begin(string id,string domain)
         {
             if(!ValidId(id))throw new ArgumentException("operation_id must be 32 lowercase hexadecimal characters");

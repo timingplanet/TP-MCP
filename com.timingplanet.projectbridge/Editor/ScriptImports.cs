@@ -15,7 +15,21 @@ namespace TimingPlanet.ProjectBridge
         private static JObject records;
         private static bool pending;
         private static double nextAssetCheck;
-        static ScriptImports() { pending = Load().Properties().Any(p => new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state"))); if (pending) EditorWake.RequestDeferred(); }
+        static ScriptImports()
+        {
+            var jobs=Load();bool changed=false;
+            foreach(var property in jobs.Properties())
+            {
+                var job=(JObject)property.Value;
+                if(job.Value<string>("state")=="queued"&&job.Value<string>("domain")!=Domain)
+                {
+                    job["domain"]=Domain;job["rearmed_utc"]=Stamp();changed=true;
+                }
+            }
+            if(changed)Save(jobs);
+            pending=jobs.Properties().Any(p=>new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state")));
+            if(pending)EditorWake.RequestDeferred();
+        }
         private static JObject Load() { if (records != null) return records; try { return records = JObject.Parse(SessionState.GetString(Key, "{}")); } catch { return records = new JObject(); } }
         private static void Save(JObject jobs) => SessionState.SetString(Key, jobs.ToString(Newtonsoft.Json.Formatting.None));
         private static string Stamp() => DateTime.UtcNow.ToString("o");
@@ -56,6 +70,13 @@ namespace TimingPlanet.ProjectBridge
         internal static bool Expired(string timestamp, DateTime now, double seconds) => !DateTime.TryParse(timestamp,out var since) || (now-since.ToUniversalTime()).TotalSeconds>=seconds;
         internal static bool HasPending => Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload"}.Contains(Status(p.Name).Value<string>("status")));
         internal static bool NeedsPump => pending;
+        internal static void WakeQueued(string path)
+        {
+            var job=Load()[path] as JObject;
+            if(job==null||job.Value<string>("state")!="queued")return;
+            // Only a job which has not dispatched can be reawakened. Pump rechecks permissions and hash.
+            pending=true;EditorWake.RequestDeferred();
+        }
         internal static void Pump()
         {
             if (!pending || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
@@ -82,7 +103,7 @@ namespace TimingPlanet.ProjectBridge
             var job = (JObject)entry.Value; string path = entry.Name;
             // Give the source-write RPC response time to leave the editor before importing.
             if (DateTime.TryParse(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
-            job["state"] = "importing"; job["dispatch_utc"] = Stamp(); Save(jobs);
+            job["state"] = "importing"; job["domain"]=Domain; job["dispatch_utc"] = Stamp(); Save(jobs);
             try
             {
                 if (!BridgeServer.AllowWrites || !BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Source edits disabled before import");
@@ -110,6 +131,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Status(string path)
         {
+            WakeQueued(path);
             string full = UdonTools.Resolve(path, false); bool exists = File.Exists(full);
             var job = Load()[path] as JObject;
             var script = AssetDatabase.LoadAssetAtPath<MonoScript>(path);

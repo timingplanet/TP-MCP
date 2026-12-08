@@ -101,7 +101,7 @@ namespace TimingPlanet.ProjectBridge
             if(action!="set_fields") throw new ArgumentException("Unsupported Udon behaviour action: "+action);
             return EditorOps.Atomic("Set UdonSharp fields",()=>{
                 Invoke(Utility,"CopyUdonToProxy",target); var values=a["fields"] as JObject ?? throw new ArgumentException("fields object required"); var so=new SerializedObject(target); Undo.RecordObjects(new Object[]{target,ub},"Set Udon fields");
-                foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); ToolCatalog.AssignProperty(p,item.Value); }
+                foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); ToolCatalog.AssignProperty(p,item.Value,field.FieldType); }
                 so.ApplyModifiedProperties(); SyncProxy(target,ub); return Details(target,ub,true);
             });
         }

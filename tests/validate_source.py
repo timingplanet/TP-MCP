@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.10'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.11'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
@@ -503,3 +503,15 @@ for needle in ['GenerateHeights','ResampleHeights','PaintTerrain','HeightBand','
 for action in ['create_layer','inspect_layer','set_layers','paint_rules','generate','sculpt','resize_heightmap','import_heightmap','configure']:
     assert '"'+action+'"' in catalog,action
 assert 'terrain"&&new[]{"generate","sculpt","resize_heightmap","import_heightmap","create_layer","set_layers","paint_rules"}' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
+
+# 1.0.11 source contracts (Unity EditMode tests separately exercise typed reference and closed profile behavior).
+for file, needles in {
+    'ProBuilderOps.cs':['ConfigureCreationCollider','closed_profile','AngularUV','groupSets','["collider"]=hasCollider'],
+    'ToolCatalog.cs':['ResolvePropertyReference','include_prefab_instances','skipped_prefab_roots','prefab_candidates','requires the audited root via target_path/id'],
+    'RuntimeOps.cs':['teleport_local_player','local_player_position','TeleportTo','GetPosition','verified','Exactly one active ClientSim'],
+    'ScriptImports.cs':['WakeQueued','rearmed_utc'],
+    'Rpc.cs':['receiptQuery','Guid.NewGuid().ToString("N")'],
+    'OperationJournal.cs':['Recent(string domain)']
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
