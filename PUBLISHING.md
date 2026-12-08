@@ -2,6 +2,10 @@
 
 Repository: https://github.com/timingplanet/TP-MCP. v0.20.1, v0.21.0, v0.22.3 and v1.0.0-rc.1 are published GitHub previews. Preserve the legacy package ID `com.timingplanet.projectbridge`.
 
+## Public release notes
+
+Write for users who have no knowledge of internal test projects or development discussions. Summarize user-facing benefits, group features and fixes clearly, and preserve API names, requirements, safety boundaries and known limitations. Use client-neutral upgrade instructions unless a change is genuinely client-specific. Describe validation by its scope (source CI, Unity compilation, live editor or runtime testing); do not imply untested behavior is verified. Keep internal project names and issue identifiers out of public notes. Editing release text must not replace published assets or move tags.
+
 ## Release assets
 
 1. Review release gates and merge approved changes. Source version and server version must match. Never commit Unity project data, credentials, caches, generated ZIPs or private configuration.

@@ -1,6 +1,8 @@
 # TP-MCP 1.0.2
 
-This compatibility and reliability update addresses issues discovered during real-world Project Astral authoring.
+Improves Unity background jobs, domain reload recovery, client setup and package upgrades.
+
+## Highlights
 
 - Pending-job-only editor wakeups and fair dispatch for deferred UdonSharp imports, explicit compilation and Poly Haven jobs.
 - Verified staged Poly Haven downloads can survive Unity domain reload; interrupted imports are not replayed.
@@ -12,5 +14,7 @@ This compatibility and reliability update addresses issues discovered during rea
 - Compact component add/set and material assign responses by default; `response_detail=full` restores full field detail.
 
 All 35 tool groups, legacy package identity and permission boundaries are preserved.
+
+## Upgrade and validation
 
 **Validation:** exact Windows and Linux source/portable CI passed. Live Unity background dispatch, reload recovery, SDK spawn replacement, arch placement and VCC upgrade qualification remain pending. Save your scene, close Unity before updating through VCC, and restart your MCP client to refresh the tool catalog.

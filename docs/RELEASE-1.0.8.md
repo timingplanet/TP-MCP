@@ -1,6 +1,6 @@
 # TP-MCP 1.0.8 — Package prefab and reload workflow
 
-Astral's 1.0.7 retest confirmed deferred Bakery dispatch with Unity unfocused, settings on creation and bulk Bakery light creation. This release addresses new blockers with minimal disruption to those paths.
+Adds package prefab placement, Sketchfab download recovery and lighting batch support. Live Unity testing of 1.0.7 confirmed deferred Bakery dispatch with Unity unfocused, settings on creation and bulk light creation.
 
 ## Package prefab sources
 
@@ -17,6 +17,8 @@ A verified completed download and its job ID can be restored following normal do
 
 ## Stale client schema workaround
 
-The existing batch tool admits only integrations lighting_add, lighting_add_many, lighting_configure and lighting_inspect, under their normal scene/confirmation/write guards, up to 128 lighting targets per batch. Bake and other integration actions remain excluded. This permits the new copy_unity_light argument to pass through an existing generic arguments object if the client accepts batch. It does not change the client's cached schema; reconnect Claude after an upgrade. No transport-level schema notification support is claimed.
+The existing batch tool admits only integrations lighting_add, lighting_add_many, lighting_configure and lighting_inspect, under their normal scene/confirmation/write guards, up to 128 lighting targets per batch. Bake and other integration actions remain excluded. This permits the new copy_unity_light argument to pass through an existing generic arguments object if the client accepts batch. It does not change the client's cached schema; reconnect your MCP client after an upgrade. No transport-level schema notification support is claimed.
 
-Save the scene before updating through VCC. Live Unity/package prefab placement and reload recovery must be confirmed. No Astral scene changes, automatic package installation, spotlight conversion, LODGroup work or other planned backlog items are included.
+## Upgrade and validation
+
+Save the scene before updating through VCC. Live Unity/package prefab placement and reload recovery must be confirmed. This update does not automatically modify scenes or install packages. Spotlight conversion and LODGroup authoring are not included.

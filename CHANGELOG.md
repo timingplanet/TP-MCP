@@ -22,7 +22,7 @@
 - Discover, inspect and instantiate prefab sources from registered installed packages without writing package assets. Package placement requires confirmation; save stays Assets-only.
 - Preserve one verified completed Sketchfab GLB and its job ID across normal Unity domain reload in the same editor process. Recheck size, SHA-256, GLB format and license/provenance. No automatic network or import replay.
 - Permit a restricted set of optional lighting operations through batch, with a 128-target limit, for stale client schema compatibility. Bake and other integration operations remain blocked.
-- 1.0.7 background Bakery dispatch, settings on add and bulk creation were confirmed by Astral. New 1.0.8 functionality needs live Unity validation.
+- Live Unity testing confirmed 1.0.7 background Bakery dispatch, settings on add and bulk creation. New 1.0.8 functionality needs live Unity validation.
 
 ## 1.0.7 — Bakery workflow repair
 
@@ -49,7 +49,7 @@
 - Promote the audited dev.2 source with stable version metadata and an immutable package timestamp.
 - Native bulk authoring and patterns, compact/paged responses, material fixes, procedural geometry, lighting/probes, signage, reload receipts and stable references, asset acquisition and experimental hydraulic erosion.
 - Sketchfab personal-token downloads and optional glTF importer support are implemented; live provider qualification remains pending.
-- Maintainer-approved stable-channel release; live Unity/Claude testing follows normal installation. See docs/RELEASE-1.0.4.md for details.
+- Stable-channel release; live Unity and MCP client testing remain separate validation steps. See docs/RELEASE-1.0.4.md for details.
 
 ## 1.0.4-dev.2 — AI authoring qualification candidate
 
@@ -66,14 +66,14 @@
 - Add one-step Poly Haven acquisition, restricted authorized Sketchfab GLB download/import with attribution, personal API token authentication by default with optional OAuth, and experimental hydraulic terrain erosion/ridge masks. Live Sketchfab qualification remains pending.
 - See docs/1.0.4-AI-AUTHORING.md for API examples, limitations and live release gates. This development checkpoint is not published and has not passed Unity/Claude qualification.
 
-## 1.0.3 — Native terrain authoring candidate
+## 1.0.3 — Native terrain authoring
 
 - Add native TerrainLayer creation and assignment with tiled diffuse, normal and optional packed mask textures.
 - Add bounded whole-terrain slope/elevation/noise painting, deterministic ridged terrain generation, circular summit plateaus, limited thermal talus relaxation, regional sculpting, heightmap resampling, RAW16/readable texture imports and renderer controls.
 - Keep the existing height patch workflow and all 35 tool groups. Heavy terrain operations return summaries and are excluded from batch calls.
 - Terrain rendering, texture blending, Undo and world-scale visual quality require live Unity qualification. This is not a full hydraulic erosion simulator.
 
-## 1.0.2 — Upgrade, deferred jobs and client configuration candidate
+## 1.0.2 — Upgrade, deferred jobs and client configuration
 
 - Replace identical historical ZIP modification dates with unique, committed per-release timestamps while preserving deterministic rebuilds and previous published packages.
 - Add regression coverage for equal-sized source changes and Windows .NET ZIP extraction metadata.
