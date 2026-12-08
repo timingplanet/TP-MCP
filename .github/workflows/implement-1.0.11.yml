@@ -239,7 +239,7 @@ jobs:
                   internal bool Begin(string id,string domain)''')
           p=ed/'BridgeServer.cs'
           rep(p,'internal static JObject OperationStatus(string id)=>Receipts.Status(id,Domain);','internal static JObject OperationStatus(string id)=>id==null?new JObject{["receipts"]=Receipts.Recent(Domain),["note"]="Newest first; bounded editor-session receipts. Missing receipt is not evidence of cancellation."}:Receipts.Status(id,Domain);')
-          rep(p,'private static void BeforeReload() { shuttingDown = true; Record("reload_begin");','private static void BeforeReload() { shuttingDown = true; if(receipts!=null)SessionState.SetString(ReceiptKey,receipts.Serialize()); Record("reload_begin");')
+          rep(p,'private static void BeforeReload() { shuttingDown = true; Record("reload_begin");','private static void BeforeReload() { shuttingDown = true; Record("reload_begin"); if(receipts!=null)SessionState.SetString(ReceiptKey,receipts.Serialize());')
           p=ed/'Rpc.cs'
           rep(p,'operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");','''operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");
                                   bool receiptQuery=name=="project"&&new[]{"operation_status","health","schema","status"}.Contains(args.Value<string>("action"));
