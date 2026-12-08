@@ -1,0 +1,150 @@
+name: Public release notes cleanup
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/public-notes-cleanup.yml'
+permissions:
+  contents: write
+concurrency:
+  group: public-notes-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.repository == 'timingplanet/TP-MCP' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Edit public notes and verify unchanged assets and tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess
+          repo=os.environ['GITHUB_REPOSITORY']
+          def run(*a,**kw): return subprocess.check_output(a,text=True,**kw).strip()
+          def api(route): return json.loads(run('gh','api',f'repos/{repo}/{route}'))
+          assert run('git','rev-parse','HEAD')==run('git','ls-remote','origin','refs/heads/main').split()[0]
+          changes={
+          '1.0.1':[
+          ('This update makes client setup a first-class feature.','Simplifies setup for multiple MCP clients with built-in configuration tools.'),
+          ('Live Claude Desktop and other newly supported client sessions still require qualification; this release is maintainer-approved for that testing.','Live Claude Desktop and other newly supported client sessions still require qualification.')],
+          '1.0.2':[
+          ('This compatibility and reliability update addresses issues discovered during real-world Project Astral authoring.','Improves Unity background jobs, domain reload recovery, client setup and package upgrades.')],
+          '1.0.4':[
+          ('it is not a full Unity compile or live Claude test. The maintainer approved publication before live qualification.','it is not a full Unity compile or live MCP client test.')],
+          '1.0.5':[
+          ('reopen and restart Claude Desktop.','reopen Unity and restart your MCP client.')],
+          '1.0.6':[
+          ("Based on Astral's real 1.0.5 findings. No changes to scene assets.",'Improves lighting preparation, material editing, object inspection and bulk authoring.'),
+          ('reopen and restart Claude.','reopen Unity and restart your MCP client.'),
+          ('Verify the fixes in Astral before baking.','Verify the changes in a backed-up project before baking.')],
+          '1.0.7':[
+          ("Addresses Astral's reported 1.0.6 G-09, G-04, G-05 and G-07.",'Improves Bakery lighting reliability, deferred bake dispatch and bulk light creation.'),
+          ('reopen and reconnect Claude.','reopen Unity and reconnect your MCP client.'),
+          ('Spot conversion, additional findings and actual background vendor execution remain unqualified.','Spotlight conversion and actual background Bakery execution remain unqualified.')],
+          '1.0.8':[
+          ("Astral's 1.0.7 retest confirmed deferred Bakery dispatch with Unity unfocused, settings on creation and bulk Bakery light creation. This release addresses new blockers with minimal disruption to those paths.",'Adds package prefab placement, Sketchfab download recovery and lighting batch support. Live Unity testing of 1.0.7 confirmed deferred Bakery dispatch with Unity unfocused, settings on creation and bulk light creation.'),
+          ('reconnect Claude after an upgrade.','reconnect your MCP client after an upgrade.'),
+          ('No Astral scene changes, automatic package installation, spotlight conversion, LODGroup work or other planned backlog items are included.','This update does not automatically modify scenes or install packages. Spotlight conversion and LODGroup authoring are not included.')],
+          '1.0.9':[
+          ("Based on Astral's 1.0.8 retest. Package prefab placement, Bakery dispatch and light copying through batch have been live-verified in 1.0.8.",'Expands spatial scene queries, prefab inspection and VizVid playlist authoring. Live testing of 1.0.8 confirmed package prefab placement, Bakery dispatch and light copying through batch.'),
+          ('No automatic schema refresh, no automatic package installation, no changes to Astral. Restart/reconnect Claude or use batch for newly added fields.','This update does not automatically refresh client schemas, install packages or modify scenes. Restart or reconnect your MCP client, or use batch for newly added fields where supported.')],
+          '1.0.10':[
+          ('1.0.9 live retest verified bounds queries, component type summaries, VizVid inspection and ProBuilder prefab round trips. Playlist append, shared default filtering and Sketchfab reload recovery still need live qualification.','Improves scene targeting and collision workflows, making it easier to identify components reliably, avoid stale scene edits and add missing mesh colliders safely.'),
+          ('No changes to Astral, no package installation or automatic schema refresh.','Live testing of 1.0.9 confirmed bounds queries, component type summaries, VizVid inspection and ProBuilder prefab round trips. Playlist append, shared default filtering and Sketchfab reload recovery still need live qualification. This update does not automatically modify scenes, install packages or refresh client schemas.')]
+          }
+          extra={
+          'CHANGELOG.md':[
+          ('1.0.7 background Bakery dispatch, settings on add and bulk creation were confirmed by Astral.','Live Unity testing confirmed 1.0.7 background Bakery dispatch, settings on add and bulk creation.'),
+          ('Maintainer-approved stable-channel release; live Unity/Claude testing follows normal installation.','Stable-channel release; live Unity and MCP client testing remain separate validation steps.'),
+          ('## 1.0.3 — Native terrain authoring candidate','## 1.0.3 — Native terrain authoring'),
+          ('## 1.0.2 — Upgrade, deferred jobs and client configuration candidate','## 1.0.2 — Upgrade, deferred jobs and client configuration')],
+          'docs/TECHNICAL.md':[('### Astral workflow recovery and response detail','### Authoring workflow recovery and response detail')],
+          'docs/1.0.4-AI-AUTHORING.md':[
+          ('Development baseline: public 1.0.3. The maintainer approved normal stable-channel publication of 1.0.4 before live Unity and Claude qualification.','Version 1.0.4 extends the authoring capabilities introduced in 1.0.3. Full live Unity and MCP client qualification was pending at publication.'),
+          ('actual MCP/Claude behavior','actual MCP client behavior'),
+          ("Visual mountain quality remains a live comparison against Astral's externally eroded RAW.",'Visual mountain quality still requires live comparison against externally eroded RAW heightmaps.'),
+          ('**Do not test in Astral.**','**Do not test destructive or experimental operations in a production scene.**'),
+          ('a real Claude Astral-style authoring session','a real MCP-assisted Unity authoring session')],
+          'RELEASE-GATES.md':[('Project Astral showed installed 1.0.1 with compiled 1.0.0;','Live Unity testing showed installed 1.0.1 with compiled 1.0.0;')],
+          'PUBLISHING.md':[('## Release assets','## Public release notes\n\nWrite for users who have no knowledge of internal test projects or development discussions. Summarize user-facing benefits, group features and fixes clearly, and preserve API names, requirements, safety boundaries and known limitations. Use client-neutral upgrade instructions unless a change is genuinely client-specific. Describe validation by its scope (source CI, Unity compilation, live editor or runtime testing); do not imply untested behavior is verified. Keep internal project names and issue identifiers out of public notes. Editing release text must not replace published assets or move tags.\n\n## Release assets')]
+          }
+          def rewrite(s,pairs,label):
+              for a,b in pairs:
+                  assert s.count(a)==1, f'Unexpected source text: {label}: {a}'
+                  s=s.replace(a,b,1)
+              return s
+          def polish(s,v):
+              s=rewrite(s,changes.get(v,[]),v)
+              if v!='1.0.8':
+                  s=s.replace('\n\n- ','\n\n## '+('Fixes' if v=='1.0.5' else 'Highlights')+'\n\n- ',1)
+              if v=='1.0.10':
+                  for a,b in [
+                    ('- component inspect/set/enable/remove:', '- **Component targeting:** Inspect, set, enable or remove components:'),
+                    ('- Built-in object results carry','- **Scene identity protection:** Built-in object results carry'),
+                    ('- gameobject collider_audit:', '- **Collider audit:** gameobject collider_audit:'),
+                    ('- gameobject collider_fix:', '- **Collider repair:** gameobject collider_fix:'),
+                    ('- scene find_in_bounds:', '- **Spatial queries:** scene find_in_bounds:'),
+                    ('- integrations vizvid_playlist_inspect/append:', '- **VizVid:** integrations vizvid_playlist_inspect/append:'),
+                    ('- ProBuilder creation smoothing_angle=0','- **ProBuilder:** Creation smoothing_angle=0')]:
+                      s=rewrite(s,[(a,b)],v)
+              for marker in ['\n\n**Validation:**','\n\n**Upgrade:**','\n\nSave and close Unity,','\n\nSave the scene before updating','\n\nNo automatic schema refresh','\n\nThis update does not automatically','\n\nLive testing of 1.0.9','\n\nWindows and Linux source CI passed','\n\nThe secondary missing editor test']:
+                  if marker in s:
+                      s=s.replace(marker,'\n\n## Upgrade and validation'+marker,1)
+                      break
+              assert not re.search(r'\bAstral\b|\bG-\d\d\b',s,re.I), v
+              return s
+          def snapshot(r):
+              return {k:r.get(k) for k in ['id','tag_name','name','target_commitish','draft','prerelease','published_at','immutable']} | {'assets':[(a['id'],a['name'],a['size'],a.get('digest'),a['browser_download_url']) for a in r['assets']]}
+          updates={}
+          release_updates=[]
+          for i in range(11):
+              v=f'1.0.{i}'
+              r=api(f'releases/tags/v{v}')
+              assert not r['draft'] and not r['prerelease']
+              tag_before=api(f'git/ref/tags/v{v}')['object']
+              old=r['body']
+              if i==0:
+                  new=rewrite(old,[('the maintainer approved publication without repeating the stable-version Unity smoke test.','the stable-version Unity smoke test was not repeated before publication.')],v)
+              else:
+                  p=pathlib.Path(f'docs/RELEASE-{v}.md')
+                  source=p.read_text(encoding='utf-8')
+                  assert source.strip()==old.strip(),f'Release and file differ: {v}'
+                  new=polish(source,v)
+                  updates[str(p)]=new
+              if new.strip()!=old.strip(): release_updates.append((v,r,new,tag_before))
+          for p,pairs in extra.items():
+              updates[p]=rewrite(pathlib.Path(p).read_text(encoding='utf-8'),pairs,p)
+          for p,s in updates.items():
+              assert not re.search(r'\bAstral\b',s,re.I),p
+              pathlib.Path(p).write_bytes(s.encode('utf-8'))
+          manifest=pathlib.Path('SHA256SUMS')
+          rows={p:h for h,p in [l.split('  ',1) for l in manifest.read_text(encoding='utf-8').splitlines() if l]}
+          workflow='.github/workflows/public-notes-cleanup.yml'
+          for p in set(updates)|{workflow}:
+              rows[p]=hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          manifest.write_text(''.join(f'{h}  {p}\n' for p,h in sorted(rows.items())),encoding='utf-8')
+          assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in rows.items()),'Manifest mismatch'
+          assert set(run('git','diff','--name-only').splitlines())==set(updates)|{'SHA256SUMS'}
+          subprocess.run(['python','tests/validate_source.py'],check=True)
+          subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
+          subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
+          subprocess.run(['git','add','--',*updates,'SHA256SUMS'],check=True)
+          subprocess.run(['git','commit','-m','Polish public release notes and documentation'],check=True)
+          subprocess.run(['git','push','origin','HEAD:main'],check=True)
+          for v,old,new,tag_before in release_updates:
+              current=api(f'releases/tags/v{v}')
+              assert current['body']==old['body'] and snapshot(current)==snapshot(old),f'Release changed: {v}'
+              payload=json.dumps({'body':new})
+              subprocess.run(['gh','api','--method','PATCH',f'repos/{repo}/releases/{old["id"]}','--input','-','--silent'],input=payload,text=True,check=True)
+              after=api(f'releases/tags/v{v}')
+              assert after['body'].strip()==new.strip() and snapshot(after)==snapshot(old),f'Release verification failed: {v}'
+              assert api(f'git/ref/tags/v{v}')['object']==tag_before, f'Tag changed: {v}'
+              print(f'Updated and verified v{v}: description only')
+          print('Documentation, manifest and release metadata verified.')
+          PY
