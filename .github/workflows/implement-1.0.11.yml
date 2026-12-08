@@ -1,0 +1,418 @@
+name: Implement and validate TP-MCP 1.0.11
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/implement-1.0.11.yml'
+permissions:
+  contents: read
+jobs:
+  implement:
+    if: github.repository == 'timingplanet/TP-MCP' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.apply.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply checked source changes
+        id: apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          python - <<'PY'
+          import pathlib,hashlib,json,subprocess
+          root=pathlib.Path('.')
+          pkg=root/'com.timingplanet.projectbridge'
+          ed=pkg/'Editor'
+          changed={}
+          def load(p):
+              p=str(p)
+              if p not in changed: changed[p]=pathlib.Path(p).read_bytes().decode('utf-8')
+              return changed[p]
+          def rep(p,a,b,n=1):
+              s=load(p)
+              assert s.count(a)==n,(str(p),a[:120],s.count(a),n)
+              changed[str(p)]=s.replace(a,b)
+          def add(p,s): changed[str(p)]=s
+          p=ed/'ProBuilderOps.cs'
+          rep(p,'List<int[]> triangles)\n        {\n            if(profile==null','List<int[]> triangles,bool closed=false)\n        {\n            if(profile==null')
+          rep(p,'if(j>0&&(p.y<profile[j-1].y||','if(j>0&&((!closed&&p.y<profile[j-1].y)||')
+          rep(p,'            Vector3 At(Vector2 p,int index)','''            if(closed)
+                      {
+                          if(profile.Length<3||profile.Any(v=>v.x<=0))throw new ArgumentException("Closed lathe requires 3–64 points with strictly positive radii");
+                          float area=0;for(int j=0;j<profile.Length;j++){var a=profile[j];var b=profile[(j+1)%profile.Length];area+=a.x*b.y-b.x*a.y;}
+                          if(area<0)profile=profile.Reverse().ToArray();
+                          TriangulateProfile(profile); // validates simplicity, winding and nondegeneracy
+                      }
+                      Vector3 At(Vector2 p,int index)''')
+          rep(p,'for(int j=0;j<profile.Length-1;j++)for(int i=0;i<segments;i++)','for(int j=0;j<(closed?profile.Length:profile.Length-1);j++)for(int i=0;i<segments;i++)')
+          rep(p,'var a=At(profile[j],i);var b=At(profile[j+1],i);var c=At(profile[j+1],i+1);var d=At(profile[j],i+1);','var next=profile[(j+1)%profile.Length];var a=At(profile[j],i);var b=At(next,i);var c=At(next,i+1);var d=At(profile[j],i+1);')
+          rep(p,'else if(profile[j+1].x==0)','else if(next.x==0)')
+          rep(p,'int segments=Count(a,"segments",32,3,64);string side=','bool closed=a.Value<bool?>("closed_profile")??false;if(closed&&shape!="lathe")throw new ArgumentException("closed_profile applies only to lathe");\n            int segments=Count(a,"segments",32,3,64);string side=')
+          rep(p,'RevolvedGeometry(profile,segments,false,positions,triangles);','RevolvedGeometry(profile,segments,false,positions,triangles,closed);')
+          rep(p,'RevolvedGeometry(profile,segments,true,positions,triangles);','RevolvedGeometry(profile,segments,true,positions,triangles,closed);')
+          rep(p,'((a["profile"] as JArray)?.Count??64)-1)*(a.Value<string>("faces")','((a["profile"] as JArray)?.Count??64)-(a.Value<bool?>("closed_profile")==true?0:1))*(a.Value<string>("faces")')
+          rep(p,'''            if(angle==0)return;
+                      if(a.Value<string>("faces")=="both")throw new ArgumentException("Automatic smoothing on coincident double-sided shells is unsupported; use smoothing_angle=0 or omit smoothing_angle");
+                      Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(Faces(c)),angle);''','''            var faces=Faces(c);
+                      if(angle==0){foreach(var f in faces)Set(f,"smoothingGroup",0);return;}
+                      if(a.Value<string>("faces")!="both"){Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(faces),angle);return;}
+                      // Generated revolved shells have matching outward/inward halves. Apply native smoothing
+                      // separately, and give each positive smoothing group a distinct ID across both halves.
+                      if(faces.Length%2!=0)throw new InvalidOperationException("Unexpected double-sided face topology");
+                      int half=faces.Length/2,nextGroup=1;
+                      foreach(var side in new[]{faces.Take(half).ToArray(),faces.Skip(half).ToArray()})
+                      {
+                          Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(side),angle);
+                          var groups=side.Select(f=>Convert.ToInt32(Get(f,"smoothingGroup"))).ToArray();
+                          var map=new Dictionary<int,int>();
+                          for(int i=0;i<side.Length;i++)
+                          {
+                              int group=groups[i];if(group<=0||group>=25&&group<=42){Set(side[i],"smoothingGroup",0);continue;}
+                              if(!map.TryGetValue(group,out int mapped)){if(nextGroup==25)nextGroup=43;mapped=nextGroup++;map.Add(group,mapped);}
+                              Set(side[i],"smoothingGroup",mapped);
+                          }
+                      }''')
+          # avoid native smoothing touching already processed group IDs by doing all calls first then map
+          rep(p,'''            foreach(var side in new[]{faces.Take(half).ToArray(),faces.Skip(half).ToArray()})
+                      {
+                          Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(side),angle);
+                          var groups=side.Select(f=>Convert.ToInt32(Get(f,"smoothingGroup"))).ToArray();''','''            var sides=new[]{faces.Take(half).ToArray(),faces.Skip(half).ToArray()};
+                      var groupSets=new List<int[]>();
+                      foreach(var side in sides)
+                      {
+                          Invoke(Need("Smoothing"),null,"ApplySmoothingGroups",c,TypedFaces(side),angle);
+                          groupSets.Add(side.Select(f=>Convert.ToInt32(Get(f,"smoothingGroup"))).ToArray());
+                      }
+                      for(int sideIndex=0;sideIndex<sides.Length;sideIndex++)
+                      {
+                          var side=sides[sideIndex];var groups=groupSets[sideIndex];''')
+          rep(p,'''            if(a["uv_tile_m"]==null){if(a["uv_space"]!=null)throw new ArgumentException("uv_space requires uv_tile_m");return;}''','''            string projection=a.Value<string>("uv_projection")??"planar";
+                      if(projection!="planar"){AngularUV(c,a,projection);return;}
+                      if(a["uv_tile_m"]==null){if(a["uv_space"]!=null||a["uv_projection"]!=null)throw new ArgumentException("Planar UV projection requires uv_tile_m");return;}''')
+          rep(p,'        // Conservative workload estimate for bulk creation, not a final vertex count.','''        // Angular UVs use the bounds center and +Y axis. U wraps at the negative X seam;
+                  // unwrap per face and interpolate longitude at poles rather than crossing the texture.
+                  static void AngularUV(Component c,JObject a,string projection)
+                  {
+                      if(a["uv_tile_m"]!=null)throw new ArgumentException("Angular UVs are normalized; omit uv_tile_m");
+                      var positions=Positions(c);if(a.Value<string>("uv_space")=="world")positions=positions.Select(c.transform.TransformPoint).ToArray();
+                      if(positions.Length==0)throw new ArgumentException("Empty UV mesh");
+                      var bounds=new Bounds(positions[0],Vector3.zero);foreach(var p in positions)bounds.Encapsulate(p);
+                      var values=new Vector2[positions.Length];var used=new bool[positions.Length];
+                      foreach(var f in Faces(c))
+                      {
+                          var ids=Indices(f).Distinct().ToArray();var local=new Vector2[ids.Length];var pole=new bool[ids.Length];
+                          for(int j=0;j<ids.Length;j++)
+                          {
+                              var p=positions[ids[j]]-bounds.center;float radial=Mathf.Sqrt(p.x*p.x+p.z*p.z);pole[j]=radial<1e-6f;
+                              float u=Mathf.Atan2(p.z,p.x)/(2*Mathf.PI)+.5f;
+                              float v=projection=="spherical"?(p.sqrMagnitude<1e-12f?.5f:Mathf.Asin(Mathf.Clamp(p.y/p.magnitude,-1,1))/Mathf.PI+.5f):(bounds.size.y<1e-6f?.5f:p.y/bounds.size.y+.5f);
+                              local[j]=new Vector2(u,v);
+                          }
+                          var nonPole=Enumerable.Range(0,ids.Length).Where(j=>!pole[j]).ToArray();
+                          if(nonPole.Length>0)
+                          {
+                              float min=nonPole.Min(j=>local[j].x),max=nonPole.Max(j=>local[j].x);
+                              if(max-min>.5f)foreach(int j in nonPole)if(local[j].x<.5f)local[j].x+=1;
+                              float average=nonPole.Average(j=>local[j].x);
+                              for(int j=0;j<ids.Length;j++)if(pole[j])local[j].x=average;
+                          }
+                          for(int j=0;j<ids.Length;j++)
+                          {
+                              int i=ids[j];if(used[i]&&(values[i]-local[j]).sqrMagnitude>1e-8f)throw new ArgumentException("Angular UV seam requires independent face vertices; use editable face-local geometry");
+                              used[i]=true;values[i]=local[j];
+                          }
+                          Set(f,"manualUV",true);
+                      }
+                      Set(c,"textures",values);
+                  }
+                  static bool ConfigureCreationCollider(Component c,JObject a)
+                  {
+                      var go=c.gameObject;
+                      if(a.Value<string>("collider")=="none"){foreach(var collider in go.GetComponents<Collider>())Undo.DestroyObjectImmediate(collider);return false;}
+                      var filter=go.GetComponent<MeshFilter>();var mesh=filter==null?null:filter.sharedMesh;
+                      if(mesh==null||mesh.vertexCount<3)throw new InvalidOperationException("Generated mesh unavailable for collision");
+                      var existing=go.GetComponent<Collider>();
+                      if(existing==null){existing=Undo.AddComponent<MeshCollider>(go);if(existing==null)throw new InvalidOperationException("Collider creation failed");}
+                      if(existing is MeshCollider mc){Undo.RecordObject(mc,"Assign generated mesh collider");mc.sharedMesh=mesh;if(mc.sharedMesh!=mesh)throw new InvalidOperationException("Collider mesh assignment failed");EditorOps.Dirty(mc);}
+                      if(!existing.enabled)throw new InvalidOperationException("Generated collider is disabled");
+                      return true;
+                  }
+                  // Conservative workload estimate for bulk creation, not a final vertex count.''')
+          rep(p,'if(a.Value<string>("collider")=="none")foreach(var collider in go.GetComponents<Collider>())Undo.DestroyObjectImmediate(collider);if(a.Value<string>("response_detail")!="full")','bool hasCollider=ConfigureCreationCollider(c,a);if(a.Value<string>("response_detail")!="full")')
+          rep(p,'["faces"]=Faces(c).Length};var result=Info(c);string shape=','["faces"]=Faces(c).Length,["collider"]=hasCollider};var result=Info(c);result["collider"]=hasCollider;string shape=')
+          rep(p,'action=="auto_uv"&&a["uv_tile_m"]!=null','action=="auto_uv"&&(a["uv_tile_m"]!=null||a["uv_projection"]!=null)')
+          rep(p,'case "auto_uv":if(a["uv_tile_m"]!=null)','case "auto_uv":if(a["uv_tile_m"]!=null||a["uv_projection"]!=null)')
+          # preflight reject closed_profile unrelated shape
+          rep(p,'var shape=ToolCatalog.Required(a,"shape");if(shape=="hemisphere"||shape=="lathe")','var shape=ToolCatalog.Required(a,"shape");if(a["closed_profile"]!=null&&shape!="lathe")throw new ArgumentException("closed_profile applies only to lathe");if(shape=="hemisphere"||shape=="lathe")')
+          p=ed/'ToolCatalog.cs'
+          rep(p,'uv_tile_m gives planar metric UVs, uv_space selects local/world projection. collider=none skips collision.','uv_tile_m gives planar metric UVs; uv_projection=cylindrical/spherical gives normalized angular UVs (omit uv_tile_m), uv_space selects local/world projection. closed_profile=true closes a simple positive-radius lathe cross-section. Creation ensures a collider unless collider=none; result reports actual collider presence.')
+          rep(p,'["uv_space"]=Action("local","world"), ["collider"]','["uv_space"]=Action("local","world"), ["uv_projection"]=Action("planar","cylindrical","spherical"), ["closed_profile"]=Prop("boolean","Close a simple positive-radius lathe profile"), ["collider"]')
+          rep(p,'Skips existing collider coverage, prefab instances, rigidbodies, LODGroups and excluded subtrees.','Skips existing collider coverage, prefab instances, rigidbodies, LODGroups and excluded subtrees. Audit reports skipped prefab roots; include_prefab_instances=true inspects them read-only, never enables repair.')
+          rep(p,'["min_size"]=Prop("number","Minimum longest dimension of renderer world bounds in meters, default 0"),','["min_size"]=Prop("number","Minimum longest dimension of renderer world bounds in meters, default 0"), ["include_prefab_instances"]=Prop("boolean","Read-only audit of prefab instance meshes; not valid for collider_fix"), ["prefab_offset"]=Prop("integer","Skipped prefab root summary offset"),')
+          rep(p,'static string ColliderSkip(GameObject go,float minSize,out Mesh mesh,out long triangles)','static string ColliderSkip(GameObject go,float minSize,out Mesh mesh,out long triangles,bool inspectPrefab=false)')
+          rep(p,'if(PrefabUtility.IsPartOfPrefabInstance(go))return "prefab_instance";','if(!inspectPrefab&&PrefabUtility.IsPartOfPrefabInstance(go))return "prefab_instance";')
+          rep(p,'var scene=SceneManager.GetActiveScene();var root=FindObject(RequiredId(a,"id"));','''bool fix=action=="collider_fix";
+                      if(a["id"]==null)throw new ArgumentException(action+" requires the audited root via target_path/id");
+                      if(fix&&a.Value<bool?>("include_prefab_instances")==true)throw new ArgumentException("Prefab instance auditing is read-only; collider_fix cannot include prefab instances");
+                      var scene=SceneManager.GetActiveScene();var root=FindObject(RequiredId(a,"id"));''')
+          rep(p,'            bool fix=action=="collider_fix";\n            float minSize','            float minSize')
+          rep(p,'var eligible=new List<GameObject>();var skipped=new Dictionary<string,int>();var costs=new Dictionary<GameObject,long>();','var eligible=new List<GameObject>();var prefabCandidates=new List<GameObject>();var prefabRoots=new Dictionary<GameObject,int>();var skipped=new Dictionary<string,int>();var costs=new Dictionary<GameObject,long>();')
+          rep(p,'if(reason!=null){skipped[reason]=skipped.TryGetValue(reason,out int prior)?prior+1:1;continue;}','''if(reason!=null){
+                              skipped[reason]=skipped.TryGetValue(reason,out int prior)?prior+1:1;
+                              if(reason=="prefab_instance")
+                              {
+                                  var instance=PrefabUtility.GetOutermostPrefabInstanceRoot(go)??go;
+                                  prefabRoots[instance]=prefabRoots.TryGetValue(instance,out int count)?count+1:1;
+                                  if(!fix&&a.Value<bool?>("include_prefab_instances")==true&&ColliderSkip(go,minSize,out _,out long prefabCost,true)==null){prefabCandidates.Add(go);costs.Add(go,prefabCost);}
+                              }
+                              continue;
+                          }''')
+          rep(p,'["skipped"]=JObject.FromObject(skipped),["scene_token"]','''["skipped"]=JObject.FromObject(skipped),["prefab_root_count"]=prefabRoots.Count,["prefab_offset"]=Math.Max(0,a.Value<int?>("prefab_offset")??0),
+                              ["skipped_prefab_roots"]=new JArray(prefabRoots.OrderBy(x=>HierarchyPath(x.Key),StringComparer.Ordinal).ThenBy(x=>x.Key.GetInstanceID()).Skip(Math.Max(0,a.Value<int?>("prefab_offset")??0)).Take(limit).Select(x=>new JObject{["path"]=HierarchyPath(x.Key),["id"]=x.Key.GetInstanceID(),["skipped_count"]=x.Value})),
+                              ["prefab_candidate_count"]=prefabCandidates.Count,["prefab_candidates"]=new JArray(prefabCandidates.Skip(offset).Take(limit).Select(go=>new JObject{["path"]=HierarchyPath(go),["triangles"]=costs[go],["size"]=V(go.GetComponent<MeshRenderer>().bounds.size),["repairable"]=false})),["scene_token"]''')
+          # unique component resolution, typed Udon arrays and serialized native PPtr type
+          rep(p,'internal static void AssignProperty(SerializedProperty p,JToken val)','''internal static Object ResolvePropertyReference(Object reference,Type expected)
+                  {
+                      if(reference==null)return null;
+                      if(expected==null)throw new ArgumentException("Cannot establish reference type; supply the exact component ID");
+                      if(expected.IsInstanceOfType(reference))return reference;
+                      if(reference is GameObject go&&typeof(Component).IsAssignableFrom(expected))
+                      {
+                          if(EditorUtility.IsPersistent(go)||!go.scene.IsValid()||!go.scene.isLoaded)throw new ArgumentException("Automatic component resolution requires a live scene GameObject");
+                          var matches=go.GetComponents(expected).Where(c=>c!=null&&expected.IsInstanceOfType(c)).Take(2).ToArray();
+                          if(matches.Length!=1)throw new ArgumentException("Expected one compatible "+expected.FullName+" on "+HierarchyPath(go)+"; found "+matches.Length+(matches.Length==2?" or more; provide exact component ID":""));
+                          return matches[0];
+                      }
+                      throw new ArgumentException("Incompatible reference for "+expected.FullName);
+                  }
+                  static Type SerializedReferenceType(SerializedProperty p)
+                  {
+                      string type=p.type;
+                      if(!type.StartsWith("PPtr<",StringComparison.Ordinal)||!type.EndsWith(">",StringComparison.Ordinal))return null;
+                      string name=type.Substring(5,type.Length-6).TrimStart('$');
+                      if(name=="GameObject"||name==typeof(GameObject).FullName)return typeof(GameObject);
+                      if(name=="Object"||name==typeof(Object).FullName)return typeof(Object);
+                      var matches=TypeCache.GetTypesDerivedFrom<Component>().Where(t=>t.Name==name||t.FullName==name).Concat(typeof(Component).Name==name||typeof(Component).FullName==name?new[]{typeof(Component)}:Array.Empty<Type>()).Distinct().Take(2).ToArray();
+                      return matches.Length==1?matches[0]:null;
+                  }
+                  internal static void AssignProperty(SerializedProperty p,JToken val,Type expectedType=null)''')
+          rep(p,'for(int i=0;i<arr.Count;i++)AssignProperty(p.GetArrayElementAtIndex(i),arr[i]);','Type element=expectedType!=null&&expectedType.IsArray?expectedType.GetElementType():expectedType!=null&&expectedType.IsGenericType&&expectedType.GetGenericTypeDefinition()==typeof(List<>)?expectedType.GetGenericArguments()[0]:null; for(int i=0;i<arr.Count;i++)AssignProperty(p.GetArrayElementAtIndex(i),arr[i],element);')
+          rep(p,'p.objectReferenceValue = reference; if (p.objectReferenceValue != reference)','if(reference!=null&&expectedType!=null)reference=ResolvePropertyReference(reference,expectedType);else if(reference is GameObject)reference=ResolvePropertyReference(reference,SerializedReferenceType(p)); p.objectReferenceValue = reference; if (p.objectReferenceValue != reference)')
+          p=ed/'UdonIntegration.cs'
+          rep(p,'ToolCatalog.AssignProperty(p,item.Value);','ToolCatalog.AssignProperty(p,item.Value,field.FieldType);')
+          # pending-only rearm: queued prior domain has never dispatched. Do not replay importing jobs.
+          p=ed/'ScriptImports.cs'
+          rep(p,'static ScriptImports() { pending = Load().Properties().Any(p => new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state"))); if (pending) EditorWake.RequestDeferred(); }','''static ScriptImports()
+                  {
+                      var jobs=Load();bool changed=false;
+                      foreach(var property in jobs.Properties())
+                      {
+                          var job=(JObject)property.Value;
+                          if(job.Value<string>("state")=="queued"&&job.Value<string>("domain")!=Domain)
+                          {
+                              job["domain"]=Domain;job["rearmed_utc"]=Stamp();changed=true;
+                          }
+                      }
+                      if(changed)Save(jobs);
+                      pending=jobs.Properties().Any(p=>new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state")));
+                      if(pending)EditorWake.RequestDeferred();
+                  }''')
+          rep(p,'internal static bool NeedsPump => pending;','''internal static bool NeedsPump => pending;
+                  internal static void WakeQueued(string path)
+                  {
+                      var job=Load()[path] as JObject;
+                      if(job==null||job.Value<string>("state")!="queued")return;
+                      // Only a job which has not dispatched can be reawakened. Pump rechecks permissions and hash.
+                      pending=true;EditorWake.RequestDeferred();
+                  }''')
+          rep(p,'internal static JObject Status(string path)\n        {','internal static JObject Status(string path)\n        {\n            WakeQueued(path);')
+          rep(p,'job["state"] = "importing"; job["dispatch_utc"] = Stamp(); Save(jobs);','job["state"] = "importing"; job["domain"]=Domain; job["dispatch_utc"] = Stamp(); Save(jobs);')
+          # receipts: session storage already exists, make discoverable and record for all ordinary calls even direct HTTP
+          p=ed/'OperationJournal.cs'
+          rep(p,'internal bool Begin(string id,string domain)','''internal JArray Recent(string domain)=>new JArray(entries.OfType<JObject>().Reverse().Select(e=>Status(e.Value<string>("operation_id"),domain)));
+                  internal bool Begin(string id,string domain)''')
+          p=ed/'BridgeServer.cs'
+          rep(p,'internal static JObject OperationStatus(string id)=>Receipts.Status(id,Domain);','internal static JObject OperationStatus(string id)=>id==null?new JObject{["receipts"]=Receipts.Recent(Domain),["note"]="Newest first; bounded editor-session receipts. Missing receipt is not evidence of cancellation."}:Receipts.Status(id,Domain);')
+          rep(p,'private static void BeforeReload() { shuttingDown = true; Record("reload_begin");','private static void BeforeReload() { shuttingDown = true; if(receipts!=null)SessionState.SetString(ReceiptKey,receipts.Serialize()); Record("reload_begin");')
+          p=ed/'Rpc.cs'
+          rep(p,'operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");','''operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");
+                                  bool receiptQuery=name=="project"&&new[]{"operation_status","health","schema","status"}.Contains(args.Value<string>("action"));
+                                  if(operationId==null&&!receiptQuery)operationId=Guid.NewGuid().ToString("N");''')
+          rep(p,'using System;\n','using System;\nusing System.Linq;\n')
+          rep(p,'["error"] = e.GetBaseException().Message, ["domain"]=BridgeServer.Domain','["error"] = e.GetBaseException().Message, ["domain"]=BridgeServer.Domain, ["operation_id"]=tracked?operationId:null')
+          p=ed/'ToolCatalog.cs'
+          rep(p,'BridgeServer.OperationStatus(Required(a,"operation_id"))','BridgeServer.OperationStatus(a.Value<string>("operation_id"))')
+          rep(p,'operation_status checks an operation receipt across domain reload; absence or returned_error never proves no mutation.','operation_status checks a receipt across domain reload, or lists bounded recent receipts when operation_id is omitted; absence or returned_error never proves no mutation.')
+          # ClientSim uses public SDK API via optional reflection; never writes scene transforms
+          p=ed/'RuntimeOps.cs'
+          rep(p,'if (!EditorApplication.isPlaying || EditorApplication.isCompiling || EditorApplication.isUpdating)','if (!EditorApplication.isPlaying || !EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending || EditorApplication.isCompiling || EditorApplication.isUpdating)')
+          rep(p,'        internal static JObject Run(string action, JObject a)','''        static JObject LocalPlayer(string action,JObject a)
+                  {
+                      bool teleport=action=="teleport_local_player";RequirePlay(teleport);
+                      if(ClientSim().Value<int>("active_instances")!=1)throw new InvalidOperationException("Exactly one active ClientSim instance is required");
+                      var networking=VrchatTools.FindType("VRC.SDKBase.Networking");
+                      var playerType=VrchatTools.FindType("VRC.SDKBase.VRCPlayerApi");
+                      var player=networking?.GetProperty("LocalPlayer",System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static)?.GetValue(null,null);
+                      if(player==null||playerType==null||!playerType.IsInstanceOfType(player))throw new InvalidOperationException("ClientSim local player not available");
+                      var isLocal=playerType.GetProperty("isLocal")?.GetValue(player,null)??playerType.GetField("isLocal")?.GetValue(player);
+                      if(!(isLocal is bool local)||!local)throw new InvalidOperationException("SDK did not confirm local player identity");
+                      var getPosition=playerType.GetMethod("GetPosition",Type.EmptyTypes);
+                      if(getPosition==null||getPosition.ReturnType!=typeof(Vector3))throw new InvalidOperationException("SDK GetPosition unavailable");
+                      Vector3 ReadPosition(){var pos=(Vector3)getPosition.Invoke(player,null);if(float.IsNaN(pos.x)||float.IsNaN(pos.y)||float.IsNaN(pos.z)||float.IsInfinity(pos.x)||float.IsInfinity(pos.y)||float.IsInfinity(pos.z))throw new InvalidOperationException("Invalid SDK position");return pos;}
+                      var before=ReadPosition();var result=new JObject{["position"]=ToolCatalog.V(before),["frame"]=Time.frameCount};
+                      if(!teleport)return result;
+                      if(a.Value<bool?>("confirm")!=true||EditorApplication.isPaused)throw new ArgumentException("Teleport requires confirm=true and unpaused stable Play Mode");
+                      var destination=ToolCatalog.Vector(a["position"]);if(destination.sqrMagnitude>1000000f*1000000f)throw new ArgumentException("Destination outside supported coordinate range");
+                      var rotation=playerType.GetMethod("GetRotation",Type.EmptyTypes);
+                      var method=playerType.GetMethod("TeleportTo",new[]{typeof(Vector3),typeof(Quaternion)});
+                      if(method==null||rotation==null||rotation.ReturnType!=typeof(Quaternion))throw new InvalidOperationException("Installed SDK public teleport API unavailable");
+                      method.Invoke(player,new object[]{destination,(Quaternion)rotation.Invoke(player,null)});
+                      var after=ReadPosition();float distance=Vector3.Distance(after,destination);
+                      result["before"]=ToolCatalog.V(before);result["position"]=ToolCatalog.V(after);result["requested_position"]=ToolCatalog.V(destination);result["distance_m"]=distance;result["verified"]=distance<=.1f;result["note"]="Immediate SDK position observation, not proof of trigger execution. Poll local_player_position after a frame; do not blindly retry if not yet verified.";
+                      return result;
+                  }
+                  internal static JObject Run(string action, JObject a)''')
+          rep(p,'            if (action == "mark_logs")','            if(action=="local_player_position"||action=="teleport_local_player")return LocalPlayer(action,a);\n            if (action == "mark_logs")')
+          p=ed/'ToolCatalog.cs'
+          rep(p,'Does not simulate VR input or real multiplayer.','ClientSim-only local_player_position reads the SDK position; teleport_local_player requires confirm=true, unpaused stable Play Mode and position XYZ. Does not simulate VR input or real multiplayer.')
+          rep(p,'"playable_graph","set_playable_bool"), ["id"] = Id','"playable_graph","set_playable_bool","local_player_position","teleport_local_player"), ["position"]=Vec, ["id"] = Id')
+          # Version and archive stamp
+          rep(ed/'BridgeServer.cs','Version = "1.0.10"','Version = "1.0.11"')
+          rep(pkg/'package.json','"1.0.10"','"1.0.11"')
+          rep(root/'tests/validate_source.py',"manifest['version']=='1.0.10'","manifest['version']=='1.0.11'")
+          p=root/'tools/archive-stamps.json';stamps=json.loads(load(p));stamps['1.0.11']='2026-12-08T00:50:00Z';add(p,json.dumps(stamps,indent=2)+'\n')
+          notes="""# TP-MCP 1.0.11 — Geometry, references and runtime testing
+          
+          Improves collision coverage, editable geometry, component reference assignment and local runtime testing.
+          
+          ## Highlights
+          
+          - ProBuilder creation ensures collision by default and reports collider presence; use collider=none to opt out.
+          - Collider repair requires the original audited root explicitly. Audit results include paginated skipped prefab roots and optional read-only prefab candidates; bulk repair still excludes prefab instances.
+          - Closed lathe profiles support simple cross-sections with positive radii. Normalized cylindrical and spherical UV projections use the bounds center and Y axis, with per-face seam handling; shared vertex conflicts are rejected. Existing metric planar projection is unchanged.
+          - Double-sided revolved geometry supports angle-based smoothing with separate inward/outward groups.
+          - Serialized reference fields and arrays can resolve a live GameObject to one compatible component. Ambiguous matches require an exact component ID.
+          - Queued UdonSharp import jobs are reawakened across reloads; already dispatched imports are not automatically replayed. Existing source hashes and permissions remain required.
+          - Operation receipts cover ordinary direct MCP calls as well as adapter-supplied IDs. List recent bounded session receipts with project.operation_status without an ID; interrupted and completed responses remain distinct. Missing receipts are not proof of cancellation.
+          - ClientSim-only runtime_test.local_player_position and teleport_local_player use the public SDK API. Teleport requires confirmed writes, unpaused stable Play Mode and one active simulator. Results report immediate position verification; inspect after a frame for actual gameplay effects.
+          
+          ## Upgrade and validation
+          
+          Back up and save the project, close Unity, update through VCC once released, reopen Unity and restart your MCP client. Optional integrations require their own installed packages. Source/portable CI is not Unity compilation, live ProBuilder, SDK or ClientSim qualification. This candidate requires live testing; do not blindly retry unknown mutations.
+          """
+          add(root/'docs/RELEASE-1.0.11.md',notes)
+          rep(root/'CHANGELOG.md','# Changelog\n','# Changelog\n\n## 1.0.11 — Geometry, references and runtime testing\n\n- Ensure default ProBuilder collision and report actual collider presence; preserve collider=none.\n- Clarify collider repair root requirements and report skipped prefab roots and optional read-only candidates.\n- Add closed lathe profiles, normalized angular UV projections and separate double-sided smoothing groups.\n- Resolve uniquely compatible component references from live GameObjects, including arrays.\n- Reawaken undispatched script imports and expand session receipt coverage and discovery; never automatically replay interrupted mutations.\n- Add confirmed ClientSim local player teleport and position observation. Live Unity qualification pending.\n')
+          # Regression tests in existing test files, keeping package identity/GUIDs.
+          p=pkg/'Tests/Editor/CatalogTests.cs'
+          rep(p,'        [Test]\n        public void PackedTerrainIsLittleEndianAndBounded()','''        [Test]
+                  public void ClosedLatheWrapsProfileAndRejectsAxis()
+                  {
+                      var p=new[]{new UnityEngine.Vector2(1,0),new UnityEngine.Vector2(2,0),new UnityEngine.Vector2(2,1),new UnityEngine.Vector2(1,1)};
+                      var v=new System.Collections.Generic.List<UnityEngine.Vector3>();var f=new System.Collections.Generic.List<int[]>();
+                      ProBuilderOps.RevolvedGeometry(p,12,false,v,f,true);
+                      Assert.AreEqual(48,f.Count);
+                      Assert.IsTrue(f.All(x=>x.Length==6));
+                      Assert.IsTrue(v.All(x=>x.x*x.x+x.z*x.z>=.99f));
+                      p[0]=UnityEngine.Vector2.zero;
+                      Assert.Throws<ArgumentException>(()=>ProBuilderOps.RevolvedGeometry(p,12,false,v,f,true));
+                  }
+                  [Test]
+                  public void ReferenceResolutionRequiresUniqueCompatibleComponent()
+                  {
+                      var go=new UnityEngine.GameObject("reference-test");
+                      try
+                      {
+                          Assert.AreSame(go.transform,ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.Transform)));
+                          var source=go.AddComponent<UnityEngine.AudioSource>();
+                          Assert.AreSame(source,ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.AudioSource)));
+                          go.AddComponent<UnityEngine.AudioSource>();
+                          Assert.Throws<ArgumentException>(()=>ToolCatalog.ResolvePropertyReference(go,typeof(UnityEngine.AudioSource)));
+                          Assert.AreSame(source,ToolCatalog.ResolvePropertyReference(source,typeof(UnityEngine.AudioSource)));
+                      }
+                      finally{UnityEngine.Object.DestroyImmediate(go);}
+                  }
+                  [Test]
+                  public void PackedTerrainIsLittleEndianAndBounded()''')
+          p=pkg/'Tests/Editor/OperationJournalTests.cs'
+          rep(p,'Assert.AreEqual("interrupted_unknown",recovered.Status(Id,"new").Value<string>("state"));','Assert.AreEqual("interrupted_unknown",recovered.Status(Id,"new").Value<string>("state"));\n            Assert.AreEqual("interrupted_unknown",recovered.Recent("new")[0].Value<string>("state"));')
+          p=root/'tests/validate_source.py'
+          add(p,load(p)+'''
+          # 1.0.11 source contracts (Unity EditMode tests separately exercise typed reference and closed profile behavior).
+          for file, needles in {
+              'ProBuilderOps.cs':['ConfigureCreationCollider','closed_profile','AngularUV','groupSets','["collider"]=hasCollider'],
+              'ToolCatalog.cs':['ResolvePropertyReference','include_prefab_instances','skipped_prefab_roots','prefab_candidates','requires the audited root via target_path/id'],
+              'RuntimeOps.cs':['teleport_local_player','local_player_position','TeleportTo','GetPosition','verified','Exactly one active ClientSim'],
+              'ScriptImports.cs':['WakeQueued','rearmed_utc'],
+              'Rpc.cs':['receiptQuery','Guid.NewGuid().ToString("N")'],
+              'OperationJournal.cs':['Recent(string domain)']
+          }.items():
+              source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+              for needle in needles: assert needle in source,(file,needle)
+          ''')
+          # Ensure source documents contain new contracts
+          p=root/'docs/TECHNICAL.md'
+          add(p,load(p)+'''
+          ### Geometry, collision and runtime testing (1.0.11)
+          
+          ProBuilder defaults to collision and reports actual collider presence. Closed lathe profiles are simple positive-radius polygons without a repeated endpoint. Angular UVs are normalized cylindrical/spherical projections about the bounds center; seam conflicts fail rather than silently corrupt shared vertices. Double-sided creation smooths each side separately. Collider audit can list prefab roots and read-only candidates; collider_fix never repairs prefab instances.
+          
+          GameObject reference resolution is restricted to a unique compatible component on the same live object; explicit IDs remain supported. Session receipts survive normal domain reload, are bounded, and can be listed without an operation ID. They do not persist request arguments or establish transactional completion. Undispatched queued script imports can be reawakened; dispatched jobs are not replayed.
+          
+          ClientSim teleportation requires confirmed writes and stable unpaused Play Mode, with exactly one active simulator and a verified local SDK player. The returned position is an immediate observation; inspect again after a frame and verify runtime effects. No scene asset is edited by this action.
+          ''')
+          for p,s in changed.items():pathlib.Path(p).write_bytes(s.encode('utf-8'))
+          manifest=root/'SHA256SUMS';rows={p:h for h,p in [l.split('  ',1) for l in manifest.read_text(encoding='utf-8').splitlines() if l]}
+          workflow='.github/workflows/implement-1.0.11.yml'
+          for p in set(changed)|{workflow}:rows[p]=hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          manifest.write_text(''.join(f'{h}  {p}\n' for p,h in sorted(rows.items())),encoding='utf-8')
+          assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in rows.items())
+          subprocess.run(['python','tests/validate_source.py'],check=True)
+          subprocess.run(['git','diff','--check'],check=True)
+          subprocess.run(['git','config','user.name','github-actions[bot]'],check=True)
+          subprocess.run(['git','config','user.email','41898282+github-actions[bot]@users.noreply.github.com'],check=True)
+          subprocess.run(['git','add','--',*changed,'SHA256SUMS'],check=True)
+          subprocess.run(['git','commit','-m','Implement TP-MCP 1.0.11 geometry, references and runtime testing'],check=True)
+          # Validate exact candidate before pushing; full cross-platform jobs follow.
+          with open(__import__('os').environ['GITHUB_OUTPUT'],'a') as out:out.write('sha='+subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()+'\n')
+          subprocess.run(['git','push','origin','HEAD:main'],check=True)
+          PY
+  validate:
+    needs: implement
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.implement.outputs.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify manifest and source checks
+        run: |
+          python -c "import hashlib,pathlib; rows=[l.split('  ',1) for l in pathlib.Path('SHA256SUMS').read_text(encoding='utf-8').splitlines() if l]; assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for h,p in rows)"
+          python tests/validate_source.py
+      - name: Packaging and transport tests
+        run: python -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Portable C# and all-source syntax checks
+        run: dotnet test tests/portable/TPMCP.Portable.Tests.csproj --configuration Release
+      - name: Build candidate package
+        run: python tools/prepare_release.py --tag v1.0.11 --output dist
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: tp-mcp-package-${{ needs.implement.outputs.sha }}
+          path: dist/
+          if-no-files-found: error
