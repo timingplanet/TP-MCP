@@ -5,6 +5,7 @@
 55d768d4e8f87469369ec3601a327c72cd3e8bafa8d4097e7bcbe68fd3b141a9  .github/workflows/publish-approved-1.0.0.yml
 d94dcbc5f6e7276ffee0616c28a051547f3a647ec401e0dae6bf379aec98a5f6  .github/workflows/publish-approved-1.0.1.yml
 46e383c50558ee9aaf8364819edeb54f91dbe6d3a0a6aad4bdc5404d5c140fa2  .github/workflows/publish-approved-1.0.10.yml
+96aa2928afd434a3f598a83696a57a589a62c3c46cec5f236bd900ed8e7b6f99  .github/workflows/publish-approved-1.0.11.yml
 b4651f80df74716fd88d2546a47aa9f579f92080de43696e40366efc6c2a8871  .github/workflows/publish-approved-1.0.2.yml
 045ae76ba7889a33b55947a075cc04de8ad82e30ae635946b96360a935f00156  .github/workflows/publish-approved-1.0.3.yml
 d0193ec2a9a2b3733e91e1a9929b49f2c63385292a04c5cf57c0c6070a21f29e  .github/workflows/publish-approved-1.0.4.yml
@@ -157,7 +158,7 @@ c010f9dc8117dbc2bd60d416ec03c4290612c09004a669b712cb54ac25744f32  docs/archive/0
 0c9fe90b0d61b0440b86dea2f135417826b7a0e1198f6675e81d9a14f7473d99  docs/archive/0.19.1-TESTING.md
 b7886c479d540d0e161c186f42077f13af4b247e9b6cebf6e66df10e76101a7a  docs/archive/0.20.0-TESTING.md
 aa425b320c047cbb6641705467ac9eb3fdd620e5dcc08ca10b262cdcb60443f2  docs/index.html
-592040b440942ba600891f4770637badf62d6a7ac5666b5da93037ebe321c4d9  docs/index.json
+37456c1d78d3a28f761a5b58b1dff6de840f14fa15af353974e5ccaac2a8ff2f  docs/index.json
 ba846f82fe4fd5ba9b04c9750caab099ca463e586a8ba39e72f6141034003256  docs/preview/index.json
 e543658ce58607766f1cf43323324f9358256f83f0e437fdfeb80ebff60ba5ab  docs/vpm-author-email.txt
 b94ef2fa8874f56018fcf09f87fb5c0b847f2b0d1094cea54e31d570c96bf22c  examples/BridgeExample.cs.txt
