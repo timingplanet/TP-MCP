@@ -35,8 +35,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject RuntimeArgs(JObject step)
         {
             var args=(JObject)((JObject)step["arguments"]).DeepClone();
-            string action=step.Value<string>("action");args["action"]=action=="wait_until"?"observe":action=="interact"||action=="udon_event"?"send_event":action;
-            if(action=="interact")args["event"]="Interact";
+            string action=step.Value<string>("action");args["action"]=action=="wait_until"?"observe":action=="udon_event"?"send_event":action;
             if(action=="teleport_local_player"&&args["confirm"]==null)args["confirm"]=true;
             return args;
         }

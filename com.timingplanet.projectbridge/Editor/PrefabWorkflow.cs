@@ -66,7 +66,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject Row(GameObject root,GameObject go)
         {
-            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go)};
+            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=go.GetComponent<LODGroup>() is LODGroup lod?LodWorkflow.Inspect(lod,r=>new JValue(Relative(root,r.gameObject))):null};
         }
         static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
         {
@@ -104,13 +104,23 @@ namespace TimingPlanet.ProjectBridge
             var seen=new HashSet<string>(StringComparer.Ordinal);
             foreach(var item in edits)
             {
-                if(!(item is JObject e)||e.Properties().Any(p=>!new[]{"object_path","position","rotation","scale","active"}.Contains(p.Name)))throw new ArgumentException("Edit supports object_path, local position/rotation/scale and active only");
+                if(!(item is JObject e)||e.Properties().Any(p=>!new[]{"object_path","position","rotation","scale","active","lod"}.Contains(p.Name)))throw new ArgumentException("Edit supports object_path, local position/rotation/scale, active and lod");
                 if(e["object_path"]?.Type!=JTokenType.String||!seen.Add(e.Value<string>("object_path"))||e.Count<2)throw new ArgumentException("Each edit requires a unique object_path and at least one change");
                 var go=Resolve(root,e.Value<string>("object_path"));
                 if(e["position"]!=null)go.transform.localPosition=ToolCatalog.Vector(e["position"]);
                 if(e["rotation"]!=null)go.transform.localRotation=Quaternion.Euler(ToolCatalog.Vector(e["rotation"]));
                 if(e["scale"]!=null){var v=ToolCatalog.Vector(e["scale"]);if(Mathf.Abs(v.x)<1e-6f||Mathf.Abs(v.y)<1e-6f||Mathf.Abs(v.z)<1e-6f)throw new ArgumentException("Degenerate scale");go.transform.localScale=v;}
                 if(e["active"]!=null){if(e["active"].Type!=JTokenType.Boolean)throw new ArgumentException("active must be boolean");go.SetActive(e.Value<bool>("active"));}
+                if(e["lod"]!=null)
+                {
+                    if(!(e["lod"] is JObject lod)||lod.Properties().Any(p=>!new[]{"levels","fade_mode","animate_cross_fading"}.Contains(p.Name)))throw new ArgumentException("Invalid lod configuration");
+                    LodWorkflow.Configure(go,lod,t=>{
+                        if(t.Type!=JTokenType.String)throw new ArgumentException("Prefab LOD renderer paths must be strings");
+                        var obj=Resolve(root,t.Value<string>());var renderers=obj.GetComponents<Renderer>();
+                        if(renderers.Length!=1)throw new ArgumentException("Renderer path must select exactly one Renderer");
+                        return renderers[0];
+                    },false);
+                }
                 rows.Add(Row(root,go));
             }
             return rows;
