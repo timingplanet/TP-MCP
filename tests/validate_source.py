@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.12'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.13'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==42  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==45  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -16,7 +16,7 @@ for f in files:
         elif char in ')]}': assert stack and stack.pop()=={')':'(',']':'[','}':'{'}[char], f
     assert not stack, f
 catalog=(pkg/'Editor/ToolCatalog.cs').read_text(encoding="utf-8")
-expected={'packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
+expected={'physics','scenario','test_runner','packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
 assert set(re.findall(r'Tool\("([a-z_]+)"',catalog))==expected
 assert set(re.findall(r'case "([a-z_]+)": return',catalog))>=expected
 server=(pkg/'Editor/BridgeServer.cs').read_text(encoding="utf-8")
@@ -356,7 +356,7 @@ assert 'using UnityEngine' not in guard and 'using UnityEditor' not in guard  # 
 for needle in ['IPAddress.IsLoopback(remote)','"127.0.0.1" + suffix','"localhost" + suffix','StringComparison.OrdinalIgnoreCase']:
     assert needle in guard, needle
 assert guard.index('IsLoopback') < guard.index('BrowserOrigin;') < guard.index('HostMismatch;')
-assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); DrainQueue("wake"); })' in server
+assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PublishHealth(); PumpAutomation(); PumpDeferred(); DrainQueue("wake"); })' in server
 assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();',server.index('Queue.Enqueue(work);'))
 assert 'if (draining) return;' in server and 'finally { draining = false; }' in server
 assert server.count('Rpc.Handle(work.Message)') == 1  # one execution path shared by update and wake
@@ -532,3 +532,16 @@ for file, needles in {
 # Developer workflow policy is exercised by portable executable tests.
 assert 'DeveloperWorkflowPolicy.CanReconcileNewSource' in (pkg/'Editor/ScriptImports.cs').read_text(encoding='utf-8')
 assert 'match.versions?.compatible' in (pkg/'Editor/DeveloperPackages.cs').read_text(encoding='utf-8')
+
+# 1.0.13: source checks complement portable policy and live Unity integration tests.
+for file,needles in {
+    'ScriptImports.cs':['ImportQueueSchema','RetireImportState','Sweep(true)','CancelLocally','RetryLocally','last_blocker','queue_expired'],
+    'DeveloperApi.cs':['FallbackAllowed','ToolCatalog.IsBuiltIn','ToolCatalog.Call(name,args)'],
+    'OptionalLightingOps.cs':['ResolveObjectComponent','Require exactly one matching optional lighting component'],
+    'PhysicsOps.cs':['OverlapCapsule','CapsuleCast','Physics.SyncTransforms','Physics.GetIgnoreLayerCollision','saturated','sharedMaterial','Undo.AddComponent','EditorOps.Atomic'],
+    'ScenarioOps.cs':['ValidateBuiltInCall','wait_until','dispatching_step','interrupted_unknown','SceneToken'],
+    'TestRunnerOps.cs':['TestRunnerApi','RegisterCallbacks','UnregisterCallbacks','DispatchProxy','AdvancedCode.Available','interrupted_unknown','testNames'],
+    'BridgeServer.cs':['PumpAutomation','ScriptImports.Sweep','deferred_pump'],
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)

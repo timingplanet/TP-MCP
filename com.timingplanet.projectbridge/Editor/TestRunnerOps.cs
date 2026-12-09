@@ -42,6 +42,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static bool Active=>new[]{"queued","dispatching","running"}.Contains(Job.Value<string>("state"));
         static bool Unknown=>Job.Value<string>("state")=="interrupted_unknown";
+        internal static bool BlocksRemote=>Active||Unknown;
         static void Save()=>SessionState.SetString(Key,Job.ToString(Newtonsoft.Json.Formatting.None));
         static void Finish(string state,string note){Job["state"]=state;Job["note"]=note;Job["finished_utc"]=Stamp();Save();}
         static Type Find(string name)=>VrchatTools.FindType(Prefix+name);

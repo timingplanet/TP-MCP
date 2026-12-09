@@ -90,13 +90,26 @@ namespace TimingPlanet.ProjectBridge
                 int i=Job.Value<int>("step_index");var step=(JObject)((JArray)Job["steps"])[i];string action=step.Value<string>("action");
                 if(Job["step_started_utc"]==null){Job["step_started_utc"]=Stamp();Save();}
                 // Mark before invocation; no reentrant or post-reload replay of a mutation.
-                if(action!="wait_until"){Job["dispatching_step"]=i;Save();}
-                var result=ToolCatalog.Call("runtime_test",RuntimeArgs(step)) as JObject;
-                if(result==null)throw new InvalidOperationException("Unexpected runtime response");
-                bool assertion=action=="wait_until"||action=="observe";
-                bool passed=!assertion||result.Value<bool?>("passed")==true;
-                if(action=="teleport_local_player")passed=result.Value<bool?>("verified")==true;
-                if(action=="wait_until"&&!passed&&!ScriptImports.Expired(Job.Value<string>("step_started_utc"),DateTime.UtcNow,Seconds(step)))return;
+                JObject result;bool passed;
+                if(action=="teleport_local_player"&&Job.Value<int?>("dispatching_step")==i)
+                {
+                    result=ToolCatalog.Call("runtime_test",new JObject{["action"]="local_player_position"}) as JObject;
+                    if(result==null)throw new InvalidOperationException("Unexpected player position response");
+                    var target=ToolCatalog.Vector(step["arguments"]["position"]);
+                    var actual=ToolCatalog.Vector(result["position"]);
+                    result["distance_m"]=Vector3.Distance(target,actual);passed=result.Value<float>("distance_m")<=.1f;
+                    if(!passed&&!ScriptImports.Expired(Job.Value<string>("step_started_utc"),DateTime.UtcNow,Seconds(step)))return;
+                }
+                else
+                {
+                    if(action!="wait_until"){Job["dispatching_step"]=i;Save();}
+                    result=ToolCatalog.Call("runtime_test",RuntimeArgs(step)) as JObject;
+                    if(result==null)throw new InvalidOperationException("Unexpected runtime response");
+                    bool assertion=action=="wait_until"||action=="observe";
+                    passed=!assertion||result.Value<bool?>("passed")==true;
+                    if(action=="teleport_local_player"){passed=result.Value<bool?>("verified")==true;if(!passed)return;}
+                    if(action=="wait_until"&&!passed&&!ScriptImports.Expired(Job.Value<string>("step_started_utc"),DateTime.UtcNow,Seconds(step)))return;
+                }
                 ((JArray)Job["results"]).Add(new JObject{["index"]=i,["action"]=action,["passed"]=passed,["observed"]=result.DeepClone()});
                 Job.Remove("dispatching_step");Job.Remove("step_started_utc");Job["step_index"]=i+1;Save();
                 if(!passed){Finish(action=="wait_until"?"timed_out":"failed","Step assertion not satisfied");return;}

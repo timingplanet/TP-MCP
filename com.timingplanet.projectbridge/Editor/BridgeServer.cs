@@ -130,7 +130,7 @@ namespace TimingPlanet.ProjectBridge
             UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
             UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (oldScene,newScene)=>InvalidateSceneToken();
             EditorApplication.update += Pump;
-            EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); ScenarioOps.Tick(); TestRunnerOps.Tick(); DrainQueue("wake"); });
+            EditorWake.Initialize(() => { PublishHealth(); PumpAutomation(); PumpDeferred(); DrainQueue("wake"); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += BeforeQuit;
             // Update is the durable startup/retry path; delayCall alone can fail or run too early.
@@ -287,17 +287,25 @@ namespace TimingPlanet.ProjectBridge
         private static void Pump()
         {
             TickServer();
-            DeveloperPackages.Tick();
+            PumpAutomation();
             PumpDeferred();
-            ScenarioOps.Tick();TestRunnerOps.Tick();
             DrainQueue("update");
+        }
+        private static bool pumpingAutomation;
+        private static void PumpAutomation()
+        {
+            if(shuttingDown||draining||pumpingDeferred||pumpingAutomation)return;
+            pumpingAutomation=true;
+            try{DeveloperPackages.Tick();ScenarioOps.Tick();TestRunnerOps.Tick();}
+            catch(Exception e){Debug.LogException(e);}
+            finally{pumpingAutomation=false;}
         }
         private static bool pumpingDeferred;
         private static int deferredCursor,deferredAttempts;
         private static string lastDeferredUtc,lastDeferredBlocker;
         private static void PumpDeferred()
         {
-            if (shuttingDown || draining || pumpingDeferred) return;
+            if (shuttingDown || draining || pumpingDeferred || pumpingAutomation) return;
             ScriptImports.Sweep();
             pumpingDeferred = true;
             try
