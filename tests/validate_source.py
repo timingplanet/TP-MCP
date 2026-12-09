@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.13'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.14'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==45  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==48  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -16,7 +16,7 @@ for f in files:
         elif char in ')]}': assert stack and stack.pop()=={')':'(',']':'[','}':'{'}[char], f
     assert not stack, f
 catalog=(pkg/'Editor/ToolCatalog.cs').read_text(encoding="utf-8")
-expected={'physics','scenario','test_runner','packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
+expected={'lod','physics','scenario','test_runner','packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
 assert set(re.findall(r'Tool\("([a-z_]+)"',catalog))==expected
 assert set(re.findall(r'case "([a-z_]+)": return',catalog))>=expected
 server=(pkg/'Editor/BridgeServer.cs').read_text(encoding="utf-8")
@@ -542,6 +542,18 @@ for file,needles in {
     'ScenarioOps.cs':['ValidateBuiltInCall','wait_until','dispatching_step','interrupted_unknown','SceneToken'],
     'TestRunnerOps.cs':['TestRunnerApi','RegisterCallbacks','UnregisterCallbacks','DispatchProxy','AdvancedCode.Available','interrupted_unknown','testNames'],
     'BridgeServer.cs':['PumpAutomation','ScriptImports.Sweep','deferred_pump'],
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
+
+# 1.0.14: asset identities, conservative mutation gates and native workflows.
+for file,needles in {
+    'AssetWorkflow.cs':['AssetDatabase.MoveAsset','AssetDatabase.CopyAsset','AssetDatabase.ValidateMoveAsset','RequireRevision','TryGetGUIDAndLocalFileIdentifier','GetDependencies','Backup(path)','guid_preserved'],
+    'PrefabWorkflow.cs':['PrefabUtility.LoadPrefabContents','PrefabUtility.UnloadPrefabContents','PrefabUtility.SaveAsPrefabAsset','PrefabUtility.ApplyPropertyOverride','PrefabUtility.RevertPropertyOverride','CheckNames','FileIds','reference_ids_preserved','MeshCollider','plan_token'],
+    'LodWorkflow.cs':['LODGroup','SetLODs','RecalculateBounds','seen.Add','Undo.RecordObject'],
+    'ScenarioOps.cs':['StepTool(action)','udon_event','interact','args["confirm"]=true'],
+    'DeveloperApi.cs':['known_catalog_sha256='],
+    'UdonIntegration.cs':['GetMethod("Interact"','Called UdonBehaviour.Interact'],
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)

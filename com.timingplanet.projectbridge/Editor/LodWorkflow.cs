@@ -11,7 +11,7 @@ namespace TimingPlanet.ProjectBridge
     {
         internal static JObject Inspect(LODGroup group,Func<Renderer,JToken> reference)
         {
-            return new JObject{["enabled"]=group.enabled,["fade_mode"]=group.fadeMode.ToString(),["animate_cross_fading"]=group.animateCrossFading,["size"]=group.size,["local_reference_point"]=ToolCatalog.V(group.localReferencePoint),["levels"]=new JArray(group.GetLODs().Select((lod,i)=>new JObject{["index"]=i,["transition_height"]=lod.screenRelativeTransitionHeight,["fade_width"]=lod.fadeTransitionWidth,["renderers"]=new JArray(lod.renderers.Select(r=>r==null?JValue.CreateNull():reference(r)))}))};
+            return new JObject{["enabled"]=group.enabled,["fade_mode"]=group.fadeMode.ToString(),["animate_cross_fading"]=group.animateCrossFading,["size"]=group.size,["local_reference_point"]=ToolCatalog.V(group.localReferencePoint),["levels"]=new JArray(group.GetLODs().Select((lod,i)=>new JObject{["index"]=i,["transition_height"]=lod.screenRelativeTransitionHeight,["fade_width"]=lod.fadeTransitionWidth,["renderers"]=new JArray((lod.renderers??Array.Empty<Renderer>()).Select(r=>r==null?JValue.CreateNull():reference(r)))}))};
         }
         internal static LODGroup Configure(GameObject go,JObject a,Func<JToken,Renderer> resolve,bool undo)
         {

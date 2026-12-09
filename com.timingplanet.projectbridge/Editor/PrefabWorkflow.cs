@@ -66,7 +66,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject Row(GameObject root,GameObject go)
         {
-            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=go.GetComponent<LODGroup>() is LODGroup lod?LodWorkflow.Inspect(lod,r=>new JValue(Relative(root,r.gameObject))):null};
+            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=go.GetComponent<LODGroup>() is LODGroup lod?LodWorkflow.Inspect(lod,r=>r.gameObject==root||r.transform.IsChildOf(root.transform)?new JValue(Relative(root,r.gameObject)):JValue.CreateNull()):null};
         }
         static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
         {
@@ -150,7 +150,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 var p=so.FindProperty(property);
                 if(p==null||!p.prefabOverride||!p.editable||PrefabUtility.IsDefaultOverride(p))throw new ArgumentException("Require an explicit non-default editable property override");
-                if(!new[]{SerializedPropertyType.Boolean,SerializedPropertyType.Integer,SerializedPropertyType.Float,SerializedPropertyType.String,SerializedPropertyType.Enum,SerializedPropertyType.Vector3,SerializedPropertyType.Color}.Contains(p.propertyType)||property=="m_Script"||property=="m_Name"||property.StartsWith("m_Father",StringComparison.Ordinal)||property.Contains(".Array."))throw new ArgumentException("Only individual supported scalar/vector/color properties; no structural or reference overrides");
+                if(!new[]{SerializedPropertyType.Boolean,SerializedPropertyType.Integer,SerializedPropertyType.Float,SerializedPropertyType.String,SerializedPropertyType.Enum,SerializedPropertyType.Vector3,SerializedPropertyType.Color}.Contains(p.propertyType)||property=="m_Script"||property=="m_Name"||property=="m_ObjectHideFlags"||property.StartsWith("m_Father",StringComparison.Ordinal)||property.StartsWith("m_Prefab",StringComparison.Ordinal)||property.StartsWith("m_CorrespondingSourceObject",StringComparison.Ordinal)||property.Contains(".Array."))throw new ArgumentException("Only individual supported scalar/vector/color properties; no structural or reference overrides");
                 string backup=null;
                 if(action=="override_apply")
                 {
@@ -215,7 +215,7 @@ namespace TimingPlanet.ProjectBridge
                 identity["backup_directory"]=AssetWorkflow.Backup(path);
                 var saved=PrefabUtility.SaveAsPrefabAsset(root,path,out bool success);
                 if(!success||saved==null)throw new InvalidOperationException("Prefab save outcome uncertain; inspect backup before retry");
-                var after=FileIds(saved);bool preserved=existingIds.All(x=>after.TryGetValue(x.Key,out string id)&&id==x.Value);
+                var after=FileIds(saved);bool preserved=AssetDatabase.AssetPathToGUID(path)==identity.Value<string>("guid")&&existingIds.All(x=>after.TryGetValue(x.Key,out string id)&&id==x.Value);
                 identity["saved"]=true;identity["reference_ids_preserved"]=preserved;identity["new_revision"]=AssetWorkflow.Revision(path);
                 if(!preserved)identity["warning"]="Reference identity changed after save. Inspect recovery backup before further edits. No automatic rollback.";
                 return identity;
