@@ -26,14 +26,14 @@ namespace TimingPlanet.ProjectBridge
             var type=types[0];var members=type.GetMembers(BindingFlags.Public|BindingFlags.Instance|BindingFlags.Static).Where(m=>m is MethodInfo||m is ConstructorInfo||m is PropertyInfo||m is FieldInfo||m is EventInfo).OrderBy(m=>m.Name).ThenBy(m=>m.ToString()).ToArray();
             return new JObject{["type"]=type.FullName,["assembly"]=type.Assembly.GetName().Name,["base_type"]=type.BaseType?.FullName,["total"]=members.Length,["offset"]=offset,["members"]=new JArray(members.Skip(offset).Take(limit).Select(m=>new JObject{["name"]=m.Name,["kind"]=m.MemberType.ToString(),["signature"]=m.ToString(),["declaring_type"]=m.DeclaringType?.FullName})),["note"]="Public CLR signatures only; not proof an API is exposed to Udon or supported at runtime."};
         }
-        internal static JObject Fallback(JObject a)
+        internal static JToken Fallback(JObject a)
         {
             string name=ToolCatalog.Required(a,"tool");
             if(!ToolCatalog.IsBuiltIn(name)||!DeveloperWorkflowPolicy.FallbackAllowed(name))throw new ArgumentException("Fallback supports built-in tools except project, batch and editor_code; extensions use extension_call.");
             if(a.Value<bool?>("confirm")!=true||!(a["arguments"] is JObject args))throw new ArgumentException("confirm=true and arguments required");
             var current=UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(ToolCatalog.Describe().ToString(Newtonsoft.Json.Formatting.None)));
             if(a.Value<string>("known_catalog_sha256")!=current)throw new InvalidOperationException("Catalog changed; inspect project.schema before calling");
-            return new JObject{["tool"]=name,["result"]=ToolCatalog.Call(name,args)};
+            return ToolCatalog.Call(name,args);
         }
     }
 }

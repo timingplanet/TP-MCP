@@ -193,7 +193,7 @@ namespace TimingPlanet.ProjectBridge
             if(live==null)return;
             try {
                 if(page=="Overview") { var p=ToolCatalog.Project("status"); var snap=new JObject{["status"]=BridgeServer.Status,["running"]=BridgeServer.Running,["desired"]=BridgeServer.DesiredRunning,["port"]=BridgeServer.Port,["auto"]=BridgeServer.AutoStart,["compiling"]=p["compiling"].DeepClone(),["updating"]=EditorApplication.isUpdating,["playing"]=p["playing"].DeepClone(),["compilation"]=p["compilation"]["state"]?.DeepClone(),["tools"]=ToolCatalog.Describe().Count,["sdk_packages"]=p["sdk_packages"].DeepClone()}; if(Changed(snap)) RenderOverview(snap); }
-                else if(page=="Activity") { var data=new JObject{["calls"]=BridgeActivity.Read(),["recovery"]=BridgeServer.Recovery(),["compile"]=BridgeLogs.Compilation(),["code"]=AdvancedCode.Run("list",new JObject())["jobs"]?.DeepClone()}; if(Changed(data))RenderActivity(data); }
+                else if(page=="Activity") { var data=new JObject{["calls"]=BridgeActivity.Read(),["recovery"]=BridgeServer.Recovery(),["compile"]=BridgeLogs.Compilation(),["code"]=AdvancedCode.Run("list",new JObject())["jobs"]?.DeepClone(),["imports"]=ScriptImports.LocalRecords()}; if(Changed(data))RenderActivity(data); }
                 else if(page=="Asset library"&&assetProvider=="Poly Haven") { var data=PolyHavenOps.Run("jobs",new JObject{["response_detail"]="full"}); data["network_enabled"]=PolyHavenOps.Enabled;data["can_import"]=CanImportAssets();if(Changed(data)) RenderJobs((JArray)data["jobs"]); }
                 else if(page=="Asset library"&&assetProvider=="Sketchfab") { var data=SketchfabOps.Run("jobs",new JObject()); data["network_enabled"]=SketchfabOps.Enabled;if(Changed(data))RenderSketchfab((JArray)data["jobs"]); }
                 else if(page=="Updates") { var data=ReleaseUpdates.Snapshot(); if(Changed(data)) RenderUpdates(data); }
@@ -516,7 +516,7 @@ namespace TimingPlanet.ProjectBridge
         private void RenderActivity(JObject data)
         {
             live.Clear();var c=Card(live,"Script import queue");
-            var records=ScriptImports.LocalRecords();Text(c,records.Count+" tracked records. Canceling never deletes source or program assets.",true);
+            var records=(JArray)data["imports"];Text(c,records.Count+" tracked records. Canceling never deletes source or program assets.",true);
             foreach(var record in records.Reverse().Take(24))
             {
                 string path=record.Value<string>("path");var job=record["job"];string id=job.Value<string>("job_id"),state=job.Value<string>("state");
