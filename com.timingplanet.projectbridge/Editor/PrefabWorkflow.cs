@@ -108,15 +108,23 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static bool SameReferences(IReadOnlyDictionary<string,string> expected,IReadOnlyDictionary<string,string> observed)
             =>expected.Count==observed.Count&&(expected.Count==0||DeveloperWorkflowPolicy.PreservesIdentities(expected,observed));
-        static JObject Row(GameObject root,GameObject go)
+        internal static JObject Row(GameObject root,GameObject go)
         {
-            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=go.GetComponent<LODGroup>() is LODGroup lod?LodWorkflow.Inspect(lod,r=>r.gameObject==root||r.transform.IsChildOf(root.transform)?new JValue(Relative(root,r.gameObject)):JValue.CreateNull()):null};
+            JObject lodInfo=null;
+            if(go.TryGetComponent<LODGroup>(out var lod)&&lod!=null)
+                lodInfo=LodWorkflow.Inspect(lod,r=>r.gameObject==root||r.transform.IsChildOf(root.transform)?new JValue(Relative(root,r.gameObject)):JValue.CreateNull());
+            return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=lodInfo};
+        }
+        static bool ActiveWithin(GameObject root,GameObject go)
+        {
+            for(var t=go.transform;t!=null;t=t.parent){if(!t.gameObject.activeSelf)return false;if(t.gameObject==root)return true;}
+            return false;
         }
         static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
         {
             mesh=null;
             var filter=go.GetComponent<MeshFilter>();var renderer=go.GetComponent<MeshRenderer>();
-            if(filter==null||renderer==null||!renderer.enabled||!go.activeInHierarchy||filter.sharedMesh==null)return "no_active_mesh_renderer";
+            if(filter==null||renderer==null||!renderer.enabled||!ActiveWithin(root,go)||filter.sharedMesh==null)return "no_active_mesh_renderer";
             if(go.GetComponentsInChildren<Collider>(true).Length>0||go.GetComponentInParent<Collider>(true)!=null)return "existing_collision";
             if(go.GetComponentInParent<Rigidbody>(true)!=null||go.GetComponentInParent<LODGroup>(true)!=null)return "rigidbody_or_lod";
             var nearest=PrefabUtility.GetNearestPrefabInstanceRoot(go);
@@ -206,7 +214,9 @@ namespace TimingPlanet.ProjectBridge
         {
             var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));
             var outer=PrefabUtility.GetOutermostPrefabInstanceRoot(go);
-            if(outer==null||PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(outer)!=path)throw new ArgumentException("Exact outer instance source path required");
+            if(outer==null)throw new ArgumentException("Target is not a prefab instance: "+ToolCatalog.HierarchyPath(go));
+            string actualPath=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(outer);
+            if(actualPath!=path)throw new ArgumentException("Prefab source mismatch. Target: "+ToolCatalog.HierarchyPath(go)+". Actual outer source: "+actualPath+". Requested: "+path);
             if(action=="overrides")
             {
                 var mods=PrefabUtility.GetPropertyModifications(outer)??Array.Empty<PropertyModification>();
@@ -247,7 +257,7 @@ namespace TimingPlanet.ProjectBridge
                 {
                     // Never choose a nested or variant base implicitly.
                     if(!exactSource)throw new ArgumentException("Property not owned by exact outer asset");
-                    if(EditorOps.DirtyAssets().Count>0||Lightmapping.isRunning)throw new InvalidOperationException("Save dirty assets and wait for bake");
+                    AssetWorkflow.Clean(path,false);
                     backup=AssetWorkflow.Backup(path);
                     AssetWorkflow.RequireRevision(a,path);
                     try{PrefabUtility.ApplyPropertyOverride(p,path,InteractionMode.UserAction);}catch(Exception ex){throw new InvalidOperationException("Apply outcome uncertain; inspect source and instance before retry. Recovery: "+backup+". "+ex.GetBaseException().Message,ex);}
@@ -259,8 +269,9 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Run(string action,JObject a)
         {
-            string path=EditorOps.AssetPath(a,"path",".prefab");var source=Source(path);
+            string path=EditorOps.AssetPath(a,"path",".prefab");
             if(action=="overrides"||action=="override_inspect"||action=="override_apply"||action=="override_revert")return Override(action,a,path);
+            var source=Source(path);
             var identity=AssetWorkflow.Identity(path);identity["prefab_type"]=PrefabUtility.GetPrefabAssetType(source).ToString();
             if(action=="asset_inspect")
             {
@@ -272,7 +283,7 @@ namespace TimingPlanet.ProjectBridge
                 var dest=EditorOps.AssetPath(a,"destination",".prefab",true);
                 string token=AssetWorkflow.PlanToken("variant_create",path,dest,identity.Value<string>("guid"),identity.Value<string>("revision"));
                 if(action=="variant_preview"){identity["destination"]=dest;identity["plan_token"]=token;return identity;}
-                AssetWorkflow.Clean();AssetWorkflow.RequireRevision(a,path);
+                AssetWorkflow.Clean(path);AssetWorkflow.RequireRevision(a,path);
                 if(a.Value<string>("plan_token")!=token)throw new InvalidOperationException("Require reviewed variant_preview plan_token");
                 EditorOps.AssetPath(a,"destination",".prefab",true);
                 var scene=EditorSceneManager.NewPreviewScene();
@@ -286,10 +297,23 @@ namespace TimingPlanet.ProjectBridge
                 }
                 finally{EditorSceneManager.ClosePreviewScene(scene);}
             }
-            bool preview=action=="edit_preview"||action=="collider_audit";
-            bool collider=action=="collider_fix"||action=="collider_audit";
-            AssetWorkflow.Clean();
-            if(!preview)AssetWorkflow.RequireRevision(a,path);
+            // Audit saved prefab objects directly; never load/edit preview contents for a read-only scan.
+            if(action=="collider_audit")
+            {
+                AssetWorkflow.StableInspection();
+                var scanned=source.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(source,t.gameObject),["skip_reason"]=ColliderSkip(source,t.gameObject,out _)}).ToArray();
+                var duplicates=new HashSet<string>(scanned.GroupBy(x=>x.Value<string>("object_path")).Where(g=>g.Count()>1).Select(g=>g.Key));
+                foreach(var row in scanned)if(duplicates.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";
+                var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
+                identity["skipped_counts"]=new JObject(scanned.Where(x=>x["skip_reason"].Type!=JTokenType.Null).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
+                int offset=Math.Max(0,a.Value<int?>("offset")??0);
+                identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)));
+                identity["mutation_preconditions_checked"]=false;identity["note"]="Read-only loaded prefab asset audit. Repair rechecks eligibility, identities, dirty dependencies and clean scenes.";return identity;
+            }
+            bool preview=action=="edit_preview";
+            bool collider=action=="collider_fix";
+            if(preview){ToolCatalog.Write();AssetWorkflow.StableInspection();}
+            else{AssetWorkflow.Clean(path);AssetWorkflow.RequireRevision(a,path);}
             CheckNames(source);
             var existingIds=FileIds(source);
             var originalReferences=ReferenceSnapshot(source);
@@ -298,14 +322,6 @@ namespace TimingPlanet.ProjectBridge
             try
             {
                 if(!SameReferences(originalReferences,ReferenceSnapshot(root)))throw new InvalidOperationException("Loaded prefab references differ from the source; no save attempted");
-                if(action=="collider_audit")
-                {
-                    var scanned=root.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(root,t.gameObject),["skip_reason"]=ColliderSkip(root,t.gameObject,out _)}).ToArray();
-                    var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
-                    identity["skipped_counts"]=new JObject(scanned.Where(x=>x["skip_reason"].Type!=JTokenType.Null).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
-                    int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                    identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)));return identity;
-                }
                 string token=Plan(a,revision,collider?"collider":"edit");
                 if(!preview&&!collider&&a.Value<string>("plan_token")!=token)throw new ArgumentException("Reviewed edit plan_token required");
                 var changes=Edit(root,a,collider);CheckNames(root);var expectedReferences=ReferenceSnapshot(root);identity["changes"]=changes;identity["plan_token"]=token;identity["reference_count_checked"]=expectedReferences.Count;

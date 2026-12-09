@@ -17,7 +17,7 @@ namespace TimingPlanet.ProjectBridge
         {
             if(!(a["levels"] is JArray levels)||levels.Count<1||levels.Count>8)throw new ArgumentException("Provide 1–8 LOD levels");
             if(go.GetComponents<LODGroup>().Length>1)throw new ArgumentException("Ambiguous LODGroup");
-            var group=go.GetComponent<LODGroup>();var seen=new HashSet<Renderer>();var lods=new List<LOD>();float previous=1.00001f;
+            go.TryGetComponent<LODGroup>(out var group);var seen=new HashSet<Renderer>();var lods=new List<LOD>();float previous=1.00001f;
             foreach(var token in levels)
             {
                 if(!(token is JObject level)||level.Properties().Any(p=>!new[]{"transition_height","fade_width","renderers"}.Contains(p.Name)))throw new ArgumentException("Invalid LOD level object");
@@ -53,16 +53,17 @@ namespace TimingPlanet.ProjectBridge
             var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));
             if(action=="inspect")
             {
-                var group=go.GetComponent<LODGroup>();if(group==null)throw new ArgumentException("No LODGroup on target");
+                if(!go.TryGetComponent<LODGroup>(out var group)||group==null)throw new ArgumentException("No LODGroup on target");
                 return Inspect(group,r=>new JValue(r.GetInstanceID()));
             }
             ToolCatalog.Write();
             if(a.Value<bool?>("confirm")!=true||a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Require confirm=true and current domain and scene token");
             if(UnityEditor.SceneManagement.EditorSceneManager.IsPreviewScene(go.scene)||ToolCatalog.IsNdmfPreviewScene(go.scene)||UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()!=null)throw new ArgumentException("Require a normal scene, not Prefab Mode or preview scene");
-            if(PrefabUtility.IsPartOfPrefabInstance(go))throw new ArgumentException("Use isolated prefab asset editing for prefab instance LODs");
+            bool instance=PrefabUtility.IsPartOfPrefabInstance(go);
+            if(instance&&a.Value<bool?>("allow_instance_override")!=true)throw new ArgumentException("Set allow_instance_override=true to modify this instance only, or use prefab.edit for its source");
             return EditorOps.Atomic("Configure LODGroup",()=>{
                 var group=Configure(go,a,t=>{if(t.Type!=JTokenType.Integer)throw new ArgumentException("Renderer component ID required");return ToolCatalog.FindComponent(t.Value<int>()) as Renderer;},true);
-                return Inspect(group,r=>new JValue(r.GetInstanceID()));
+                var result=Inspect(group,r=>new JValue(r.GetInstanceID()));result["instance_override"]=instance;result["source_prefab_unchanged"]=instance;return result;
             });
         }
     }

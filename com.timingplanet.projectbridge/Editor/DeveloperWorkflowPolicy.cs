@@ -56,6 +56,10 @@ namespace TimingPlanet.ProjectBridge
                 !path.StartsWith("m_Prefab",StringComparison.Ordinal)&&!path.StartsWith("m_CorrespondingSourceObject",StringComparison.Ordinal)&&
                 !path.Contains(".Array.")&&!path.EndsWith(".Array",StringComparison.Ordinal);
         }
+        internal static bool IsImporterGeneratedDirty(bool shaderOutput,bool fontAtlas,bool importerSettings)
+            =>!importerSettings&&(shaderOutput||fontAtlas);
+        internal static bool RelevantDirtyBlocks(bool target,bool dependency,bool generated)
+            =>target||(dependency&&!generated);
         internal static bool IsOfficialRegistry(bool isDefault,string url)
         {
             return isDefault&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&

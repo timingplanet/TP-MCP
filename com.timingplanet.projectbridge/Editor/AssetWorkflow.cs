@@ -15,13 +15,20 @@ namespace TimingPlanet.ProjectBridge
     internal static class AssetWorkflow
     {
         internal static bool Handles(string action)=>new[]{"dependencies","reverse_dependencies","subassets","move_preview","move","duplicate"}.Contains(action);
-        internal static void Clean()
+        internal static void StableInspection()
         {
-            ToolCatalog.Write();
-            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||PrefabStageUtility.GetCurrentPrefabStage()!=null||ScriptImports.HasPending)
-                throw new InvalidOperationException("Wait for lighting/imports and close Prefab Mode before asset edits");
-            if(Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path))||EditorOps.DirtyAssets().Count>0)
-                throw new InvalidOperationException("Save dirty scenes and assets explicitly before asset operations; no unrelated content was saved");
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending||PrefabStageUtility.GetCurrentPrefabStage()!=null)
+                throw new InvalidOperationException("Require stable Edit Mode outside Prefab Mode");
+        }
+        internal static void Clean(string path,bool requireSavedScenes=true)
+        {
+            ToolCatalog.Write();StableInspection();
+            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending)
+                throw new InvalidOperationException("Wait for lighting/imports before asset edits");
+            if(requireSavedScenes&&Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path)))
+                throw new InvalidOperationException("Save dirty or unsaved scenes explicitly before asset operations");
+            var blocked=EditorOps.DirtyAssetScope(path);
+            if(blocked.Count>0)throw new InvalidOperationException("Save relevant dirty assets before editing "+path+": "+string.Join(", ",blocked.Values<string>().Take(20))+". Unrelated dirty assets are left untouched.");
         }
         static string FileHash(string path)
         {
@@ -126,7 +133,7 @@ namespace TimingPlanet.ProjectBridge
                 result["duplicate_plan_token"]=PlanToken("duplicate",path,dest,result.Value<string>("guid"),result.Value<string>("revision"));
                 result["note"]="Move preserves GUID; string/path-based runtime lookups may break. Duplicate creates a new GUID and does not deep-copy dependencies. Supply the matching plan_token, exact revision and destination.";return result;
             }
-            Clean();RequireRevision(a,path);
+            Clean(path);RequireRevision(a,path);
             string guid=result.Value<string>("guid"),revision=result.Value<string>("revision");
             if(a.Value<string>("plan_token")!=PlanToken(action,path,dest,guid,revision))
                 throw new InvalidOperationException("Require matching move_plan_token or duplicate_plan_token from move_preview as plan_token; destination or source may have changed");

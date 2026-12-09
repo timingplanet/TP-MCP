@@ -310,6 +310,30 @@ namespace TimingPlanet.ProjectBridge
         static JArray DescribeDirty(IEnumerable<Object> objects) => new JArray(objects.GroupBy(PersistentPath).OrderBy(g=>g.Key)
                 .Select(g=>new JObject{["path"]=g.Key,["guid"]=AssetDatabase.AssetPathToGUID(g.Key),["objects"]=new JArray(g.Select(x=>new JObject{["name"]=x.name,["type"]=x.GetType().FullName,["id"]=x.GetInstanceID()})),["save_action"]="assets.save"}));
         internal static JArray DirtyAssets() => DescribeDirty(DirtyObjects());
+        // Only exclude importer-produced runtime objects, never importer settings or authored assets.
+        // Shader and generated font atlas dirtiness is commonly reported after Unity compilation.
+        static bool GeneratedDirty(Object obj,string path)
+        {
+            if(obj is AssetImporter)return false;
+            var importer=AssetImporter.GetAtPath(path);
+            if(importer==null)return false;
+            bool shader=obj is Shader&&importer.GetType().Name=="ShaderImporter";
+            bool fontAtlas=obj is Texture2D&&AssetDatabase.IsSubAsset(obj)&&importer.GetType().Name=="TrueTypeFontImporter";
+            return DeveloperWorkflowPolicy.IsImporterGeneratedDirty(shader,fontAtlas,false);
+        }
+        internal static JArray DirtyAssetScope(string path)
+        {
+            var relevant=new HashSet<string>(AssetDatabase.GetDependencies(path,true),StringComparer.Ordinal){path};
+            var blocked=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var obj in DirtyObjects())
+            {
+                string dirtyPath=PersistentPath(obj);
+                // Never exempt the operation's actual target, or dirty importer settings.
+                if(!DeveloperWorkflowPolicy.RelevantDirtyBlocks(dirtyPath==path,relevant.Contains(dirtyPath),GeneratedDirty(obj,dirtyPath)))continue;
+                blocked.Add(dirtyPath);
+            }
+            return new JArray(blocked.OrderBy(x=>x,StringComparer.Ordinal));
+        }
         // Inspect live native object dependencies as well as serialized references. This is a bounded,
         // best-effort check, not a proof that dynamic references do not exist. Unknowns fail closed.
         static string DirtyRelation(Object obj,string target)
