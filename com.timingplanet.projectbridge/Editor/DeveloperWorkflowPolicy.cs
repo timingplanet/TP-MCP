@@ -1,5 +1,9 @@
 using System;
 using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Collections.Generic;
 
 namespace TimingPlanet.ProjectBridge
 {
@@ -23,6 +27,34 @@ namespace TimingPlanet.ProjectBridge
         internal static bool FallbackAllowed(string tool)
         {
             return tool!="project"&&tool!="batch"&&tool!="editor_code"&&!string.IsNullOrEmpty(tool);
+        }
+        // Length-prefixed fields avoid delimiter ambiguity; null and empty are distinct.
+        internal static string ReviewToken(params string[] fields)
+        {
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream,Encoding.UTF8,true))
+            using(var sha=SHA256.Create())
+            {
+                writer.Write(fields.Length);
+                foreach(var field in fields){writer.Write(field!=null);if(field!=null)writer.Write(field);}
+                writer.Flush();return BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-","").ToLowerInvariant();
+            }
+        }
+        internal static bool PreservesIdentities(IReadOnlyDictionary<string,string> before,IReadOnlyDictionary<string,string> after)
+        {
+            if(before==null||after==null||before.Count==0)return false;
+            foreach(var pair in before)
+                if(string.IsNullOrEmpty(pair.Value)||!after.TryGetValue(pair.Key,out var value)||value!=pair.Value)return false;
+            return true;
+        }
+        internal static bool ValidLodLevel(float height,float previous,float width)
+            => !float.IsNaN(height)&&height>=0&&height<=1&&height<previous&&!float.IsNaN(width)&&width>=0&&width<=1;
+        internal static bool AllowedOverridePath(string path)
+        {
+            if(string.IsNullOrEmpty(path)||path=="m_Script"||path=="m_Name"||path=="m_ObjectHideFlags"||path=="m_GameObject"||path=="m_Component")return false;
+            return !path.StartsWith("m_Father",StringComparison.Ordinal)&&!path.StartsWith("m_Children",StringComparison.Ordinal)&&
+                !path.StartsWith("m_Prefab",StringComparison.Ordinal)&&!path.StartsWith("m_CorrespondingSourceObject",StringComparison.Ordinal)&&
+                !path.Contains(".Array.")&&!path.EndsWith(".Array",StringComparison.Ordinal);
         }
         internal static bool IsOfficialRegistry(bool isDefault,string url)
         {

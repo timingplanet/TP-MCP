@@ -12,7 +12,7 @@ namespace TimingPlanet.ProjectBridge
 {
     internal static class PrefabWorkflow
     {
-        internal static bool Handles(string action)=>new[]{"asset_inspect","edit_preview","edit","variant_create","overrides","override_revert","override_apply","collider_audit","collider_fix"}.Contains(action);
+        internal static bool Handles(string action)=>new[]{"asset_inspect","edit_preview","edit","variant_preview","variant_create","overrides","override_inspect","override_revert","override_apply","collider_audit","collider_fix"}.Contains(action);
         static GameObject Source(string path)
         {
             var root=AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -34,7 +34,7 @@ namespace TimingPlanet.ProjectBridge
             if(matches.Length!=1)throw new ArgumentException("Expected exactly one prefab-relative path: "+path);
             return matches[0].gameObject;
         }
-        static void CheckNames(GameObject root)
+        internal static void CheckNames(GameObject root)
         {
             // Unity matches children by name on overwrite. Refuse ambiguous files conservatively.
             var objects=root.GetComponentsInChildren<Transform>(true);
@@ -52,7 +52,7 @@ namespace TimingPlanet.ProjectBridge
             if(obj is GameObject go)return Relative(root,go)+"|GameObject";
             var c=(Component)obj;return Relative(root,c.gameObject)+"|"+c.GetType().FullName;
         }
-        static Dictionary<string,string> FileIds(GameObject root)
+        internal static Dictionary<string,string> FileIds(GameObject root)
         {
             var map=new Dictionary<string,string>(StringComparer.Ordinal);
             foreach(var t in root.GetComponentsInChildren<Transform>(true))
@@ -72,16 +72,30 @@ namespace TimingPlanet.ProjectBridge
         {
             mesh=null;
             var filter=go.GetComponent<MeshFilter>();var renderer=go.GetComponent<MeshRenderer>();
-            if(filter==null||renderer==null||!renderer.enabled||!go.activeSelf||filter.sharedMesh==null)return "no_active_mesh_renderer";
+            if(filter==null||renderer==null||!renderer.enabled||!go.activeInHierarchy||filter.sharedMesh==null)return "no_active_mesh_renderer";
             if(go.GetComponentsInChildren<Collider>(true).Length>0||go.GetComponentInParent<Collider>(true)!=null)return "existing_collision";
             if(go.GetComponentInParent<Rigidbody>(true)!=null||go.GetComponentInParent<LODGroup>(true)!=null)return "rigidbody_or_lod";
             var nearest=PrefabUtility.GetNearestPrefabInstanceRoot(go);
             if(nearest!=null&&nearest!=root)return "nested_prefab";
+            if(!meshReadableOrSafeScale(go))return "non_readable_mesh_or_mirrored_scale";
             mesh=filter.sharedMesh;
             if(mesh.vertexCount>100000||mesh.subMeshCount>128)return "mesh_limit";
             long triangles=0;for(int i=0;i<mesh.subMeshCount;i++){if(mesh.GetTopology(i)!=MeshTopology.Triangles)return "non_triangle_mesh";triangles+=(long)mesh.GetIndexCount(i)/3;}
             if(triangles==0||triangles>100000)return "triangle_limit";
             return null;
+        }
+        static bool meshReadableOrSafeScale(GameObject go)
+        {
+            // Nonconvex collider cooking on unreadable mirrored/sheared meshes is not reliable.
+            var mesh=go.GetComponent<MeshFilter>().sharedMesh;
+            if(mesh.isReadable)return true;
+            for(var t=go.transform;t!=null;t=t.parent)
+            {
+                var scale=t.localScale;
+                if(scale.x<=0||scale.y<=0||scale.z<=0)return false;
+                if(Mathf.Abs(scale.x-scale.y)>1e-5f||Mathf.Abs(scale.y-scale.z)>1e-5f)return false;
+            }
+            return true;
         }
         static JArray Edit(GameObject root,JObject a,bool colliders)
         {
@@ -130,6 +144,20 @@ namespace TimingPlanet.ProjectBridge
             var data=new JObject{["mode"]=mode,["revision"]=revision,["edits"]=a["edits"]?.DeepClone(),["object_paths"]=a["object_paths"]?.DeepClone()};
             return UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(data.ToString(Newtonsoft.Json.Formatting.None)));
         }
+        static JToken PropertyValue(SerializedProperty p)
+        {
+            switch(p.propertyType)
+            {
+                case SerializedPropertyType.Boolean:return new JValue(p.boolValue);
+                case SerializedPropertyType.Integer:return new JValue(p.longValue);
+                case SerializedPropertyType.Float:return new JValue(p.doubleValue);
+                case SerializedPropertyType.String:return new JValue(p.stringValue);
+                case SerializedPropertyType.Enum:return new JValue(p.intValue);
+                case SerializedPropertyType.Vector3:return ToolCatalog.V(p.vector3Value);
+                case SerializedPropertyType.Color:var c=p.colorValue;return new JArray(c.r,c.g,c.b,c.a);
+                default:throw new ArgumentException("Unsupported property type");
+            }
+        }
         static JObject Override(string action,JObject a,string path)
         {
             var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id"));
@@ -141,25 +169,44 @@ namespace TimingPlanet.ProjectBridge
                 int offset=Math.Max(0,a.Value<int?>("offset")??0);
                 return new JObject{["asset"]=AssetWorkflow.Identity(path),["instance_id"]=outer.GetInstanceID(),["total"]=mods.Length,["offset"]=offset,["properties"]=new JArray(mods.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(m=>new JObject{["target"]=m.target==null?null:m.target.name,["target_type"]=m.target==null?null:m.target.GetType().FullName,["property_path"]=m.propertyPath,["value"]=m.value,["reference_path"]=m.objectReference==null?null:AssetDatabase.GetAssetPath(m.objectReference)})),["note"]="Property overrides only; structural overrides remain manual. Inspect live component IDs for targeted apply/revert."};
             }
-            ToolCatalog.Write();AssetWorkflow.RequireRevision(a,path);
-            if(a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Require current domain and scene token");
+            if(action!="override_inspect")
+            {
+                ToolCatalog.Write();AssetWorkflow.RequireRevision(a,path);
+                if(a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Require current domain and scene token");
+                if(PrefabStageUtility.GetCurrentPrefabStage()!=null||EditorSceneManager.IsPreviewScene(go.scene)||ToolCatalog.IsNdmfPreviewScene(go.scene)||ScriptImports.HasPending||EnvironmentOps.NativeBakePending||Lightmapping.isRunning)throw new InvalidOperationException("Require stable normal scene, no Prefab Mode, bake or pending imports");
+            }
             Object target=go;
             if(a["component_id"]!=null){var c=ToolCatalog.FindComponent(a.Value<int>("component_id"));if(c.gameObject!=go)throw new ArgumentException("Component must belong to target object");target=c;}
             string property=ToolCatalog.Required(a,"property_path");
             using(var so=new SerializedObject(target))
             {
                 var p=so.FindProperty(property);
-                if(p==null||!p.prefabOverride||!p.editable||PrefabUtility.IsDefaultOverride(p))throw new ArgumentException("Require an explicit non-default editable property override");
-                if(!new[]{SerializedPropertyType.Boolean,SerializedPropertyType.Integer,SerializedPropertyType.Float,SerializedPropertyType.String,SerializedPropertyType.Enum,SerializedPropertyType.Vector3,SerializedPropertyType.Color}.Contains(p.propertyType)||property=="m_Script"||property=="m_Name"||property=="m_ObjectHideFlags"||property.StartsWith("m_Father",StringComparison.Ordinal)||property.StartsWith("m_Prefab",StringComparison.Ordinal)||property.StartsWith("m_CorrespondingSourceObject",StringComparison.Ordinal)||property.Contains(".Array."))throw new ArgumentException("Only individual supported scalar/vector/color properties; no structural or reference overrides");
+                if(p==null||!p.prefabOverride||!p.editable||p.isDefaultOverride)throw new ArgumentException("Require an explicit non-default editable property override");
+                if(!DeveloperWorkflowPolicy.AllowedOverridePath(property)||!new[]{SerializedPropertyType.Boolean,SerializedPropertyType.Integer,SerializedPropertyType.Float,SerializedPropertyType.String,SerializedPropertyType.Enum,SerializedPropertyType.Vector3,SerializedPropertyType.Color}.Contains(p.propertyType))throw new ArgumentException("Only individual supported scalar/vector/color properties; no structural or reference overrides");
+                var identity=AssetWorkflow.Identity(path);
+                var current=PropertyValue(p);
+                var common=new[]{"override-v1",path,identity.Value<string>("guid"),identity.Value<string>("revision"),BridgeServer.Domain,BridgeServer.SceneToken,target.GetInstanceID().ToString(System.Globalization.CultureInfo.InvariantCulture),property,p.propertyType.ToString(),current.ToString(Newtonsoft.Json.Formatting.None)};
+                string applyToken=DeveloperWorkflowPolicy.ReviewToken(common.Concat(new[]{"override_apply"}).ToArray()),revertToken=DeveloperWorkflowPolicy.ReviewToken(common.Concat(new[]{"override_revert"}).ToArray());
+                bool exactSource=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go)==path&&PrefabUtility.GetCorrespondingObjectFromSourceAtPath(target,path)!=null;
+                // Revert is also restricted to the exact instance source; do not implicitly choose a nested asset.
+                if(!exactSource)throw new ArgumentException("Property not owned by the exact outer asset; nested instance overrides remain manual");
+                if(action=="override_inspect")
+                {
+                    identity["instance_id"]=go.GetInstanceID();identity["target_id"]=target.GetInstanceID();
+                    identity["property_path"]=property;identity["property_type"]=p.propertyType.ToString();identity["current_value"]=current;
+                    identity["apply_plan_token"]=applyToken;identity["revert_plan_token"]=revertToken;
+                    identity["domain"]=BridgeServer.Domain;identity["scene_token"]=BridgeServer.SceneToken;return identity;
+                }
+                if(a.Value<string>("plan_token")!=(action=="override_apply"?applyToken:revertToken))throw new InvalidOperationException("Require matching plan_token from override_inspect; property value or instance identity may have changed");
                 string backup=null;
                 if(action=="override_apply")
                 {
                     // Never choose a nested or variant base implicitly.
-                    if(PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go)!=path||PrefabUtility.GetCorrespondingObjectFromSourceAtPath(target,path)==null)
-                        throw new ArgumentException("Property not owned by exact outer asset; edit the appropriate source separately");
+                    if(!exactSource)throw new ArgumentException("Property not owned by exact outer asset");
                     if(EditorOps.DirtyAssets().Count>0||Lightmapping.isRunning)throw new InvalidOperationException("Save dirty assets and wait for bake");
                     backup=AssetWorkflow.Backup(path);
-                    PrefabUtility.ApplyPropertyOverride(p,path,InteractionMode.UserAction);
+                    AssetWorkflow.RequireRevision(a,path);
+                    try{PrefabUtility.ApplyPropertyOverride(p,path,InteractionMode.UserAction);}catch(Exception ex){throw new InvalidOperationException("Apply outcome uncertain; inspect source and instance before retry. Recovery: "+backup+". "+ex.GetBaseException().Message,ex);}
                 }
                 else PrefabUtility.RevertPropertyOverride(p,InteractionMode.UserAction);
                 so.Update();var after=so.FindProperty(property);
@@ -169,17 +216,21 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Run(string action,JObject a)
         {
             string path=EditorOps.AssetPath(a,"path",".prefab");var source=Source(path);
-            if(action=="overrides"||action=="override_apply"||action=="override_revert")return Override(action,a,path);
+            if(action=="overrides"||action=="override_inspect"||action=="override_apply"||action=="override_revert")return Override(action,a,path);
             var identity=AssetWorkflow.Identity(path);identity["prefab_type"]=PrefabUtility.GetPrefabAssetType(source).ToString();
             if(action=="asset_inspect")
             {
                 var all=source.GetComponentsInChildren<Transform>(true);int offset=Math.Max(0,a.Value<int?>("offset")??0);
                 identity["total"]=all.Length;identity["offset"]=offset;identity["hierarchy"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(t=>Row(source,t.gameObject)));return identity;
             }
-            if(action=="variant_create")
+            if(action=="variant_create"||action=="variant_preview")
             {
-                AssetWorkflow.Clean();AssetWorkflow.RequireRevision(a,path);
                 var dest=EditorOps.AssetPath(a,"destination",".prefab",true);
+                string token=AssetWorkflow.PlanToken("variant_create",path,dest,identity.Value<string>("guid"),identity.Value<string>("revision"));
+                if(action=="variant_preview"){identity["destination"]=dest;identity["plan_token"]=token;return identity;}
+                AssetWorkflow.Clean();AssetWorkflow.RequireRevision(a,path);
+                if(a.Value<string>("plan_token")!=token)throw new InvalidOperationException("Require reviewed variant_preview plan_token");
+                EditorOps.AssetPath(a,"destination",".prefab",true);
                 var scene=EditorSceneManager.NewPreviewScene();
                 try
                 {
@@ -203,7 +254,9 @@ namespace TimingPlanet.ProjectBridge
             {
                 if(action=="collider_audit")
                 {
-                    var all=root.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(root,t.gameObject),["skip_reason"]=ColliderSkip(root,t.gameObject,out _)}).Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
+                    var scanned=root.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(root,t.gameObject),["skip_reason"]=ColliderSkip(root,t.gameObject,out _)}).ToArray();
+                    var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
+                    identity["skipped_counts"]=new JObject(scanned.Where(x=>x["skip_reason"].Type!=JTokenType.Null).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
                     int offset=Math.Max(0,a.Value<int?>("offset")??0);
                     identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)));return identity;
                 }
@@ -212,13 +265,18 @@ namespace TimingPlanet.ProjectBridge
                 var changes=Edit(root,a,collider);identity["changes"]=changes;identity["plan_token"]=token;
                 if(preview){identity["saved"]=false;return identity;}
                 if(AssetWorkflow.Revision(path)!=revision)throw new InvalidOperationException("Asset changed during edit; no save attempted");
-                identity["backup_directory"]=AssetWorkflow.Backup(path);
-                var saved=PrefabUtility.SaveAsPrefabAsset(root,path,out bool success);
-                if(!success||saved==null)throw new InvalidOperationException("Prefab save outcome uncertain; inspect backup before retry");
-                var after=FileIds(saved);bool preserved=AssetDatabase.AssetPathToGUID(path)==identity.Value<string>("guid")&&existingIds.All(x=>after.TryGetValue(x.Key,out string id)&&id==x.Value);
-                identity["saved"]=true;identity["reference_ids_preserved"]=preserved;identity["new_revision"]=AssetWorkflow.Revision(path);
-                if(!preserved)identity["warning"]="Reference identity changed after save. Inspect recovery backup before further edits. No automatic rollback.";
-                return identity;
+                string backup=AssetWorkflow.Backup(path);identity["backup_directory"]=backup;
+                if(AssetWorkflow.Revision(path)!=revision)throw new InvalidOperationException("Asset changed during backup; no save attempted");
+                try
+                {
+                    var saved=PrefabUtility.SaveAsPrefabAsset(root,path,out bool success);
+                    if(!success||saved==null)throw new InvalidOperationException("Prefab save outcome uncertain; inspect backup before retry");
+                    var after=FileIds(saved);bool preserved=AssetDatabase.AssetPathToGUID(path)==identity.Value<string>("guid")&&DeveloperWorkflowPolicy.PreservesIdentities(existingIds,after);
+                    identity["saved"]=true;identity["reference_ids_preserved"]=preserved;identity["new_revision"]=AssetWorkflow.Revision(path);
+                    if(!preserved)identity["warning"]="Reference identity changed after save. Inspect recovery backup before further edits. No automatic rollback.";
+                    return identity;
+                }
+                catch(Exception ex){throw new InvalidOperationException("Prefab save or post-save inspection may have changed the asset; inspect before retry. Recovery: "+backup+". "+ex.GetBaseException().Message,ex);}
             }
             finally{PrefabUtility.UnloadPrefabContents(root);}
         }

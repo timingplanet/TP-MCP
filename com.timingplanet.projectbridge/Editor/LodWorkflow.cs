@@ -23,10 +23,10 @@ namespace TimingPlanet.ProjectBridge
                 if(!(token is JObject level)||level.Properties().Any(p=>!new[]{"transition_height","fade_width","renderers"}.Contains(p.Name)))throw new ArgumentException("Invalid LOD level object");
                 if(level["transition_height"]==null||(level["transition_height"].Type!=JTokenType.Float&&level["transition_height"].Type!=JTokenType.Integer))throw new ArgumentException("Numeric transition_height required");
                 float height=level.Value<float>("transition_height");
-                if(float.IsNaN(height)||height<0||height>1||height>=previous)throw new ArgumentException("LOD heights must strictly decrease within 0–1");previous=height;
+                
                 float width=level.Value<float?>("fade_width")??0;
                 if(level["fade_width"]!=null&&level["fade_width"].Type!=JTokenType.Float&&level["fade_width"].Type!=JTokenType.Integer)throw new ArgumentException("Numeric fade_width required");
-                if(float.IsNaN(width)||width<0||width>1)throw new ArgumentException("Fade width must be 0–1");
+                if(!DeveloperWorkflowPolicy.ValidLodLevel(height,previous,width))throw new ArgumentException("LOD heights must strictly decrease within 0–1; fade width must be 0–1");previous=height;
                 if(!(level["renderers"] is JArray refs)||refs.Count<1||refs.Count>128)throw new ArgumentException("Provide 1–128 renderers per LOD");
                 var renderers=refs.Select(resolve).ToArray();
                 foreach(var r in renderers)

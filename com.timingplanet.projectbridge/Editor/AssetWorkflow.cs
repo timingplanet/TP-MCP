@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -39,7 +40,24 @@ namespace TimingPlanet.ProjectBridge
             var dir=Path.Combine(Path.GetDirectoryName(Application.dataPath),"Library","ProjectBridge","AssetBackups",Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);File.Copy(path,Path.Combine(dir,Path.GetFileName(path)),false);
             File.Copy(path+".meta",Path.Combine(dir,Path.GetFileName(path)+".meta"),false);
+            // Recovery folder is self-describing even if a reload loses the RPC response.
+            File.WriteAllText(Path.Combine(dir,"recovery.json"),new JObject{["path"]=path,["guid"]=AssetDatabase.AssetPathToGUID(path),["revision"]=Revision(path),["created_utc"]=DateTime.UtcNow.ToString("o")}.ToString(Newtonsoft.Json.Formatting.Indented));
             return dir;
+        }
+        internal static string PlanToken(string action,string path,string dest,string guid,string revision)
+            =>DeveloperWorkflowPolicy.ReviewToken("asset-workflow-v1",action,path,dest,guid,revision);
+        static Dictionary<string,string> SubassetIds(string path)
+        {
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var obj in AssetDatabase.LoadAllAssetsAtPath(path).Where(x=>x!=null))
+            {
+                if(!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj,out string guid,out long local)||local==0||string.IsNullOrEmpty(guid))
+                    throw new InvalidOperationException("Cannot verify subasset identity at "+path);
+                var key=local.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                result.Add(key,guid+":"+obj.GetType().FullName);
+            }
+            if(result.Count==0)throw new InvalidOperationException("Asset has no verifiable loaded objects");
+            return result;
         }
         static string Existing(JObject a)
         {
@@ -76,7 +94,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 var candidates=AssetDatabase.GetAllAssetPaths().Where(p=>p.StartsWith("Assets/",StringComparison.Ordinal)&&p!=path&&!AssetDatabase.IsValidFolder(p)).OrderBy(p=>p,StringComparer.Ordinal).ToArray();
                 int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,100,200);
-                string fingerprint=UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(string.Join("\n",candidates)));
+                string fingerprint=DeveloperWorkflowPolicy.ReviewToken("reverse-v1",path,AssetDatabase.AssetPathToGUID(path),a.Value<bool?>("recursive")==true?"recursive":"direct",string.Join("\n",candidates));
                 if(offset>0&&a.Value<string>("scan_token")!=fingerprint)throw new InvalidOperationException("Candidate inventory changed; restart at offset 0");
                 var page=candidates.Skip(offset).Take(limit).ToArray();var refs=page.Where(p=>AssetDatabase.GetDependencies(p,a.Value<bool?>("recursive")==true).Contains(path)).ToArray();
                 return new JObject{["asset"]=Row(path),["scan_token"]=fingerprint,["candidate_total"]=candidates.Length,["scanned"]=page.Length,["next_offset"]=offset+page.Length,["complete"]=offset+page.Length>=candidates.Length,["references"]=new JArray(refs.Select(Row)),["note"]="This page only. Finish all pages for a saved Assets inventory scan. Not a transactional snapshot; dynamic references, dirty content and package dependents are excluded."};
@@ -95,17 +113,27 @@ namespace TimingPlanet.ProjectBridge
             if(action=="move_preview")
             {
                 string error=AssetDatabase.ValidateMoveAsset(path,dest);result["valid"]=string.IsNullOrEmpty(error);result["error"]=error;
-                result["note"]="Move preserves GUID; string/path-based runtime lookups may break. Duplicate creates a new GUID and does not deep-copy dependencies. Confirm exact revision and destination.";return result;
+                result["move_plan_token"]=PlanToken("move",path,dest,result.Value<string>("guid"),result.Value<string>("revision"));
+                result["duplicate_plan_token"]=PlanToken("duplicate",path,dest,result.Value<string>("guid"),result.Value<string>("revision"));
+                result["note"]="Move preserves GUID; string/path-based runtime lookups may break. Duplicate creates a new GUID and does not deep-copy dependencies. Supply the matching plan_token, exact revision and destination.";return result;
             }
             Clean();RequireRevision(a,path);
-            string guid=result.Value<string>("guid");
+            string guid=result.Value<string>("guid"),revision=result.Value<string>("revision");
+            if(a.Value<string>("plan_token")!=PlanToken(action,path,dest,guid,revision))
+                throw new InvalidOperationException("Require matching move_plan_token or duplicate_plan_token from move_preview as plan_token; destination or source may have changed");
+            var before=action=="move"?SubassetIds(path):null;
             string backup=Backup(path);result["backup_directory"]=backup;
+            RequireRevision(a,path);EditorOps.AssetPath(a,"destination",Path.GetExtension(path),true);
+            try
+            {
             if(action=="move")
             {
                 string error=AssetDatabase.ValidateMoveAsset(path,dest);if(!string.IsNullOrEmpty(error))throw new InvalidOperationException(error);
                 error=AssetDatabase.MoveAsset(path,dest);if(!string.IsNullOrEmpty(error))throw new InvalidOperationException(error);
                 if(AssetDatabase.AssetPathToGUID(dest)!=guid||AssetDatabase.GUIDToAssetPath(guid)!=dest)throw new InvalidOperationException("Move returned but GUID verification failed; inspect project and recovery copy. Do not retry blindly.");
                 result["moved"]=true;result["guid_preserved"]=true;
+                result["subasset_ids_preserved"]=DeveloperWorkflowPolicy.PreservesIdentities(before,SubassetIds(dest));
+                if(result.Value<bool>("subasset_ids_preserved")!=true)result["warning"]="Move completed but observed subasset identities differ; inspect backup and references before further edits.";
             }
             else if(action=="duplicate")
             {
@@ -114,6 +142,8 @@ namespace TimingPlanet.ProjectBridge
                 result["duplicated"]=true;result["new_guid"]=newGuid;
             }
             else throw new ArgumentException("Unknown asset workflow action");
+            }
+            catch(Exception ex){throw new InvalidOperationException("Asset operation may have changed project state; inspect source and destination before retry. Recovery: "+backup+". "+ex.GetBaseException().Message,ex);}
             result["note"]="Asset filesystem operation is not Unity Undo. Local backup retained in Library; external backups recommended.";
             return result;
         }
