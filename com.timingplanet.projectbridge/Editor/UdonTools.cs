@@ -38,6 +38,7 @@ namespace TimingPlanet.ProjectBridge
                 return new JObject { ["sdk_detected"] = VrchatTools.FindType("UdonSharp.UdonSharpBehaviour") != null, ["compiled_scripts"] = new JArray(paths), ["scene_behaviours"] = new JArray(ToolCatalog.Objects().SelectMany(go => go.GetComponents<Component>()).Where(c => c != null && c.GetType().Name == "UdonBehaviour").Take(300).Select(c => new JObject { ["id"] = c.GetInstanceID(), ["object_id"] = c.gameObject.GetInstanceID(), ["name"] = c.gameObject.name })) };
             }
             if(action=="jobs") return ScriptImports.List();
+            if(action=="cancel_job") return ScriptImports.Cancel(a);
             if(action=="templates") return UdonTemplates.Describe();
             string path = ToolCatalog.Required(a, "path");
             if (action == "status") return ScriptImports.Status(path);
@@ -56,7 +57,7 @@ namespace TimingPlanet.ProjectBridge
                 var backupRoot = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "ProjectBridgeBackups"); Directory.CreateDirectory(backupRoot); backup = Path.Combine(backupRoot, Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".bak"); File.WriteAllBytes(backup, old);
                 string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp"; try { File.WriteAllBytes(temp, data); if (Hash(File.ReadAllBytes(full)) != Hash(old)) throw new InvalidOperationException("Script changed during update"); File.Replace(temp, full, null); } finally { if (File.Exists(temp)) File.Delete(temp); }
             }
-            var result = ScriptImports.Enqueue(path); result["backup"] = backup == null ? JValue.CreateNull() : new JValue(backup); result["source_written"] = true; return result;
+            var result = ScriptImports.Enqueue(path,newSource:action=="create"); result["backup"] = backup == null ? JValue.CreateNull() : new JValue(backup); result["source_written"] = true; return result;
         }
     }
 }

@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.0.11";
+        internal const string Version = "1.0.12";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -100,6 +100,7 @@ namespace TimingPlanet.ProjectBridge
             snapshot["version"] = Version; snapshot["project_folder"] = ProjectFolder; snapshot["listener_port"] = Port; snapshot["heartbeat_utc"] = DateTime.UtcNow.ToString("o");
             snapshot["compiling"] = EditorApplication.isCompiling; snapshot["importing"] = EditorApplication.isUpdating;
             snapshot["pending"] = Volatile.Read(ref pending);
+            snapshot["script_imports"]=ScriptImports.Diagnostics();
             snapshot["playing_last_observed"] = EditorApplication.isPlaying;
             snapshot["changing_mode_last_observed"] = EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode;
             snapshot["queue_wait_ms"] = QueueWait.ToJson();
@@ -113,8 +114,9 @@ namespace TimingPlanet.ProjectBridge
         internal static bool Running { get { try { return listener != null && listener.IsListening; } catch (ObjectDisposedException) { return false; } } }
         internal static int Port { get => EditorPrefs.GetInt(Pref + "port", 8765); set => EditorPrefs.SetInt(Pref + "port", value); }
         internal static bool AutoStart { get => EditorPrefs.GetBool(Pref + "auto", true); set => EditorPrefs.SetBool(Pref + "auto", value); }
-        internal static bool AllowWrites { get => EditorPrefs.GetBool(Pref + "write", true); set { EditorPrefs.SetBool(Pref + "write", value); if (!value) AdvancedCode.Enabled = false; if (!value) BridgeExtensions.Enabled = false; } }
-        internal static bool AllowSourceWrites { get => EditorPrefs.GetBool(Pref + "source", false); set { EditorPrefs.SetBool(Pref + "source", value); if (!value) AdvancedCode.Enabled = false; if (!value) BridgeExtensions.Enabled = false; } }
+        internal static bool AllowWrites { get => EditorPrefs.GetBool(Pref + "write", true); set => EditorPrefs.SetBool(Pref + "write", value); }
+        internal static bool AllowSourceWrites { get => EditorPrefs.GetBool(Pref + "source", false); set => EditorPrefs.SetBool(Pref + "source", value); }
+        internal static bool AllowPackageChanges { get => EditorPrefs.GetBool(Pref + "packages",false); set => EditorPrefs.SetBool(Pref + "packages",value); }
         internal static bool AllowExistingProjectScripts { get => EditorPrefs.GetBool(Pref + "wide_source", false); set => EditorPrefs.SetBool(Pref + "wide_source", value); }
         internal static string Endpoint => "http://127.0.0.1:" + Port + "/mcp/" + token + "/";
         static BridgeServer()
@@ -127,7 +129,7 @@ namespace TimingPlanet.ProjectBridge
             UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
             UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (oldScene,newScene)=>InvalidateSceneToken();
             EditorApplication.update += Pump;
-            EditorWake.Initialize(() => { PumpDeferred(); DrainQueue("wake"); });
+            EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); DrainQueue("wake"); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += BeforeQuit;
             // Update is the durable startup/retry path; delayCall alone can fail or run too early.
@@ -255,7 +257,7 @@ namespace TimingPlanet.ProjectBridge
                 if (message["id"].Type != JTokenType.String && message["id"].Type != JTokenType.Integer) { Reply(c, 400, Rpc.Error(null, -32600, "Invalid request ID")); return; }
                 if (method == "initialize" || method == "ping") { Reply(c, 200, Rpc.Handle(message)); return; }
                 if (method == "tools/call" && message["params"] is JObject parameters && parameters["name"]?.Type == JTokenType.String && parameters.Value<string>("name") == "project" && parameters["arguments"] is JObject arguments && arguments.Count == 1 && arguments["action"]?.Type == JTokenType.String && arguments.Value<string>("action") == "health") { Reply(c, 200, Rpc.Health(message["id"])); return; }
-                if (Volatile.Read(ref busySnapshot) != 0) { Reply(c, 200, Rpc.Error(message["id"], -32000, "Editor compiling/importing; request not executed. Poll health or retry read-only status after idle.")); return; }
+                if (Volatile.Read(ref busySnapshot) != 0) { EditorWake.Request(); Reply(c, 200, Rpc.Error(message["id"], -32000, "Editor last observed compiling/importing; request not executed. Requested fresh main-thread wake. Poll project.health heartbeat and compilation/importing flags.")); return; }
                 if (Interlocked.Increment(ref pending) > 64) { Interlocked.Decrement(ref pending); Reply(c, 503, Rpc.Error(message["id"], -32000, "Editor queue full")); return; }
                 var work = new Work(message, epoch); Queue.Enqueue(work);
                 EditorWake.Request(); // event-driven; Pump on EditorApplication.update remains the fallback
@@ -284,6 +286,7 @@ namespace TimingPlanet.ProjectBridge
         private static void Pump()
         {
             TickServer();
+            DeveloperPackages.Tick();
             PumpDeferred();
             DrainQueue("update");
         }

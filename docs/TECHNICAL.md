@@ -59,3 +59,16 @@ ProBuilder defaults to collision and reports actual collider presence. Closed la
 GameObject reference resolution is restricted to a unique compatible component on the same live object; explicit IDs remain supported. Session receipts survive normal domain reload, are bounded, and can be listed without an operation ID. They do not persist request arguments or establish transactional completion. Undispatched queued script imports can be reawakened; dispatched jobs are not replayed.
 
 ClientSim teleportation requires confirmed writes and stable unpaused Play Mode, with exactly one active simulator and a verified local SDK player. The returned position is an immediate observation; inspect again after a frame and verify runtime effects. No scene asset is edited by this action.
+
+
+# TP-MCP 1.0.12 — Developer workflow and reliability
+
+- Script import jobs expose real pending counts, use a shared bridge domain, have bounded undispatched timeouts and explicit cancellation. New-source reconciliation requires matching bytes, a concrete imported class and successful later compilation across a domain change; updates still require their normal import/compile evidence.
+- Advanced editor code and installed-extension opt-ins persist per project until explicitly disabled. Parent scene/source permissions continue to gate use. Old compiled code jobs are not replayed.
+- Bakery light creation accepts exact scene paths or global IDs. Last bake receipt has a project-scoped fallback; interrupted bakes remain unknown and are not replayed.
+- Batch rejection identifies the zero-based offending index and action.
+- Native Unity package inventory and conservative official-registry version review/install/update/remove with explicit local permission, exact version, unchanged manifest/graph, compatibility checks and already-resolved exact dependencies. VPM inventory is read-only; use VCC for VPM changes. No arbitrary Git/URL installs or dependency auto-upgrades.
+- Public loaded API signature discovery, a limited catalog-fingerprint-checked fallback for stale client discovery, prefab root orientation evidence and additive parent-local yaw, and runtime position/movement assertions.
+- Editor busy errors request a fresh main-thread wake; inspect health and script import evidence before retrying.
+
+Validation: source checks, portable tests and packaging CI are separate from actual Unity/SDK interoperability. Full Unity qualification is required. Package compatibility depends on installed Unity registry metadata; missing evidence fails closed. This stateless HTTP bridge cannot push tool-list refresh notifications; reconnect/reopen the client for fresh discovery. Package changes and trusted editor execution can have non-Undoable effects; back up the project first.

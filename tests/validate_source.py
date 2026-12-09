@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.11'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.12'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==39  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==41  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -16,7 +16,7 @@ for f in files:
         elif char in ')]}': assert stack and stack.pop()=={')':'(',']':'[','}':'{'}[char], f
     assert not stack, f
 catalog=(pkg/'Editor/ToolCatalog.cs').read_text(encoding="utf-8")
-expected={'author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
+expected={'packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
 assert set(re.findall(r'Tool\("([a-z_]+)"',catalog))==expected
 assert set(re.findall(r'case "([a-z_]+)": return',catalog))>=expected
 server=(pkg/'Editor/BridgeServer.cs').read_text(encoding="utf-8")
@@ -77,9 +77,9 @@ for guard in ['AssemblyBuilderFlags.EditorAssembly','Library/ProjectBridge/CodeJ
     assert guard in advanced, guard
 assert advanced.index('job["state"] = "running";') < advanced.index('Assembly.Load(dll)') < advanced.index('method.Invoke(null,null)')
 assert advanced.count('method.Invoke(null,null)')==1
-assert 'if (!value) AdvancedCode.Enabled = false' in server
+assert 'EditorPrefs.SetBool(AccessKey,value)' in advanced and 'internal static bool Available => Enabled && BridgeServer.AllowWrites && BridgeServer.AllowSourceWrites' in advanced
 assert '"runtime_test","editor_code"' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
-assert 'Trusted C# execution (this domain)' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
+assert 'Trusted C# execution (persistent)' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 assert 'case "editor_code": return AdvancedCode.Run(action,a);' in catalog
 print('0.7.0 compile/execute separation, domain interruption, artifact hash, permission and batch source guards passed.')
 
@@ -88,7 +88,7 @@ for guard in ['TypeCache.GetMethodsWithAttribute<BridgeToolAttribute>()','^ext_[
     assert guard in registry,guard
 assert 'if (!IsBuiltIn(name)) return BridgeExtensions.Call(name, a);' in catalog
 assert '!ToolCatalog.IsBuiltIn(o.Value<string>("tool"))' in (pkg/'Editor/WorkflowOps.cs').read_text(encoding="utf-8")
-assert 'if (!value) BridgeExtensions.Enabled = false;' in server
+assert 'EditorPrefs.SetBool(AccessKey,value)' in registry and 'Enabled&&BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites' in registry
 assert 'method == "initialize" || method == "ping")' in server
 assert 'Copy setup diagnostics' in (pkg/'Editor/BridgeDashboard.cs').read_text(encoding="utf-8")
 assert manifest['vpmDependencies']=={}
@@ -356,8 +356,8 @@ assert 'using UnityEngine' not in guard and 'using UnityEditor' not in guard  # 
 for needle in ['IPAddress.IsLoopback(remote)','"127.0.0.1" + suffix','"localhost" + suffix','StringComparison.OrdinalIgnoreCase']:
     assert needle in guard, needle
 assert guard.index('IsLoopback') < guard.index('BrowserOrigin;') < guard.index('HostMismatch;')
-assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PumpDeferred(); DrainQueue("wake"); })' in server
-assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();')
+assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); DrainQueue("wake"); })' in server
+assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();',server.index('Queue.Enqueue(work);'))
 assert 'if (draining) return;' in server and 'finally { draining = false; }' in server
 assert server.count('Rpc.Handle(work.Message)') == 1  # one execution path shared by update and wake
 assert 'Interlocked.Increment(ref canceledBeforeStart)' in server and 'Interlocked.Increment(ref unknownAfterStart)' in server
@@ -512,6 +512,19 @@ for file, needles in {
     'ScriptImports.cs':['WakeQueued','rearmed_utc'],
     'Rpc.cs':['receiptQuery','Guid.NewGuid().ToString("N")'],
     'OperationJournal.cs':['Recent(string domain)']
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
+
+# 1.0.12 source contracts; real Unity integration tests remain required.
+for file, needles in {
+    'ScriptImports.cs':['new_source_compile_reconciled','import_queue_timeout','Cancel(JObject a)','original_domain','BridgeServer.Domain'],
+    'OptionalLightingOps.cs':['DurableKey','expected_job_id_required'],
+    'WorkflowOps.cs':['Batch call index','No calls executed.'],
+    'DeveloperPackages.cs':['Client.Search','Client.Add','Client.Remove','AllowPackageChanges','Protected','Snapshot()','ValidateDependencies','interrupted_unknown'],
+    'DeveloperApi.cs':['GetMembers(BindingFlags.Public','IsVisible','known_catalog_sha256'],
+    'RuntimeOps.cs':['min_distance','baseline','local_position'],
+    'EditorOps.cs':['source_root_rotation','Quaternion.AngleAxis(yaw.Value,Vector3.up)']
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)

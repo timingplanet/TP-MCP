@@ -15,6 +15,7 @@ namespace TimingPlanet.ProjectBridge
     internal static class OptionalLightingOps
     {
         const string Key = "TimingPlanet.ProjectBridge.BakeryJob.v1";
+        static string DurableKey=>"TimingPlanet.ProjectBridge."+Application.dataPath+".bakery_receipt";
         const string VolumePackage = "red.sim.lightvolumes";
         const BindingFlags StaticPublic = BindingFlags.Public | BindingFlags.Static;
         const BindingFlags InstancePublic = BindingFlags.Public | BindingFlags.Instance;
@@ -50,7 +51,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static OptionalLightingOps()
         {
-            try { job = JObject.Parse(SessionState.GetString(Key,"{}")); } catch { job = new JObject(); }
+            try { job = JObject.Parse(SessionState.GetString(Key,"{}")); if(job.Count==0)job=JObject.Parse(EditorPrefs.GetString(DurableKey,"{}")); } catch { job = new JObject(); }
             if (Pending) { job["state"]=job.Value<string>("state")=="queued"?"canceled_before_dispatch":"interrupted"; job["note"]="Domain changed; queued dispatch canceled, or active outcome unknown."; Save(); }
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += Unsubscribe;
@@ -64,7 +65,7 @@ namespace TimingPlanet.ProjectBridge
             if(Busy()!=false||Lightmapping.isRunning||EnvironmentOps.NativeBakePending)throw new InvalidOperationException("Lighting became busy; review not recorded");
             job["reviewed_state"]=job.Value<string>("state");End("reviewed_unknown","Local operator acknowledged inspection; outcome remains unverified.");
         }
-        static void Save() => SessionState.SetString(Key,job.ToString(Newtonsoft.Json.Formatting.None));
+        static void Save() { string data=job.ToString(Newtonsoft.Json.Formatting.None);SessionState.SetString(Key,data);EditorPrefs.SetString(DurableKey,data); }
         static Type RendererType() => VrchatTools.FindType("ftRenderLightmap");
         static Type ComponentType(string key)
         {
@@ -452,7 +453,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject Status()
         {
             Tick();var busy=Busy();
-            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["scene_token"]=BridgeServer.SceneToken,["note"]="No automatic cancellation or success inference. Completion is observation only. Bakery may reopen the scene; wait for terminal status and resolve paths before further edits."};
+            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["expected_job_id_required"]=job.Value<string>("state")!=null,["scene_token"]=BridgeServer.SceneToken,["note"]="No automatic cancellation or success inference. Completion is observation only. Bakery may reopen the scene; wait for terminal status and resolve paths before further edits."};
         }
         static JObject Start(JObject a)
         {

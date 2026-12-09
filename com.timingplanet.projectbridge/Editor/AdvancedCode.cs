@@ -25,7 +25,8 @@ namespace TimingPlanet.ProjectBridge
         private static readonly ConcurrentQueue<Completion> Completions = new ConcurrentQueue<Completion>();
         private static AssemblyBuilder builder;
         private static JObject jobs;
-        internal static bool Enabled { get; set; } // intentionally resets on reload
+        private static string AccessKey=>"TimingPlanet.ProjectBridge."+Application.dataPath+".trusted_code";
+        internal static bool Enabled { get=>EditorPrefs.GetBool(AccessKey,false); set=>EditorPrefs.SetBool(AccessKey,value); }
         internal static bool Available => Enabled && BridgeServer.AllowWrites && BridgeServer.AllowSourceWrites;
         private static string Stamp() => DateTime.UtcNow.ToString("o");
         private static string Clip(string text, int length) => text == null || text.Length <= length ? text : text.Substring(0,length) + " [truncated]";
@@ -44,7 +45,6 @@ namespace TimingPlanet.ProjectBridge
             }
             Save();
             EditorApplication.update += Pump;
-            AssemblyReloadEvents.beforeAssemblyReload += () => { Enabled = false; };
         }
         private static void Load()
         {
@@ -55,7 +55,7 @@ namespace TimingPlanet.ProjectBridge
         private static void RequireAccess()
         {
             ToolCatalog.Write();
-            if (!Available) throw new InvalidOperationException("Enable scene operations, source edits and trusted C# execution in TP-MCP Control Center > Permissions. Execution opt-in resets on domain reload.");
+            if (!Available) throw new InvalidOperationException("Enable scene operations, source edits and trusted C# execution in TP-MCP Control Center > Permissions. Execution opt-in persists until manually disabled; parent permissions still apply.");
         }
         private static string Folder(string id)
         {

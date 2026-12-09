@@ -26,13 +26,18 @@ namespace TimingPlanet.ProjectBridge
         private const int MaxProblems = 50;
         private static readonly Dictionary<string, Entry> Entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
         private static readonly List<string> Problems = new List<string>();
-        private static bool enabled;
+        private static string AccessKey=>"TimingPlanet.ProjectBridge."+UnityEngine.Application.dataPath+".trusted_extensions";
+        private static bool discovered;
+        private static void EnsureDiscovered()
+        {
+            if(!discovered && EditorPrefs.GetBool(AccessKey,false) && BridgeServer.AllowWrites && BridgeServer.AllowSourceWrites){discovered=true;Discover();}
+        }
         internal static bool Enabled
         {
-            get => enabled;
-            set { if (value == enabled) return; enabled = value; Entries.Clear(); Problems.Clear(); if (enabled) Discover(); }
+            get => EditorPrefs.GetBool(AccessKey,false);
+            set { EditorPrefs.SetBool(AccessKey,value); Entries.Clear(); Problems.Clear(); discovered=false; if(value)EnsureDiscovered(); }
         }
-        internal static bool Available => Enabled && BridgeServer.AllowWrites && BridgeServer.AllowSourceWrites;
+        internal static bool Available { get { bool allowed=Enabled&&BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites;if(allowed)EnsureDiscovered();return allowed; } }
         internal static int Count => Available ? Entries.Count : 0;
         internal static string[] Issues => Problems.ToArray();
         internal static string[] Names => Available ? Entries.Keys.OrderBy(x => x, StringComparer.Ordinal).ToArray() : Array.Empty<string>();

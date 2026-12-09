@@ -180,6 +180,21 @@ namespace TimingPlanet.ProjectBridge
             {
                 RequirePlay(false);
                 int id = ToolCatalog.RequiredId(a,"id"); string kind = ToolCatalog.Required(a,"kind"); JToken value; AnimatorStateInfo? state=null; string layerName=null;
+                if(kind=="position"||kind=="local_position"||kind=="moved")
+                {
+                    var tr=ToolCatalog.FindObject(id).transform;
+                    var pos=kind=="local_position"?tr.localPosition:tr.position;
+                    var answer=new JObject{["id"]=id,["kind"]=kind,["value"]=ToolCatalog.V(pos),["frame"]=Time.frameCount,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken};
+                    if(kind=="moved")
+                    {
+                        if(a["baseline"]==null||a.Value<string>("expected_domain")!=BridgeServer.Domain)throw new ArgumentException("moved requires baseline XYZ and current expected_domain from position observation");
+                        float min=a.Value<float?>("min_distance")??.01f;
+                        if(float.IsNaN(min)||float.IsInfinity(min)||min<=0)throw new ArgumentException("min_distance must be finite and positive");
+                        float distance=Vector3.Distance(pos,ToolCatalog.Vector(a["baseline"]));answer["distance_m"]=distance;answer["passed"]=distance>=min;
+                    }
+                    else if(a["expected"]!=null){float tolerance=a.Value<float?>("tolerance")??.01f;if(float.IsNaN(tolerance)||float.IsInfinity(tolerance)||tolerance<0)throw new ArgumentException("Invalid tolerance");answer["passed"]=Vector3.Distance(pos,ToolCatalog.Vector(a["expected"]))<=tolerance;}
+                    return answer;
+                }
                 if (kind == "active") value = new JValue(ToolCatalog.FindObject(id).activeInHierarchy);
                 else if (kind == "light_enabled") { var light = ToolCatalog.ResolveComponent<Light>(id); if (light == null) throw new ArgumentException("Light component ID required."); value = new JValue(light.enabled); }
                 else if (kind == "renderer_enabled") { var renderer = ClipOps.ResolveRenderer(id); if (renderer == null) throw new ArgumentException("Renderer component ID required."); value = new JValue(renderer.enabled); }
