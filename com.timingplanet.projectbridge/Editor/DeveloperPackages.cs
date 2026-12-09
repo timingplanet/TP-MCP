@@ -65,7 +65,7 @@ namespace TimingPlanet.ProjectBridge
         static void Permit(bool clean)
         {
             if(!BridgeServer.AllowPackageChanges||!BridgeServer.AllowWrites||!BridgeServer.AllowSourceWrites)throw new InvalidOperationException("Enable package changes, scene writes and source edits locally");
-            if(EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isPlaying||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending||OptionalLightingOps.BlocksWrites()||ScriptImports.HasPending)throw new InvalidOperationException("Wait for idle Edit Mode, imports and bakes");
+            if(EditorApplication.isPlayingOrWillChangePlaymode||EditorApplication.isPlaying||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending||OptionalLightingOps.BlocksWrites()||ScriptImports.HasPending||TestRunnerOps.Active||ScenarioOps.Active)throw new InvalidOperationException("Wait for idle Edit Mode, imports and bakes");
             if(clean&&Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path)))throw new InvalidOperationException("Save all open scenes before package changes");
         }
         static void AvailableForPlan()

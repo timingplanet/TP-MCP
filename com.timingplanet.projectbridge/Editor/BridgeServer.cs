@@ -130,7 +130,7 @@ namespace TimingPlanet.ProjectBridge
             UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
             UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (oldScene,newScene)=>InvalidateSceneToken();
             EditorApplication.update += Pump;
-            EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); DrainQueue("wake"); });
+            EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); ScenarioOps.Tick(); TestRunnerOps.Tick(); DrainQueue("wake"); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += BeforeQuit;
             // Update is the durable startup/retry path; delayCall alone can fail or run too early.
@@ -289,6 +289,7 @@ namespace TimingPlanet.ProjectBridge
             TickServer();
             DeveloperPackages.Tick();
             PumpDeferred();
+            ScenarioOps.Tick();TestRunnerOps.Tick();
             DrainQueue("update");
         }
         private static bool pumpingDeferred;
