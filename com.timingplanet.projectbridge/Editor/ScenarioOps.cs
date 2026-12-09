@@ -35,9 +35,12 @@ namespace TimingPlanet.ProjectBridge
         static JObject RuntimeArgs(JObject step)
         {
             var args=(JObject)((JObject)step["arguments"]).DeepClone();
-            string action=step.Value<string>("action");args["action"]=action=="wait_until"?"observe":action;
+            string action=step.Value<string>("action");args["action"]=action=="wait_until"?"observe":action=="interact"||action=="udon_event"?"send_event":action;
+            if(action=="interact")args["event"]="Interact";
+            if(action=="teleport_local_player"&&args["confirm"]==null)args["confirm"]=true;
             return args;
         }
+        static string StepTool(string action)=>action=="interact"||action=="udon_event"?"udon_behaviour":"runtime_test";
         static void ValidateStep(JObject step)
         {
             if(step==null||step.Properties().Any(p=>!new[]{"action","arguments","timeout_seconds"}.Contains(p.Name)))throw new ArgumentException("Each step requires action and arguments; optional timeout_seconds");
@@ -45,11 +48,13 @@ namespace TimingPlanet.ProjectBridge
             if(step["timeout_seconds"]!=null&&step["timeout_seconds"].Type!=JTokenType.Integer)throw new ArgumentException("timeout_seconds must be an integer");
             Seconds(step);
             string action=step.Value<string>("action");
-            if(!new[]{"teleport_local_player","click_button","observe","wait_until"}.Contains(action))throw new ArgumentException("Unsupported scenario step: "+action);
+            if(!new[]{"teleport_local_player","click_button","observe","wait_until","interact","udon_event"}.Contains(action))throw new ArgumentException("Unsupported scenario step: "+action);
             if(args["action"]!=null)throw new ArgumentException("Do not supply nested action");
-            ToolCatalog.ValidateBuiltInCall("runtime_test",RuntimeArgs(step));
+            if(action=="interact"&&args["event"]!=null)throw new ArgumentException("interact uses the standard Interact event; omit event");
+            ToolCatalog.ValidateBuiltInCall(StepTool(action),RuntimeArgs(step));
+            if(StepTool(action)=="udon_behaviour"){ToolCatalog.RequiredId(args,"id");if(action=="udon_event")ToolCatalog.Required(args,"event");if(args.Properties().Any(p=>p.Name!="id"&&p.Name!="event"))throw new ArgumentException("Udon scenario steps accept only id and event");}
             if((action=="observe"||action=="wait_until")&&args["expected"]==null&&args.Value<string>("kind")!="moved")throw new ArgumentException("Observation step must contain an assertion");
-            if(action=="teleport_local_player"&&args.Value<bool?>("confirm")!=true)throw new ArgumentException("Teleport step requires confirm=true");
+            if(action=="teleport_local_player"&&args["confirm"]!=null&&args.Value<bool?>("confirm")!=true)throw new ArgumentException("Teleport step cannot explicitly refuse confirmation");
         }
         internal static JObject Run(string action,JObject a)
         {
@@ -103,10 +108,11 @@ namespace TimingPlanet.ProjectBridge
                 else
                 {
                     if(action!="wait_until"){Job["dispatching_step"]=i;Save();}
-                    result=ToolCatalog.Call("runtime_test",RuntimeArgs(step)) as JObject;
+                    result=ToolCatalog.Call(StepTool(action),RuntimeArgs(step)) as JObject;
                     if(result==null)throw new InvalidOperationException("Unexpected runtime response");
                     bool assertion=action=="wait_until"||action=="observe";
                     passed=!assertion||result.Value<bool?>("passed")==true;
+                    if(StepTool(action)=="udon_behaviour")passed=result.Value<bool?>("dispatched")==true;
                     if(action=="teleport_local_player"){passed=result.Value<bool?>("verified")==true;if(!passed)return;}
                     if(action=="wait_until"&&!passed&&!ScriptImports.Expired(Job.Value<string>("step_started_utc"),DateTime.UtcNow,Seconds(step)))return;
                 }
