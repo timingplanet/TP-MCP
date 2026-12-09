@@ -1,4 +1,4 @@
-import pathlib,hashlib,json,subprocess
+import pathlib,hashlib,json,subprocess,re
 root=pathlib.Path('.')
 pkg=root/'com.timingplanet.projectbridge'
 ed=pkg/'Editor'
@@ -368,9 +368,9 @@ namespace TimingPlanet.ProjectBridge
 # Unity 2022.3 VersionsInfo.compatible is exposed in some editor versions; use public reflection fail closed if absent.
 rep(ed/'DeveloperPackages.cs','if(match.versions==null||match.versions.compatible==null||!match.versions.compatible.Contains(match.version))','var compatible=match.versions?.GetType().GetProperty("compatible")?.GetValue(match.versions,null) as string[];\n                    if(compatible==null||!compatible.Contains(match.version))')
 # Ensure state cannot report no pending if a request is still running after timeout; acknowledgement requires actual request terminal.
-rep(ed/'DeveloperPackages.cs','Permit(true);\n                if(Job.Value<string>("state")!="interrupted_unknown"','Permit(true);\n                if((add!=null&&!add.IsCompleted)||(remove!=null&&!remove.IsCompleted))throw new InvalidOperationException("UPM request still active; wait for completion");\n                add=null;remove=null;\n                if(Job.Value<string>("state")!="interrupted_unknown"')
+rep(ed/'DeveloperPackages.cs','Permit(true);\n                if(Job.Value<string>("state")!="interrupted_unknown"','Permit(true);\n                if((add!=null&&!add.IsCompleted)||(remove!=null&&!remove.IsCompleted))throw new InvalidOperationException("UPM request still active; wait for completion");\n                if(!EditorUtility.DisplayDialog("Review interrupted package change","Inspect Unity Package Manager, installed versions and Console first. Acknowledge unknown outcome? No request will be replayed.","Reviewed","Cancel"))throw new InvalidOperationException("Review canceled");\n                add=null;remove=null;\n                if(Job.Value<string>("state")!="interrupted_unknown"')
 # Ensure deferred work is reawakened while queued, otherwise an unfocused editor could stall.
-rep(ed/'DeveloperPackages.cs','string state=Job.Value<string>("state");\n                if(state=="searching"','string state=Job.Value<string>("state");\n                if(state=="queued"||state=="searching"||state=="dispatched")EditorWake.RequestDeferred();\n                if(state=="searching"')
+rep(ed/'DeveloperPackages.cs','string state=Job.Value<string>("state");\n                if(state=="searching"','string state=Job.Value<string>("state");\n                if(state=="queued"||state=="searching"||state=="dispatched")EditorWake.RequestDeferred();\n                if(state=="searching"&&ScriptImports.Expired(Job.Value<string>("requested_utc"),DateTime.UtcNow,120)&&search!=null&&!search.IsCompleted){return;}\n                if(state=="searching"')
 # Bridge wake callbacks run package pump too; main-thread reentrancy guard inside Tick.
 rep(ed/'DeveloperPackages.cs','internal static void Tick()\n        {\n            try','static bool ticking;\n        internal static void Tick()\n        {\n            if(ticking)return;ticking=true;\n            try')
 rep(ed/'DeveloperPackages.cs','catch(Exception e){Finish(Job.Value<string>("state")=="dispatched"?"interrupted_unknown":"failed",e.GetBaseException().Message);}','catch(Exception e){Finish(Job.Value<string>("state")=="dispatched"?"interrupted_unknown":"failed",e.GetBaseException().Message);}\n            finally{ticking=false;}')
@@ -381,7 +381,8 @@ p=ed/'ToolCatalog.cs'
 # Avoid using generic UPM package APIs for VPM graph; VPM is explicitly read-only.
 for name,guid in [('DeveloperApi.cs','29c6215365b3401b9c4283a2acf814cb'),('DeveloperPackages.cs','ed15171feb55414a83717f7e134f881d')]:
     template=(ed/'ScriptImports.cs.meta').read_text(encoding='utf-8')
-    add(ed/(name+'.meta'),re.sub(r'guid: [0-9a-f]{32}','guid: '+guid,template))
+    add(ed/(name+'.meta'),'\n'.join(line.rstrip() for line in re.sub(r'guid: [0-9a-f]{32}','guid: '+guid,template).splitlines())+'\n')
+# Regression policy checks for exact package names and API surfaces are source assertions below.
 # release metadata and public notes
 p=pkg/'package.json';rep(p,'"version": "1.0.11"','"version": "1.0.12"')
 p=root/'tools/archive-stamps.json';rep(p,'"1.0.11": "2026-12-08T00:50:00Z"','"1.0.11": "2026-12-08T00:50:00Z",\n  "1.0.12": "2026-12-09T00:20:00Z"')
