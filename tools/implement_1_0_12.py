@@ -409,6 +409,7 @@ rep(p,"assert 'if (!value) AdvancedCode.Enabled = false' in server","assert 'Edi
 rep(p,"assert 'if (!value) BridgeExtensions.Enabled = false;' in server","assert 'EditorPrefs.SetBool(AccessKey,value)' in registry and 'Enabled&&BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites' in registry")
 rep(p,"'Trusted C# execution (this domain)'","'Trusted C# execution (persistent)'")
 rep(p,"'EditorWake.Initialize(() => { PumpDeferred(); DrainQueue(\"wake\"); })'","'EditorWake.Initialize(() => { PublishHealth(); DeveloperPackages.Tick(); PumpDeferred(); DrainQueue(\"wake\"); })'")
+rep(p,"assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();')","assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();',server.index('Queue.Enqueue(work);'))")
 # Existing source guards preserve prior semantics except updated permission and wake contracts.
 add(p,load(p)+'''
 # 1.0.12 source contracts; real Unity integration tests remain required.
