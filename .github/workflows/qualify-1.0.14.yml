@@ -1,4 +1,4 @@
-name: Qualify hardened TP-MCP 1.0.14
+name: Qualify hardened TP-MCP 1.0.14 with native fixtures
 on:
   push:
     branches: [main]
