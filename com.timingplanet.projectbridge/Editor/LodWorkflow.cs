@@ -33,6 +33,8 @@ namespace TimingPlanet.ProjectBridge
                 {
                     if(r==null||(r.transform!=go.transform&&!r.transform.IsChildOf(go.transform))||!seen.Add(r))throw new ArgumentException("Renderer must belong to LOD root, and occur only once");
                     for(var t=r.transform;t!=go.transform;t=t.parent)if(t.GetComponent<LODGroup>()!=null)throw new ArgumentException("Renderer belongs to a nested LODGroup");
+                    for(var t=go.transform.parent;t!=null;t=t.parent)
+                        if(t.GetComponents<LODGroup>().Any(other=>other.GetLODs().Any(l=>(l.renderers??Array.Empty<Renderer>()).Contains(r))))throw new ArgumentException("Renderer already assigned to an ancestor LODGroup");
                 }
                 lods.Add(new LOD(height,renderers){fadeTransitionWidth=width});
             }
@@ -56,6 +58,7 @@ namespace TimingPlanet.ProjectBridge
             }
             ToolCatalog.Write();
             if(a.Value<bool?>("confirm")!=true||a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Require confirm=true and current domain and scene token");
+            if(UnityEditor.SceneManagement.EditorSceneManager.IsPreviewScene(go.scene)||ToolCatalog.IsNdmfPreviewScene(go.scene)||UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()!=null)throw new ArgumentException("Require a normal scene, not Prefab Mode or preview scene");
             if(PrefabUtility.IsPartOfPrefabInstance(go))throw new ArgumentException("Use isolated prefab asset editing for prefab instance LODs");
             return EditorOps.Atomic("Configure LODGroup",()=>{
                 var group=Configure(go,a,t=>{if(t.Type!=JTokenType.Integer)throw new ArgumentException("Renderer component ID required");return ToolCatalog.FindComponent(t.Value<int>()) as Renderer;},true);

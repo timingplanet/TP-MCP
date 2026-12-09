@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -22,12 +23,17 @@ namespace TimingPlanet.ProjectBridge
             if(Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path))||EditorOps.DirtyAssets().Count>0)
                 throw new InvalidOperationException("Save dirty scenes and assets explicitly before asset operations; no unrelated content was saved");
         }
+        static string FileHash(string path)
+        {
+            using(var stream=File.OpenRead(path))
+            using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+        }
         internal static string Revision(string path)
         {
             // Includes dependency state and raw file/meta hashes for reviewed mutations.
             if(!File.Exists(path)||!File.Exists(path+".meta"))throw new ArgumentException("Require an existing physical Assets file and metadata");
             if(new FileInfo(path).Length>268435456||new FileInfo(path+".meta").Length>1048576)throw new ArgumentException("Asset exceeds guarded revision size limit");
-            return UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(UdonTools.Hash(File.ReadAllBytes(path))+":"+UdonTools.Hash(File.ReadAllBytes(path+".meta"))+":"+AssetDatabase.GetAssetDependencyHash(path)));
+            return DeveloperWorkflowPolicy.ReviewToken("asset-revision-v2",FileHash(path),FileHash(path+".meta"),AssetDatabase.GetAssetDependencyHash(path).ToString());
         }
         internal static JObject Identity(string path)=>new JObject{["path"]=path,["guid"]=AssetDatabase.AssetPathToGUID(path),["revision"]=Revision(path)};
         internal static void RequireRevision(JObject a,string path)
@@ -38,10 +44,13 @@ namespace TimingPlanet.ProjectBridge
         internal static string Backup(string path)
         {
             var dir=Path.Combine(Path.GetDirectoryName(Application.dataPath),"Library","ProjectBridge","AssetBackups",Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);File.Copy(path,Path.Combine(dir,Path.GetFileName(path)),false);
-            File.Copy(path+".meta",Path.Combine(dir,Path.GetFileName(path)+".meta"),false);
+            string revision=Revision(path);
+            string backupFile=Path.Combine(dir,Path.GetFileName(path)),backupMeta=backupFile+".meta";
+            Directory.CreateDirectory(dir);File.Copy(path,backupFile,false);File.Copy(path+".meta",backupMeta,false);
+            if(FileHash(backupFile)!=FileHash(path)||FileHash(backupMeta)!=FileHash(path+".meta")||Revision(path)!=revision)
+                throw new InvalidOperationException("Recovery copy could not be verified; no mutation attempted. Inspect "+dir);
             // Recovery folder is self-describing even if a reload loses the RPC response.
-            File.WriteAllText(Path.Combine(dir,"recovery.json"),new JObject{["path"]=path,["guid"]=AssetDatabase.AssetPathToGUID(path),["revision"]=Revision(path),["created_utc"]=DateTime.UtcNow.ToString("o")}.ToString(Newtonsoft.Json.Formatting.Indented));
+            File.WriteAllText(Path.Combine(dir,"recovery.json"),new JObject{["path"]=path,["guid"]=AssetDatabase.AssetPathToGUID(path),["revision"]=revision,["created_utc"]=DateTime.UtcNow.ToString("o")}.ToString(Newtonsoft.Json.Formatting.Indented));
             return dir;
         }
         internal static string PlanToken(string action,string path,string dest,string guid,string revision)

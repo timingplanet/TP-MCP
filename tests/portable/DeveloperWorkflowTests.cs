@@ -35,6 +35,66 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual(expected,DeveloperWorkflowPolicy.FallbackAllowed(tool));
         }
 
+        [Test]
+        public void ReviewedTokenChangesWithOperationDestinationAndRevision()
+        {
+            string Token(string action,string destination,string revision)=>DeveloperWorkflowPolicy.ReviewToken("asset-workflow-v1",action,"Assets/A.mat",destination,"guid",revision);
+            string expected=Token("move","Assets/B.mat","rev");
+            Assert.AreEqual(64,expected.Length);
+            Assert.AreEqual(expected,Token("move","Assets/B.mat","rev"));
+            Assert.AreNotEqual(expected,Token("duplicate","Assets/B.mat","rev"));
+            Assert.AreNotEqual(expected,Token("move","Assets/C.mat","rev"));
+            Assert.AreNotEqual(expected,Token("move","Assets/B.mat","new"));
+        }
+        [Test]
+        public void ReviewTokenDoesNotConflateBoundariesOrNullValues()
+        {
+            Assert.AreNotEqual(DeveloperWorkflowPolicy.ReviewToken("a:b","c"),DeveloperWorkflowPolicy.ReviewToken("a","b:c"));
+            Assert.AreNotEqual(DeveloperWorkflowPolicy.ReviewToken("x",null),DeveloperWorkflowPolicy.ReviewToken("x",""));
+            Assert.AreNotEqual(DeveloperWorkflowPolicy.ReviewToken("x"),DeveloperWorkflowPolicy.ReviewToken("x",""));
+        }
+        [Test]
+        public void IdentityCheckRejectsMissingOrReassignedExistingFileIds()
+        {
+            var before=new System.Collections.Generic.Dictionary<string,string>{{"Root","g:1"},{"Child","g:2"}};
+            var after=new System.Collections.Generic.Dictionary<string,string>(before){{"NewCollider","g:3"}};
+            Assert.IsTrue(DeveloperWorkflowPolicy.PreservesIdentities(before,after));
+            after["Child"]="g:4";Assert.IsFalse(DeveloperWorkflowPolicy.PreservesIdentities(before,after));
+            after.Remove("Child");Assert.IsFalse(DeveloperWorkflowPolicy.PreservesIdentities(before,after));
+            Assert.IsFalse(DeveloperWorkflowPolicy.PreservesIdentities(new System.Collections.Generic.Dictionary<string,string>(),after));
+        }
+        [TestCase(1f,1.00001f,0f,true)]
+        [TestCase(.5f,1f,1f,true)]
+        [TestCase(0f,.1f,0f,true)]
+        [TestCase(.5f,.5f,0f,false)]
+        [TestCase(.6f,.5f,0f,false)]
+        [TestCase(-.1f,1f,0f,false)]
+        [TestCase(1.1f,2f,0f,false)]
+        [TestCase(.5f,1f,-.01f,false)]
+        [TestCase(.5f,1f,1.01f,false)]
+        [TestCase(float.NaN,1f,0f,false)]
+        [TestCase(.5f,1f,float.PositiveInfinity,false)]
+        public void LodPolicyValidatesStrictOrderAndFiniteRanges(float height,float previous,float width,bool expected)
+        {
+            Assert.AreEqual(expected,DeveloperWorkflowPolicy.ValidLodLevel(height,previous,width));
+        }
+        [TestCase("m_LocalPosition",true)]
+        [TestCase("m_Enabled",true)]
+        [TestCase("intensity",true)]
+        [TestCase("m_Name",false)]
+        [TestCase("m_Script",false)]
+        [TestCase("m_Father",false)]
+        [TestCase("m_PrefabInstance",false)]
+        [TestCase("m_CorrespondingSourceObject",false)]
+        [TestCase("m_Children.Array.data[0]",false)]
+        [TestCase("items.Array.data[1].value",false)]
+        [TestCase("items.Array",false)]
+        [TestCase(null,false)]
+        public void OverridePathRejectsStructuralOrArrayProperties(string path,bool expected)
+        {
+            Assert.AreEqual(expected,DeveloperWorkflowPolicy.AllowedOverridePath(path));
+        }
+
         [TestCase(true,"https://packages.unity.com",true)]
         [TestCase(false,"https://packages.unity.com",false)]
         [TestCase(true,"http://packages.unity.com",false)]

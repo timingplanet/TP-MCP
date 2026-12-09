@@ -64,6 +64,50 @@ namespace TimingPlanet.ProjectBridge
             }
             return map;
         }
+        // Check observable serialized component object references, not arbitrary script state.
+        // Structural links are covered separately by identity verification; preview scene handles
+        // and Unity prefab bookkeeping are not comparable to persisted asset objects.
+        internal static Dictionary<string,string> ReferenceSnapshot(GameObject root)
+        {
+            var map=new Dictionary<string,string>(StringComparer.Ordinal);int visited=0;
+            foreach(var t in root.GetComponentsInChildren<Transform>(true))
+            foreach(var c in t.GetComponents<Component>().Where(x=>x!=null))
+            {
+                using(var so=new SerializedObject(c))
+                {
+                    var p=so.GetIterator();
+                    while(p.Next(true))
+                    {
+                        if(++visited>200000)throw new InvalidOperationException("Prefab serialized reference inspection exceeds bound");
+                        if(p.propertyType!=SerializedPropertyType.ObjectReference)continue;
+                        string prop=p.propertyPath;
+                        if(prop=="m_GameObject"||prop=="m_Father"||prop.StartsWith("m_Children.",StringComparison.Ordinal)||
+                           prop=="m_CorrespondingSourceObject"||prop=="m_PrefabInstance"||prop=="m_PrefabAsset")continue;
+                        var obj=p.objectReferenceValue;string value;
+                        if(obj==null)
+                        {
+                            if(p.objectReferenceInstanceIDValue!=0)throw new InvalidOperationException("Unresolved reference: "+Key(root,c)+" / "+prop);
+                            value="null";
+                        }
+                        else
+                        {
+                            var go=obj as GameObject??(obj as Component)?.gameObject;
+                            if(go!=null&&(go==root||go.transform.IsChildOf(root.transform)))value="internal:"+Key(root,obj);
+                            else
+                            {
+                                if(!EditorUtility.IsPersistent(obj)||!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj,out string guid,out long local)||string.IsNullOrEmpty(guid)||local==0)
+                                    throw new InvalidOperationException("Unverifiable external reference: "+Key(root,c)+" / "+prop);
+                                value="external:"+guid+":"+local;
+                            }
+                        }
+                        map.Add(Key(root,c)+"|"+prop,value);
+                    }
+                }
+            }
+            return map;
+        }
+        internal static bool SameReferences(IReadOnlyDictionary<string,string> expected,IReadOnlyDictionary<string,string> observed)
+            =>expected.Count==observed.Count&&(expected.Count==0||DeveloperWorkflowPolicy.PreservesIdentities(expected,observed));
         static JObject Row(GameObject root,GameObject go)
         {
             return new JObject{["object_path"]=Relative(root,go),["active"]=go.activeSelf,["local_position"]=ToolCatalog.V(go.transform.localPosition),["local_rotation"]=ToolCatalog.V(go.transform.localEulerAngles),["local_scale"]=ToolCatalog.V(go.transform.localScale),["components"]=new JArray(go.GetComponents<Component>().Select(c=>c==null?"<missing>":c.GetType().FullName)),["nested_prefab_root"]=go!=root&&PrefabUtility.IsAnyPrefabInstanceRoot(go),["source_prefab"]=PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go),["lod_group"]=go.GetComponent<LODGroup>() is LODGroup lod?LodWorkflow.Inspect(lod,r=>r.gameObject==root||r.transform.IsChildOf(root.transform)?new JValue(Relative(root,r.gameObject)):JValue.CreateNull()):null};
@@ -248,10 +292,12 @@ namespace TimingPlanet.ProjectBridge
             if(!preview)AssetWorkflow.RequireRevision(a,path);
             CheckNames(source);
             var existingIds=FileIds(source);
+            var originalReferences=ReferenceSnapshot(source);
             string revision=identity.Value<string>("revision");
             var root=PrefabUtility.LoadPrefabContents(path);
             try
             {
+                if(!SameReferences(originalReferences,ReferenceSnapshot(root)))throw new InvalidOperationException("Loaded prefab references differ from the source; no save attempted");
                 if(action=="collider_audit")
                 {
                     var scanned=root.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(root,t.gameObject),["skip_reason"]=ColliderSkip(root,t.gameObject,out _)}).ToArray();
@@ -262,7 +308,7 @@ namespace TimingPlanet.ProjectBridge
                 }
                 string token=Plan(a,revision,collider?"collider":"edit");
                 if(!preview&&!collider&&a.Value<string>("plan_token")!=token)throw new ArgumentException("Reviewed edit plan_token required");
-                var changes=Edit(root,a,collider);identity["changes"]=changes;identity["plan_token"]=token;
+                var changes=Edit(root,a,collider);CheckNames(root);var expectedReferences=ReferenceSnapshot(root);identity["changes"]=changes;identity["plan_token"]=token;identity["reference_count_checked"]=expectedReferences.Count;
                 if(preview){identity["saved"]=false;return identity;}
                 if(AssetWorkflow.Revision(path)!=revision)throw new InvalidOperationException("Asset changed during edit; no save attempted");
                 string backup=AssetWorkflow.Backup(path);identity["backup_directory"]=backup;
@@ -272,8 +318,9 @@ namespace TimingPlanet.ProjectBridge
                     var saved=PrefabUtility.SaveAsPrefabAsset(root,path,out bool success);
                     if(!success||saved==null)throw new InvalidOperationException("Prefab save outcome uncertain; inspect backup before retry");
                     var after=FileIds(saved);bool preserved=AssetDatabase.AssetPathToGUID(path)==identity.Value<string>("guid")&&DeveloperWorkflowPolicy.PreservesIdentities(existingIds,after);
-                    identity["saved"]=true;identity["reference_ids_preserved"]=preserved;identity["new_revision"]=AssetWorkflow.Revision(path);
-                    if(!preserved)identity["warning"]="Reference identity changed after save. Inspect recovery backup before further edits. No automatic rollback.";
+                    bool references=SameReferences(expectedReferences,ReferenceSnapshot(saved));
+                    identity["saved"]=true;identity["reference_ids_preserved"]=preserved;identity["serialized_references_match"]=references;identity["new_revision"]=AssetWorkflow.Revision(path);
+                    if(!preserved||!references)identity["warning"]="Reference identity or observed serialized references differ after save. Inspect recovery backup before further edits. No automatic rollback.";
                     return identity;
                 }
                 catch(Exception ex){throw new InvalidOperationException("Prefab save or post-save inspection may have changed the asset; inspect before retry. Recovery: "+backup+". "+ex.GetBaseException().Message,ex);}
