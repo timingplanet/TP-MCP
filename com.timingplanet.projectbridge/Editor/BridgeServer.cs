@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.0.12";
+        internal const string Version = "1.0.13";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -101,6 +101,7 @@ namespace TimingPlanet.ProjectBridge
             snapshot["compiling"] = EditorApplication.isCompiling; snapshot["importing"] = EditorApplication.isUpdating;
             snapshot["pending"] = Volatile.Read(ref pending);
             snapshot["script_imports"]=ScriptImports.Diagnostics();
+            snapshot["deferred_pump"]=new JObject{["last_attempt_utc"]=lastDeferredUtc,["last_blocker"]=lastDeferredBlocker,["attempts"]=deferredAttempts,["cursor"]=deferredCursor};
             snapshot["playing_last_observed"] = EditorApplication.isPlaying;
             snapshot["changing_mode_last_observed"] = EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode;
             snapshot["queue_wait_ms"] = QueueWait.ToJson();
@@ -291,17 +292,21 @@ namespace TimingPlanet.ProjectBridge
             DrainQueue("update");
         }
         private static bool pumpingDeferred;
-        private static int deferredCursor;
+        private static int deferredCursor,deferredAttempts;
+        private static string lastDeferredUtc,lastDeferredBlocker;
         private static void PumpDeferred()
         {
             if (shuttingDown || draining || pumpingDeferred) return;
+            ScriptImports.Sweep();
             pumpingDeferred = true;
             try
             {
                 if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump && !OptionalLightingOps.NeedsPump) return;
                 EditorWake.RequestDeferred();
                 EditorApplication.QueuePlayerLoopUpdate();
-                if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || PlayTransitions.Pending) return;
+                deferredAttempts++;lastDeferredUtc=DateTime.UtcNow.ToString("o");
+                lastDeferredBlocker=EditorApplication.isCompiling?"compiling":EditorApplication.isUpdating?"importing":EditorApplication.isPlayingOrWillChangePlaymode?"play_mode":PlayTransitions.Pending?"play_transition":null;
+                if(lastDeferredBlocker!=null)return;
                 // One deferred operation at a time, outside RPC dispatch. Recheck on the next wake.
                 for(int i=0;i<4;i++)
                 {

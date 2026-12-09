@@ -29,11 +29,11 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Fallback(JObject a)
         {
             string name=ToolCatalog.Required(a,"tool");
-            if(name!="packages"&&name!="api")throw new ArgumentException("Fallback is limited to packages and api");
+            if(!ToolCatalog.IsBuiltIn(name)||!DeveloperWorkflowPolicy.FallbackAllowed(name))throw new ArgumentException("Fallback supports built-in tools except project, batch and editor_code; extensions use extension_call.");
             if(a.Value<bool?>("confirm")!=true||!(a["arguments"] is JObject args))throw new ArgumentException("confirm=true and arguments required");
             var current=UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(ToolCatalog.Describe().ToString(Newtonsoft.Json.Formatting.None)));
             if(a.Value<string>("known_catalog_sha256")!=current)throw new InvalidOperationException("Catalog changed; inspect project.schema before calling");
-            return (JObject)ToolCatalog.Call(name,args);
+            return new JObject{["tool"]=name,["result"]=ToolCatalog.Call(name,args)};
         }
     }
 }

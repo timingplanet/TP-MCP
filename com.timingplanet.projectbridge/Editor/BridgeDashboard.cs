@@ -515,7 +515,16 @@ namespace TimingPlanet.ProjectBridge
         }
         private void RenderActivity(JObject data)
         {
-            live.Clear();var c=Card(live,"Recent calls");var calls=(JArray)data["calls"];if(calls.Count==0)Text(c,"No calls recorded yet.",true);
+            live.Clear();var c=Card(live,"Script import queue");
+            var records=ScriptImports.LocalRecords();Text(c,records.Count+" tracked records. Canceling never deletes source or program assets.",true);
+            foreach(var record in records.Reverse().Take(24))
+            {
+                string path=record.Value<string>("path");var job=record["job"];string id=job.Value<string>("job_id"),state=job.Value<string>("state");
+                Text(c,path+" / "+state,true);
+                if(state=="queued")c.Add(ButtonOf("Cancel queued import",()=>{if(EditorUtility.DisplayDialog("Cancel queued import?",path,"Cancel job","Keep")){ScriptImports.CancelLocally(path,id);Notify("Queued import canceled.");Tick();}}));
+                else if(new[]{"upgrade_retired","upgrade_interrupted","queue_expired","import_interrupted","canceled","failed"}.Contains(state))c.Add(ButtonOf("Reimport current source",()=>{if(EditorUtility.DisplayDialog("Reimport source?",path+"\nThis can cause compilation. No source will be overwritten.","Reimport","Cancel")){ScriptImports.RetryLocally(path,id);Notify("Reimport requested.");Tick();}}));
+            }
+            c=Card(live,"Recent calls");var calls=(JArray)data["calls"];if(calls.Count==0)Text(c,"No calls recorded yet.",true);
             foreach(var item in calls){var row=Row();var mark=LabelOf(item.Value<bool>("ok")?"OK":"ERROR",10,item.Value<bool>("ok")?good:bad,true);mark.style.minWidth=44;row.Add(mark);var l=LabelOf(item.Value<string>("tool")+" / "+item.Value<string>("action"),12,ink);l.style.flexGrow=1;row.Add(l);row.Add(LabelOf(item.Value<long>("ms")+" ms",10,muted));c.Add(row);Text(c,item.Value<string>("utc"),true);}
             c=Card(live,"Server lifecycle");foreach(var item in (data["recovery"]?["events"] as JArray??new JArray()).Reverse().Take(16))Text(c,item.Value<string>("state")+"  "+item.Value<string>("utc")+"\n"+item.Value<string>("detail"));
             c=Card(live,"Compilation");var compile=data["compile"];Text(c,compile.Value<string>("state")??"Unknown");foreach(var d in (compile["diagnostics"] as JArray??new JArray()).Take(20))Text(c,d.Value<string>("type")+": "+d.Value<string>("message"));

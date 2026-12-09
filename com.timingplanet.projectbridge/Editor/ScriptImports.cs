@@ -15,13 +15,37 @@ namespace TimingPlanet.ProjectBridge
         private static JObject records;
         private static bool pending;
         private static double nextAssetCheck;
+        private static double nextSweep;
+        private static int pumpAttempts, dispatches;
+        private static string lastPumpUtc,lastDispatchUtc,lastBlocker;
+        internal static void Sweep(bool force=false)
+        {
+            // Receipt maintenance does not import assets or dispatch work.
+            if(!force&&EditorApplication.timeSinceStartup<nextSweep)return;
+            nextSweep=EditorApplication.timeSinceStartup+.5;
+            var jobs=Load();bool changed=false;
+            foreach(var prop in jobs.Properties())
+            {
+                if(!(prop.Value is JObject job))continue;
+                string state=job.Value<string>("state");
+                var retired=DeveloperWorkflowPolicy.RetireImportState(state,job.Value<int?>("queue_schema")??0,
+                    !string.IsNullOrEmpty(job.Value<string>("dispatch_utc")),job.Value<string>("domain")==Domain,
+                    job.Value<string>("requested_utc"),job.Value<string>("asset_wait_utc"),DateTime.UtcNow);
+                if(retired==null)continue;
+                job["previous_state"]=state;job["state"]=retired;job["finished_utc"]=Stamp();
+                job["note"]="Record retired without replay. Source and program assets unchanged. Inspect status and explicitly reimport if necessary.";changed=true;
+            }
+            if(changed)Save(jobs);
+            pending=jobs.Properties().Any(p=>new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state")));
+        }
         static ScriptImports()
         {
+            Sweep(true);
             var jobs=Load();bool changed=false;
             foreach(var property in jobs.Properties())
             {
                 var job=(JObject)property.Value;
-                if(job.Value<string>("state")=="queued"&&job.Value<string>("domain")!=Domain)
+                if(job.Value<string>("state")=="queued"&&job.Value<int?>("queue_schema")==DeveloperWorkflowPolicy.ImportQueueSchema&&job.Value<string>("domain")!=Domain)
                 {
                     job["original_domain"]=job["original_domain"]??job["domain"]?.DeepClone();job["domain"]=Domain;job["rearmed_utc"]=Stamp();changed=true;
                 }
@@ -33,9 +57,27 @@ namespace TimingPlanet.ProjectBridge
         private static JObject Load() { if (records != null) return records; try { return records = JObject.Parse(SessionState.GetString(Key, "{}")); } catch { return records = new JObject(); } }
         private static void Save(JObject jobs) => SessionState.SetString(Key, jobs.ToString(Newtonsoft.Json.Formatting.None));
         private static string Stamp() => DateTime.UtcNow.ToString("o");
-        internal static JObject List()=>new JObject{["jobs"]=new JArray(Load().Properties().Select(p=>Status(p.Name)))};
+        internal static JObject List(){Sweep(true);return new JObject{["jobs"]=new JArray(Load().Properties().Select(p=>SafeStatus(p.Name)))};}
+        static JObject SafeStatus(string path){try{return Status(path);}catch(Exception e){return new JObject{["path"]=path,["status"]="inspection_failed",["job"]=Load()[path]?.DeepClone(),["error"]=e.GetBaseException().Message};}}
+        internal static JArray LocalRecords(){Sweep(true);return new JArray(Load().Properties().Select(p=>new JObject{["path"]=p.Name,["job"]=p.Value.DeepClone()}));}
+        internal static void CancelLocally(string path,string jobId)
+        {
+            var jobs=Load();var job=jobs[path] as JObject;
+            if(job==null||job.Value<string>("job_id")!=jobId||job.Value<string>("state")!="queued"||job["dispatch_utc"]!=null)
+                throw new InvalidOperationException("Only an exact undispatched queued job can be canceled");
+            job["state"]="canceled";job["finished_utc"]=Stamp();Save(jobs);Sweep(true);
+        }
+        internal static JObject RetryLocally(string path,string jobId)
+        {
+            ToolCatalog.Write();if(!BridgeServer.AllowSourceWrites)throw new InvalidOperationException("Enable source writes first");
+            var record=Load()[path] as JObject;
+            if(record==null||record.Value<string>("job_id")!=jobId)throw new InvalidOperationException("Record changed; refresh queue");
+            if(new[]{"queued","importing","awaiting_asset"}.Contains(record.Value<string>("state")))throw new InvalidOperationException("Cancel undispatched work or inspect active import first");
+            return Enqueue(path,true);
+        }
         internal static JObject Enqueue(string path, bool explicitRetry = false, bool newSource = false)
         {
+            Sweep(true);
             var full = UdonTools.Resolve(path, true);
             if (!File.Exists(full) || new FileInfo(full).Length > 524288) throw new ArgumentException("Missing or oversized script");
             var jobs = Load();
@@ -51,7 +93,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 string state=prior.Value<string>("state");
                 bool otherDomain=prior.Value<string>("domain")!=Domain;
-                newSource=newSource||prior.Value<bool?>("new_source")==true;
+                newSource=newSource||(prior.Value<bool?>("new_source")==true&&prior.Value<int?>("queue_schema")==DeveloperWorkflowPolicy.ImportQueueSchema);
                 bool stale=Expired(prior.Value<string>("requested_utc"),DateTime.UtcNow,30);
                 if (state=="queued" && !(explicitRetry && (otherDomain||stale)))
                 {
@@ -64,21 +106,19 @@ namespace TimingPlanet.ProjectBridge
                 if (state=="importing" && !otherDomain) return Status(path);
                 if (state=="compile_requested" && !otherDomain && !Expired(prior.Value<string>("compile_requested_utc"),DateTime.UtcNow,60) && Status(path).Value<string>("status")!="compilation_errors") return Status(path);
             }
-            jobs[path] = new JObject { ["job_id"] = Guid.NewGuid().ToString("N"), ["state"] = "queued", ["requested_utc"] = Stamp(), ["domain"] = Domain, ["original_domain"]=Domain, ["new_source"]=newSource, ["sha256"] = hash };
+            jobs[path] = new JObject { ["job_id"] = Guid.NewGuid().ToString("N"), ["queue_schema"]=DeveloperWorkflowPolicy.ImportQueueSchema, ["state"] = "queued", ["requested_utc"] = Stamp(), ["domain"] = Domain, ["original_domain"]=Domain, ["new_source"]=newSource, ["sha256"] = hash };
             Save(jobs); pending = true; EditorWake.RequestDeferred();
             return Status(path);
         }
         internal static bool Expired(string timestamp, DateTime now, double seconds) => !DateTime.TryParse(timestamp,out var since) || (now-since.ToUniversalTime()).TotalSeconds>=seconds;
-        internal static bool HasPending => Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload"}.Contains(Status(p.Name).Value<string>("status")));
+        internal static bool HasPending { get { Sweep();return Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload","inspection_failed"}.Contains(SafeStatus(p.Name).Value<string>("status"))); } }
         internal static bool NeedsPump => pending || Load().Properties().Any(p=>new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state")));
-        internal static JObject Diagnostics()=>new JObject{["queued"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="queued"),["awaiting_asset"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="awaiting_asset"),["pump_pending"]=NeedsPump,["domain"]=Domain};
+        internal static JObject Diagnostics(){Sweep();return new JObject{["queued"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="queued"),["awaiting_asset"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="awaiting_asset"),["pump_pending"]=NeedsPump,["domain"]=Domain,["pump_attempts"]=pumpAttempts,["dispatches"]=dispatches,["last_pump_utc"]=lastPumpUtc,["last_dispatch_utc"]=lastDispatchUtc,["last_blocker"]=lastBlocker,["retired"]=Load().Properties().Count(p=>new[]{"upgrade_retired","upgrade_interrupted","queue_expired","import_interrupted"}.Contains(p.Value.Value<string>("state")))};}
         internal static JObject Cancel(JObject a)
         {
-            ToolCatalog.Write();if(!BridgeServer.AllowSourceWrites||a.Value<bool?>("confirm")!=true)throw new InvalidOperationException("Source permission and confirm=true required");
+            if(!BridgeServer.AllowWrites||!BridgeServer.AllowSourceWrites||a.Value<bool?>("confirm")!=true)throw new InvalidOperationException("Source permission and confirm=true required");
             string path=ToolCatalog.Required(a,"path");UdonTools.Resolve(path,true);
-            var jobs=Load();var job=jobs[path] as JObject;
-            if(job==null||job.Value<string>("job_id")!=ToolCatalog.Required(a,"job_id")||job.Value<string>("state")!="queued")throw new InvalidOperationException("Only the exact undispatched queued job can be canceled; inspect jobs first");
-            job["state"]="canceled";job["finished_utc"]=Stamp();Save(jobs);return Status(path);
+            CancelLocally(path,ToolCatalog.Required(a,"job_id"));return Status(path);
         }
         internal static void WakeQueued(string path)
         {
@@ -89,7 +129,11 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static void Pump()
         {
-            if (!NeedsPump || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || DeveloperPackages.BlocksWrites || OptionalLightingOps.BlocksWrites()) return;
+            Sweep();if(!NeedsPump)return;
+            pumpAttempts++;lastPumpUtc=Stamp();
+            lastBlocker=EditorApplication.isCompiling?"compiling":EditorApplication.isUpdating?"importing":EditorApplication.isPlayingOrWillChangePlaymode?"play_mode":
+                DeveloperPackages.BlocksWrites?"package_operation":OptionalLightingOps.BlocksWrites()?"bakery_operation":null;
+            if(lastBlocker!=null)return;
             var jobs = Load();
             var waiting = jobs.Properties().FirstOrDefault(p => p.Value.Value<string>("state") == "awaiting_asset");
             if (waiting != null)
@@ -119,7 +163,7 @@ namespace TimingPlanet.ProjectBridge
             if(Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)){job["state"]="failed";job["error"]="Undispatched import expired; inspect status and explicitly reimport the current source.";Save(jobs);return;}
             // Give the source-write RPC response time to leave the editor before importing.
             if (DateTime.TryParse(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
-            job["state"] = "importing"; job["domain"]=Domain; job["dispatch_utc"] = Stamp(); Save(jobs);
+            job["state"] = "importing"; job["domain"]=Domain; job["dispatch_utc"] = Stamp(); dispatches++;lastDispatchUtc=Stamp(); Save(jobs);
             try
             {
                 if (!BridgeServer.AllowWrites || !BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Source edits disabled before import");
@@ -147,7 +191,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Status(string path)
         {
-            string full = UdonTools.Resolve(path, false); bool exists = File.Exists(full);
+            Sweep();string full = UdonTools.Resolve(path, false); bool exists = File.Exists(full);
             var job = Load()[path] as JObject;
             var script = AssetDatabase.LoadAssetAtPath<MonoScript>(path);
             var type = script == null ? null : script.GetClass();
@@ -173,8 +217,8 @@ namespace TimingPlanet.ProjectBridge
             bool reconciledNew=DeveloperWorkflowPolicy.CanReconcileNewSource(state,same,job?.Value<bool?>("new_source")==true,
                 job?.Value<string>("original_domain"),Domain,busy,concrete,importedTextMatches,compilerErrors,
                 compilation.Value<string>("state"),job?.Value<string>("requested_utc"),compilation.Value<string>("observed_utc"));
-            string status = !exists ? "file_missing" : reconciledNew ? "compiled_type_available" : state == "canceled" ? "import_canceled" : state == "queued" ? (Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)?"import_queue_timeout":"import_queued") : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : compileTimedOut ? "compile_timeout" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
-            return new JObject { ["path"] = path, ["status"] = status, ["file_exists"] = exists, ["sha256"] = hash, ["asset_guid"] = AssetDatabase.AssetPathToGUID(path), ["monoscript_present"] = script != null, ["class_name"] = type?.FullName, ["concrete_udonsharp"] = concrete, ["job"] = job == null ? JValue.CreateNull() : (JToken)job.DeepClone(), ["job_hash_matches"] = same, ["domain_reload_since_request"] = reload, ["editor_busy"] = busy, ["compilation"] = compilation, ["compilation_finished_after_dispatch"] = observedAfterRequest, ["new_source_compile_reconciled"]=reconciledNew, ["note"] = "Compiled type availability does not prove the latest source revision or Udon program compiled. If queued for over 30 seconds or interrupted by reload, explicit reimport can re-arm the same source without editing it. If no reload is observed after 60 seconds, compile_timeout is not proof of successful compilation. Inspect compiler diagnostics and reimport explicitly." };
+            string status = !exists ? "file_missing" : reconciledNew ? "compiled_type_available" : state == "canceled" ? "import_canceled" : state=="upgrade_retired"?"import_upgrade_retired":state=="upgrade_interrupted"||state=="import_interrupted"?"import_interrupted":state=="queue_expired"?"import_queue_timeout":state == "queued" ? (Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)?"import_queue_timeout":"import_queued") : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : compileTimedOut ? "compile_timeout" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
+            return new JObject { ["path"] = path, ["status"] = status, ["file_exists"] = exists, ["sha256"] = hash, ["asset_guid"] = AssetDatabase.AssetPathToGUID(path), ["monoscript_present"] = script != null, ["class_name"] = type?.FullName, ["concrete_udonsharp"] = concrete, ["job"] = job == null ? JValue.CreateNull() : (JToken)job.DeepClone(), ["job_hash_matches"] = same, ["domain_reload_since_request"] = reload, ["editor_busy"] = busy, ["compilation"] = compilation, ["compilation_finished_after_dispatch"] = observedAfterRequest, ["new_source_compile_reconciled"]=reconciledNew, ["note"] = "Compiled type availability does not prove the latest source revision or Udon program compiled. Retired, expired or interrupted jobs require explicit reimport without editing source. Legacy records are not replayed. If no reload is observed after 60 seconds, compile_timeout is not proof of successful compilation. Inspect compiler diagnostics and reimport explicitly." };
         }
     }
 }

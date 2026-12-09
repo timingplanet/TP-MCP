@@ -212,6 +212,12 @@ namespace TimingPlanet.ProjectBridge
             else if(p.propertyType==SerializedPropertyType.Float)p.floatValue=nValue;
             else throw new ArgumentException("Unsupported serialized setting");
         }
+        internal static int ResolveObjectComponent(GameObject go,string kind)
+        {
+            var matches=go.GetComponents<Component>().Where(c=>c!=null&&Kind(c)!=null&&(kind==null||Kind(c)==kind)).Take(2).ToArray();
+            if(matches.Length!=1)throw new ArgumentException("Require exactly one matching optional lighting component; specify kind or inspect components and use its ID");
+            return matches[0].GetInstanceID();
+        }
         static Component Resolve(JObject a)
         {
             var c=ToolCatalog.FindComponent(ToolCatalog.RequiredId(a,"id"));
