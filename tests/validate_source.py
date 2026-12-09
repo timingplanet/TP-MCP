@@ -557,3 +557,16 @@ for file,needles in {
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
+
+# Hardened 1.0.14 native API and reviewed mutation contracts.
+assert 'PrefabUtility.IsDefaultOverride(p)' not in (pkg/'Editor/PrefabWorkflow.cs').read_text(encoding='utf-8')
+for file,needles in {
+    'DeveloperWorkflowPolicy.cs':['ReviewToken','PreservesIdentities','ValidLodLevel','AllowedOverridePath'],
+    'AssetWorkflow.cs':['FileHash(backupFile)','recovery.json','move_plan_token','duplicate_plan_token','SubassetIds(dest)'],
+    'PrefabWorkflow.cs':['p.isDefaultOverride','ReferenceSnapshot','serialized_references_match','override_inspect','variant_preview','apply_plan_token','skipped_counts'],
+    'ScenarioOps.cs':['args["verify_export"]=true','internal static void ValidateStep'],
+    'UdonIntegration.cs':['ValidateEvent(b,evt)','event_validation']
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
+assert (pkg/'Tests/Editor/AssetWorkflowTests.cs').is_file()

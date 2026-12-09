@@ -32,15 +32,16 @@ namespace TimingPlanet.ProjectBridge
         {
             int n=step.Value<int?>("timeout_seconds")??15;if(n<1||n>60)throw new ArgumentException("Step timeout_seconds must be 1–60");return n;
         }
-        static JObject RuntimeArgs(JObject step)
+        internal static JObject RuntimeArgs(JObject step)
         {
             var args=(JObject)((JObject)step["arguments"]).DeepClone();
             string action=step.Value<string>("action");args["action"]=action=="wait_until"?"observe":action=="udon_event"?"send_event":action;
             if(action=="teleport_local_player"&&args["confirm"]==null)args["confirm"]=true;
+            if(action=="udon_event")args["verify_export"]=true;
             return args;
         }
-        static string StepTool(string action)=>action=="interact"||action=="udon_event"?"udon_behaviour":"runtime_test";
-        static void ValidateStep(JObject step)
+        internal static string StepTool(string action)=>action=="interact"||action=="udon_event"?"udon_behaviour":"runtime_test";
+        internal static void ValidateStep(JObject step)
         {
             if(step==null||step.Properties().Any(p=>!new[]{"action","arguments","timeout_seconds"}.Contains(p.Name)))throw new ArgumentException("Each step requires action and arguments; optional timeout_seconds");
             if(step["action"]?.Type!=JTokenType.String||!(step["arguments"] is JObject args))throw new ArgumentException("Invalid scenario step");

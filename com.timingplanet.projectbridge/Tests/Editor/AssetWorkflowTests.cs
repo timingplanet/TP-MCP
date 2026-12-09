@@ -64,6 +64,32 @@ namespace TimingPlanet.ProjectBridge.Tests
             finally{EditorSceneManager.ClosePreviewScene(scene);}
         }
         [Test]
+        public void ScenarioMapsInteractionAndEventWithoutNestedDispatch()
+        {
+            var interact=new JObject{["action"]="interact",["arguments"]=new JObject{["id"]=1}};
+            Assert.AreEqual("udon_behaviour",ScenarioOps.StepTool("interact"));
+            Assert.AreEqual("interact",ScenarioOps.RuntimeArgs(interact).Value<string>("action"));
+            ScenarioOps.ValidateStep(interact);
+            var evt=new JObject{["action"]="udon_event",["arguments"]=new JObject{["id"]=1,["event"]="Toggle"}};
+            Assert.AreEqual("send_event",ScenarioOps.RuntimeArgs(evt).Value<string>("action"));
+            Assert.IsTrue(ScenarioOps.RuntimeArgs(evt).Value<bool>("verify_export"));
+            ScenarioOps.ValidateStep(evt);
+            ((JObject)interact["arguments"])["event"]="Toggle";
+            Assert.Throws<ArgumentException>(()=>ScenarioOps.ValidateStep(interact));
+        }
+        [Test]
+        public void TeleportInheritsConfirmationButRejectsExplicitFalse()
+        {
+            var args=new JObject{["position"]=new JArray(1,2,3)};
+            var step=new JObject{["action"]="teleport_local_player",["arguments"]=args};
+            Assert.IsTrue(ScenarioOps.RuntimeArgs(step).Value<bool>("confirm"));
+            Assert.IsNull(args["confirm"]);
+            ScenarioOps.ValidateStep(step);
+            args["confirm"]=true;ScenarioOps.ValidateStep(step);
+            args["confirm"]=false;Assert.Throws<ArgumentException>(()=>ScenarioOps.ValidateStep(step));
+            args["confirm"]="true";Assert.Throws<ArgumentException>(()=>ScenarioOps.ValidateStep(step));
+        }
+        [Test]
         public void AssetReviewTokenBindsExactDestination()
         {
             Assert.AreNotEqual(AssetWorkflow.PlanToken("move","Assets/A.mat","Assets/B.mat","g","rev"),AssetWorkflow.PlanToken("move","Assets/A.mat","Assets/C.mat","g","rev"));
