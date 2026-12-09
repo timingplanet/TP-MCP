@@ -89,7 +89,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static void Pump()
         {
-            if (!NeedsPump || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (!NeedsPump || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || DeveloperPackages.BlocksWrites || OptionalLightingOps.BlocksWrites()) return;
             var jobs = Load();
             var waiting = jobs.Properties().FirstOrDefault(p => p.Value.Value<string>("state") == "awaiting_asset");
             if (waiting != null)
@@ -111,7 +111,11 @@ namespace TimingPlanet.ProjectBridge
             var entry = jobs.Properties().Where(p => p.Value.Value<string>("state") == "queued").OrderBy(p=>p.Value.Value<string>("requested_utc")).FirstOrDefault();
             if (entry == null) { pending = false; return; }
             var job = (JObject)entry.Value; string path = entry.Name;
-            if(Status(path).Value<bool>("new_source_compile_reconciled")){job["state"]="compiled_reconciled";job["finished_utc"]=Stamp();Save(jobs);return;}
+            try
+            {
+                if(Status(path).Value<bool>("new_source_compile_reconciled")){job["state"]="compiled_reconciled";job["finished_utc"]=Stamp();Save(jobs);return;}
+            }
+            catch(Exception e){job["state"]="failed";job["error"]="Could not inspect queued source: "+e.GetBaseException().Message;Save(jobs);return;}
             if(Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)){job["state"]="failed";job["error"]="Undispatched import expired; inspect status and explicitly reimport the current source.";Save(jobs);return;}
             // Give the source-write RPC response time to leave the editor before importing.
             if (DateTime.TryParse(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
@@ -161,10 +165,14 @@ namespace TimingPlanet.ProjectBridge
             // Only a newly created source can be reconciled without its own dispatch receipt.
             // The class was absent before creation; require a later successful global compile,
             // a different editor domain, identical source bytes, and a real imported class.
-            bool reconciledNew=state=="queued"&&same&&job.Value<bool?>("new_source")==true&&
-                job.Value<string>("original_domain")!=Domain&&!busy&&script!=null&&concrete&&!compilerErrors&&
-                compilation.Value<string>("state")=="finished"&&DateTime.TryParse(job.Value<string>("requested_utc"),out var requested)&&
-                DateTime.TryParse(compilation.Value<string>("observed_utc"),out var finished)&&finished.ToUniversalTime()>=requested.ToUniversalTime();
+            bool importedTextMatches=false;
+            if(same&&script!=null&&job.Value<bool?>("new_source")==true)
+            {
+                try{importedTextMatches=string.Equals(script.text,File.ReadAllText(full),StringComparison.Ordinal);}catch(IOException){}
+            }
+            bool reconciledNew=DeveloperWorkflowPolicy.CanReconcileNewSource(state,same,job?.Value<bool?>("new_source")==true,
+                job?.Value<string>("original_domain"),Domain,busy,concrete,importedTextMatches,compilerErrors,
+                compilation.Value<string>("state"),job?.Value<string>("requested_utc"),compilation.Value<string>("observed_utc"));
             string status = !exists ? "file_missing" : reconciledNew ? "compiled_type_available" : state == "canceled" ? "import_canceled" : state == "queued" ? (Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)?"import_queue_timeout":"import_queued") : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : compileTimedOut ? "compile_timeout" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
             return new JObject { ["path"] = path, ["status"] = status, ["file_exists"] = exists, ["sha256"] = hash, ["asset_guid"] = AssetDatabase.AssetPathToGUID(path), ["monoscript_present"] = script != null, ["class_name"] = type?.FullName, ["concrete_udonsharp"] = concrete, ["job"] = job == null ? JValue.CreateNull() : (JToken)job.DeepClone(), ["job_hash_matches"] = same, ["domain_reload_since_request"] = reload, ["editor_busy"] = busy, ["compilation"] = compilation, ["compilation_finished_after_dispatch"] = observedAfterRequest, ["new_source_compile_reconciled"]=reconciledNew, ["note"] = "Compiled type availability does not prove the latest source revision or Udon program compiled. If queued for over 30 seconds or interrupted by reload, explicit reimport can re-arm the same source without editing it. If no reload is observed after 60 seconds, compile_timeout is not proof of successful compilation. Inspect compiler diagnostics and reimport explicitly." };
         }

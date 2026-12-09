@@ -6,7 +6,7 @@ manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
 assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.12'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==41  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==42  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -528,3 +528,7 @@ for file, needles in {
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
+
+# Developer workflow policy is exercised by portable executable tests.
+assert 'DeveloperWorkflowPolicy.CanReconcileNewSource' in (pkg/'Editor/ScriptImports.cs').read_text(encoding='utf-8')
+assert 'match.versions?.compatible' in (pkg/'Editor/DeveloperPackages.cs').read_text(encoding='utf-8')

@@ -35,11 +35,11 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
-        public void BuiltInCatalogHas36StrictObjectSchemas()
+        public void BuiltInCatalogHas38StrictObjectSchemas()
         {
             var builtIns = ToolCatalog.Describe().OfType<JObject>().Where(t => ToolCatalog.IsBuiltIn(t.Value<string>("name"))).ToArray();
-            Assert.AreEqual(36, builtIns.Length);
-            Assert.AreEqual(36, builtIns.Select(t => t.Value<string>("name")).Distinct().Count());
+            Assert.AreEqual(38, builtIns.Length);
+            Assert.AreEqual(38, builtIns.Select(t => t.Value<string>("name")).Distinct().Count());
             foreach (var tool in builtIns)
             {
                 var schema = (JObject)tool["inputSchema"];

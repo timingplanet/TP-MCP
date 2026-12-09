@@ -34,7 +34,7 @@ namespace TimingPlanet.ProjectBridge
                 if(job!=null)return job;
                 try{job=JObject.Parse(SessionState.GetString(Key,"{}"));}catch{job=new JObject();}
                 string state=job.Value<string>("state");
-                if(state=="searching"||state=="planned"||state=="queued"){job["state"]="canceled_before_dispatch";job["note"]="Domain changed; plan not reusable.";Save();}
+                if(state=="searching"||state=="search_timeout_waiting"||state=="planned"||state=="queued"){job["state"]="canceled_before_dispatch";job["note"]="Domain changed; plan not reusable.";Save();}
                 else if(state=="dispatched"){job["state"]="interrupted_unknown";job["note"]="Domain changed during package operation. Compare actual installed package state; never replay.";Save();}
                 return job;
             }
@@ -58,9 +58,8 @@ namespace TimingPlanet.ProjectBridge
         static bool Official(PackageInfo p)
         {
             // Only the Unity registry, not a custom/scoped registry masquerading as com.unity.
-            var registry=p.GetType().GetProperty("registry")?.GetValue(p,null);
-            string url=registry?.GetType().GetProperty("url")?.GetValue(registry,null) as string;
-            return p.source==PackageSource.Registry&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&uri.Host=="packages.unity.com"&&uri.IsDefaultPort&&string.IsNullOrEmpty(uri.UserInfo);
+            var registry=p.registry;
+            return p.source==PackageSource.Registry&&registry!=null&&DeveloperWorkflowPolicy.IsOfficialRegistry(registry.isDefault,registry.url);
         }
         static JObject Row(PackageInfo p)=>new JObject{["name"]=p.name,["version"]=p.version,["source"]=p.source.ToString(),["official_registry"]=Official(p),["protected"]=Protected(p.name),["dependencies"]=new JArray(p.dependencies.Select(d=>new JObject{["name"]=d.name,["version"]=d.version}))};
         static void Permit(bool clean)
@@ -72,7 +71,7 @@ namespace TimingPlanet.ProjectBridge
         static void AvailableForPlan()
         {
             Permit(false);
-            if(IsActive||Job.Value<string>("state")=="searching"||Job.Value<string>("state")=="interrupted_unknown")throw new InvalidOperationException("Inspect existing package job first");
+            if(IsActive||Job.Value<string>("state")=="searching"||Job.Value<string>("state")=="search_timeout_waiting"||Job.Value<string>("state")=="interrupted_unknown")throw new InvalidOperationException("Inspect existing package job first");
         }
         static void Finish(string state,string note){Job["state"]=state;Job["note"]=note;Job["finished_utc"]=Stamp();Save();}
         static JObject View()
@@ -113,9 +112,9 @@ namespace TimingPlanet.ProjectBridge
             {
                 Permit(true);
                 if((add!=null&&!add.IsCompleted)||(remove!=null&&!remove.IsCompleted))throw new InvalidOperationException("UPM request still active; wait for completion");
+                if(Job.Value<string>("state")!="interrupted_unknown"||Job.Value<string>("job_id")!=ToolCatalog.Required(a,"job_id")||a.Value<bool?>("confirm")!=true)throw new ArgumentException("Inspect the exact interrupted job and acknowledge with confirm=true");
                 if(!EditorUtility.DisplayDialog("Review interrupted package change","Inspect Unity Package Manager, installed versions and Console first. Acknowledge unknown outcome? No request will be replayed.","Reviewed","Cancel"))throw new InvalidOperationException("Review canceled");
                 add=null;remove=null;
-                if(Job.Value<string>("state")!="interrupted_unknown"||Job.Value<string>("job_id")!=ToolCatalog.Required(a,"job_id")||a.Value<bool?>("confirm")!=true)throw new ArgumentException("Inspect the exact interrupted job and acknowledge with confirm=true");
                 Finish("reviewed_unknown","Operator acknowledged observed package state; no success inferred.");return View();
             }
             if(action=="search"||action=="plan_remove")
@@ -148,7 +147,15 @@ namespace TimingPlanet.ProjectBridge
             {
                 string state=Job.Value<string>("state");
                 if(state=="queued"||state=="searching"||state=="dispatched")EditorWake.RequestDeferred();
-                if(state=="searching"&&ScriptImports.Expired(Job.Value<string>("requested_utc"),DateTime.UtcNow,120)&&search!=null&&!search.IsCompleted){return;}
+                if(state=="searching"&&ScriptImports.Expired(Job.Value<string>("requested_utc"),DateTime.UtcNow,120)&&search!=null&&!search.IsCompleted)
+                {
+                    Finish("search_timeout_waiting","Registry search timed out; waiting for Unity to finish the outstanding request. Do not start another package operation.");return;
+                }
+                if(state=="search_timeout_waiting")
+                {
+                    if(search!=null&&!search.IsCompleted){EditorWake.RequestDeferred();return;}
+                    search=null;Finish("failed","Expired registry search discarded. Start a new review.");return;
+                }
                 if(state=="searching"&&search!=null&&search.IsCompleted)
                 {
                     var request=search;search=null;
@@ -157,7 +164,7 @@ namespace TimingPlanet.ProjectBridge
                     if(matches.Length!=1||!Official(matches[0]))throw new InvalidOperationException("Exact official Unity registry version not verified");
                     var match=matches[0];
                     // Unity's compatible version inventory is authoritative for declared Unity compatibility.
-                    var compatible=match.versions?.GetType().GetProperty("compatible")?.GetValue(match.versions,null) as string[];
+                    var compatible=match.versions?.compatible;
                     if(compatible==null||!compatible.Contains(match.version))throw new InvalidOperationException("Requested version not listed as compatible with installed Unity");
                     ValidateDependencies(match);
                     if(Job.Value<string>("snapshot")!=Snapshot())throw new InvalidOperationException("Package graph changed during preview");
@@ -171,7 +178,13 @@ namespace TimingPlanet.ProjectBridge
                     if(!DateTime.TryParse(Job.Value<string>("accepted_utc"),out var accepted)||(DateTime.UtcNow-accepted.ToUniversalTime()).TotalSeconds<1)return;
                     var name=Job.Value<string>("package");if(Protected(name))throw new InvalidOperationException("Protected package");
                     if(Job.Value<string>("operation")=="remove")ValidateRemove(name);
-                    Job["state"]="dispatched";Job["dispatch_utc"]=Stamp();Save();
+                    // Local recovery copies; never include manifest contents or credentials in RPC output.
+                    var backup=Path.Combine(ProjectRoot,"Library","ProjectBridge","PackageBackups",Job.Value<string>("job_id"));
+                    Directory.CreateDirectory(backup);
+                    foreach(string file in new[]{Manifest,Vpm,Path.Combine(ProjectRoot,"Packages","packages-lock.json")})
+                        if(File.Exists(file))File.Copy(file,Path.Combine(backup,Path.GetFileName(file)),false);
+                    if(Job.Value<string>("snapshot")!=Snapshot())throw new InvalidOperationException("Package graph changed during backup");
+                    Job["backup_created"]=true;Job["state"]="dispatched";Job["dispatch_utc"]=Stamp();Save();
                     if(Job.Value<string>("operation")=="remove")remove=Client.Remove(name);else add=Client.Add(name+"@"+Job.Value<string>("version"));
                 }
                 else if(state=="dispatched")

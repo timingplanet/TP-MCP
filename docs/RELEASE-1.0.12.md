@@ -9,3 +9,5 @@
 - Editor busy errors request a fresh main-thread wake; inspect health and script import evidence before retrying.
 
 Validation: source checks, portable tests and packaging CI are separate from actual Unity/SDK interoperability. Full Unity qualification is required. Package compatibility depends on installed Unity registry metadata; missing evidence fails closed. This stateless HTTP bridge cannot push tool-list refresh notifications; reconnect/reopen the client for fresh discovery. Package changes and trusted editor execution can have non-Undoable effects; back up the project first.
+
+Additional hardening: explicit default-registry verification via Unity 2022.3 APIs, local package manifest/lock backups, timed-out search handling, independent manual revocation of persistent access, and executable regression tests for source-recovery and registry policies.
