@@ -14,7 +14,7 @@ namespace TimingPlanet.ProjectBridge
 {
     internal static class AssetWorkflow
     {
-        internal static bool Handles(string action)=>new[]{"dependencies","reverse_dependencies","subassets","move_preview","move","duplicate"}.Contains(action);
+        internal static bool Handles(string action)=>new[]{"dependencies","reverse_dependencies","reverse_scan_start","reverse_scan_status","reverse_scan_cancel","subassets","move_preview","move","duplicate"}.Contains(action);
         internal static void StableInspection()
         {
             if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending||PrefabStageUtility.GetCurrentPrefabStage()!=null)
@@ -98,6 +98,7 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Run(string action,JObject a)
         {
+            if(action.StartsWith("reverse_scan_",StringComparison.Ordinal))return DependencyScan.Run(action,a);
             string path=Existing(a);
             if(action=="dependencies")
             {
