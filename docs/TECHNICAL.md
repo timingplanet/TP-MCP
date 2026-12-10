@@ -265,3 +265,8 @@ Use a unique request_id on direct built-in mutations and query project.operation
 ### 1.1.0 beta qualification
 
 The [live QA runbook](BETA-1.1.0-LIVE-QA.md) defines native testing and evidence. Use a disposable Worlds project and separate Avatars project; portable CI is not native Unity compilation or SDK validation.
+
+
+### Beta.2 regression contract
+
+See [beta.2 notes](RELEASE-1.1.0-beta.2.md). Use local_file_id_exact with GUID for lossless subasset identity; world_ui.inspect distinguishes persistent listener mode and typed argument. Capture spans visible loaded scenes; clean-scene gates remain conservative.

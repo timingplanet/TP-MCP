@@ -339,7 +339,7 @@ namespace TimingPlanet.ProjectBridge
                     if(objectField!=null&&objectField.propertyType==SerializedPropertyType.ObjectReference)
                     {
                         var value=objectField.objectReferenceValue;
-                        if(value!=null)argument=EditorOps.Info(value);
+                        if(value!=null){var identity=EditorOps.Info(value);if(AssetDatabase.TryGetGUIDAndLocalFileIdentifier(value,out string guid,out long local)){identity["guid"]=guid;identity["local_file_id_exact"]=DeveloperWorkflowPolicy.ExactFileId(local);}argument=identity;}
                         observed=value!=null||objectField.objectReferenceInstanceIDValue==0;
                     }
                     break;

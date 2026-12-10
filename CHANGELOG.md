@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.2
+
+**Unpublished feature-frozen candidate.** Fix translated world-space button label depth, inspect typed UnityEvent arguments, preserve lossless subasset IDs, skip generated text in collider audits and clarify scene blockers, capture scope and tool field guidance. See [beta.2 notes](docs/RELEASE-1.1.0-beta.2.md) for live retest requirements.
+
 ## 1.1.0-beta.1
 
 **Unpublished feature-frozen testing candidate.** Updated read-only wire smoke and native avatar fixtures, guarded expression revision edits, corrected install guidance and comprehensive live QA runbook. See [beta.1 notes](docs/RELEASE-1.1.0-beta.1.md). No native validation claimed.

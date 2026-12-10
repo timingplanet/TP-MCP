@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.1'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.2'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -681,3 +681,15 @@ fixture=(pkg/'Tests/Editor/AssetWorkflowTests.cs').read_text(encoding='utf-8')
 for name in ['ClipBindingAuditReportsMissingAndAmbiguousHierarchyTargets','InstalledAvatarSdkFreshParameterDoesNotClonePreviousEntry']: assert name in fixture
 smoke=(root/'tests/Test-ReleaseSmoke.ps1').read_text(encoding='utf-8')
 for guard in ['ExpectedBuiltIns = 43','index_only=$true','action=\'context\'','DUPLICATE_OPERATION','-AsSecureString']: assert guard in smoke,guard
+
+# Beta.2 regressions from native Worlds qualification. Scope is source only.
+for name,guards in {
+ 'WorkflowOps.cs':['LayoutButtonLabel(lr)','label.anchoredPosition3D=Vector3.zero','PersistentListener(calls.GetArrayElementAtIndex(j))','m_BoolArgument','m_IntArgument','m_FloatArgument','m_ObjectArgument','argument_observed','render_scope'],
+ 'AssetWorkflow.cs':['local_file_id_exact','ExactFileId(local)','Blocking scenes:'],
+ 'ToolCatalog.cs':['IsGeneratedTextMesh','generated_text_mesh','Available fields:','normal_local','local_file_id_exact'],
+ 'PrefabWorkflow.cs':['ToolCatalog.IsGeneratedTextMesh','string meshRevision='],
+ 'DeveloperWorkflowPolicy.cs':['ExactFileId(long id)'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source,(name,guard)
+for name in ['ButtonLabelLayoutResetsDepthUnderTranslatedRotatedCanvas','PersistentListenerInspectionDistinguishesBoolArguments','ColliderAuditSkipsGeneratedTextGeometry']: assert name in fixture
