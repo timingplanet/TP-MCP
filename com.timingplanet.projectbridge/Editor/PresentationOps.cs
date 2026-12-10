@@ -43,7 +43,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject ZonePlan(JObject a)
         {
             if(!(a["zones"] is JArray zones)||zones.Count<1||zones.Count>32)throw new ArgumentException("Provide 1–32 zones");
-            string version=a.Value<string>("template_version")??"metres";if(version!="legacy"&&version!="metres")throw new ArgumentException("template_version must be legacy or metres");
+            string version=a.Value<string>("template_version")??(zones.OfType<JObject>().Any(z=>z["edge_width"]!=null)?"legacy":"metres");if(version!="legacy"&&version!="metres")throw new ArgumentException("template_version must be legacy or metres");
             bool legacy=version=="legacy";string sampling=a.Value<string>("sampling")??"body";if(!new[]{"body","head","feet"}.Contains(sampling)||legacy&&a["sampling"]!=null)throw new ArgumentException("sampling is body, head or feet for metres only");
             var sources=new JArray();var gains=new JArray();var transforms=new JArray();var shapes=new JArray();var priorities=new JArray();var edges=new JArray();var seen=new HashSet<int>();var markers=new HashSet<int>();var warnings=new JArray();
             void AddSource(int id,float gain)

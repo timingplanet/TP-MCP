@@ -35,6 +35,27 @@ namespace TimingPlanet.ProjectBridge
         static object[] Faces(Component c)=>((IEnumerable)Get(c,"faces")).Cast<object>().ToArray();
         static Vector3[] Positions(Component c)=>((IEnumerable<Vector3>)Get(c,"positions")).ToArray();
         static int[] Indices(object face)=>((IEnumerable<int>)Get(face,"indexes")).ToArray();
+        internal sealed class CollisionGeometry
+        {
+            internal readonly Vector3[] Vertices;internal readonly int[] Triangles;internal readonly string Fingerprint;
+            internal CollisionGeometry(Vector3[] vertices,int[] triangles)
+            {
+                Vertices=vertices;Triangles=triangles;
+                using(var stream=new System.IO.MemoryStream())using(var writer=new System.IO.BinaryWriter(stream))
+                {writer.Write(vertices.Length);foreach(var v in vertices){writer.Write(v.x);writer.Write(v.y);writer.Write(v.z);}writer.Write(triangles.Length);foreach(int i in triangles)writer.Write(i);writer.Flush();Fingerprint=UdonTools.Hash(stream.ToArray());}
+            }
+            internal bool Matches(Mesh mesh)=>mesh!=null&&mesh.isReadable&&mesh.vertexCount==Vertices.Length&&mesh.subMeshCount==1&&mesh.GetTopology(0)==MeshTopology.Triangles&&mesh.vertices.SequenceEqual(Vertices)&&mesh.GetIndices(0).SequenceEqual(Triangles);
+        }
+        internal static bool HasAuthoredMesh(GameObject go)=>MeshType!=null&&go.GetComponents(MeshType).Count(c=>c!=null)==1;
+        // Read authored positions and face triangles, never rebuild or alter a source prefab.
+        internal static CollisionGeometry ReadCollisionGeometry(GameObject go)
+        {
+            var type=MeshType;if(type==null)return null;var components=go.GetComponents(type).Where(c=>c!=null).ToArray();if(components.Length==0)return null;if(components.Length!=1)throw new InvalidOperationException("Ambiguous ProBuilder mesh");var c=components[0];
+            int vertexCount=(int)Get(c,"vertexCount"),triangleCount=(int)Get(c,"triangleCount");if(vertexCount<3||vertexCount>100000||triangleCount<1||triangleCount>100000)throw new InvalidOperationException("ProBuilder geometry exceeds collider limits");
+            var vertices=Positions(c);var triangles=Faces(c).SelectMany(Indices).ToArray();
+            if(vertices.Length!=vertexCount||triangles.Length!=triangleCount*3||triangles.Any(i=>i<0||i>=vertices.Length)||vertices.Any(v=>float.IsNaN(v.x)||float.IsNaN(v.y)||float.IsNaN(v.z)||float.IsInfinity(v.x)||float.IsInfinity(v.y)||float.IsInfinity(v.z)))throw new InvalidOperationException("Invalid ProBuilder collision geometry");
+            return new CollisionGeometry(vertices,triangles);
+        }
         static Array TypedFaces(IEnumerable<object> faces){var list=faces.ToArray();var arr=Array.CreateInstance(Need("Face"),list.Length);for(int i=0;i<list.Length;i++)arr.SetValue(list[i],i);return arr;}
         sealed class EdgeRow { internal object Edge; internal int A,B,SharedA,SharedB; internal readonly List<int> Faces=new List<int>(); }
         static List<EdgeRow> Edges(Component c)
