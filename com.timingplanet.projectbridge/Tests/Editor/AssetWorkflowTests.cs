@@ -24,11 +24,15 @@ namespace TimingPlanet.ProjectBridge.Tests
                 var root=new GameObject("Root");SceneManager.MoveGameObjectToScene(root,scene);
                 var cube=GameObject.CreatePrimitive(PrimitiveType.Cube);SceneManager.MoveGameObjectToScene(cube,scene);
                 cube.transform.SetParent(root.transform,false);Object.DestroyImmediate(cube.GetComponent<Collider>());
+                var copied=Object.Instantiate(cube.GetComponent<MeshFilter>().sharedMesh);AssetDatabase.CreateAsset(copied,folder+"/Mesh.asset");cube.GetComponent<MeshFilter>().sharedMesh=copied;
                 var saved=PrefabUtility.SaveAsPrefabAsset(root,folder+"/Audit.prefab",out bool ok);
                 Assert.IsTrue(ok);Assert.IsNotNull(saved);
                 Assert.AreEqual("missing_mesh_filter",PrefabWorkflow.ColliderSkip(saved,saved,out _));
                 Assert.IsNull(PrefabWorkflow.ColliderSkip(saved,saved.transform.GetChild(0).gameObject,out var mesh));
                 Assert.IsNotNull(mesh);
+                var loaded=PrefabUtility.LoadPrefabContents(folder+"/Audit.prefab");
+                try{Assert.IsNull(PrefabWorkflow.ColliderSkip(loaded,loaded.transform.GetChild(0).gameObject,out var loadedMesh));Assert.AreSame(mesh,loadedMesh);}
+                finally{PrefabUtility.UnloadPrefabContents(loaded);}
             }
             finally{EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
         }

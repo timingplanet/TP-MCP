@@ -608,3 +608,13 @@ for file,needles in {
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
+
+# 1.0.16 final presentation lifecycle and recovery checks.
+for file,needles in {
+    'UdonTemplates.cs':['OnDisable','OnEnable','BeginAmbience','sources[i].Stop()','invalid array sizes'],
+    'PresentationOps.cs':['Ambiguous Camera target','Stop particle preview','CurveInfo','settings["max_particles"]!=null'],
+    'PresentationTextures.cs':['CompressedHQ','texture.graphicsFormat','textureCompression=compression'],
+    'AnimationOps.cs':['syncedLayerIndex','originalDefault','originalStates.All','Blend child identity or threshold changed']
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
