@@ -270,3 +270,8 @@ The [live QA runbook](BETA-1.1.0-LIVE-QA.md) defines native testing and evidence
 ### Beta.2 regression contract
 
 See [beta.2 notes](RELEASE-1.1.0-beta.2.md). Use local_file_id_exact with GUID for lossless subasset identity; world_ui.inspect distinguishes persistent listener mode and typed argument. Capture spans visible loaded scenes; clean-scene gates remain conservative.
+
+
+### Beta.3 regression contract
+
+See [beta.3 notes](RELEASE-1.1.0-beta.3.md). project.context includes udon_compile_job; dispatch return is not proof of successful SDK compilation. Matching terminal source compilation errors permit reviewed hash-guarded repair without waiting for receipt expiry. Unity 6 and Soba remain future qualification targets, not current compatibility claims.

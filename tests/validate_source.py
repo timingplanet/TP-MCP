@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.2'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.3'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -693,3 +693,16 @@ for name,guards in {
     source=(pkg/'Editor'/name).read_text(encoding='utf-8')
     for guard in guards: assert guard in source,(name,guard)
 for name in ['ButtonLabelLayoutResetsDepthUnderTranslatedRotatedCanvas','PersistentListenerInspectionDistinguishesBoolArguments','ColliderAuditSkipsGeneratedTextGeometry']: assert name in fixture
+
+# Beta.3: observed Udon failure regressions, not a substitute for runtime SDK tests.
+for name,guards in {
+ 'UdonIntegration.cs':['DeveloperWorkflowPolicy.UdonVariableGetter(ub.GetType())','CompileKey','RetireUdonCompile','PumpCompile()','EditorWake.RequestDeferred()','dispatch_returned','rejected_before_dispatch','dispatch_failed_or_unknown'],
+ 'ScriptImports.cs':['CompletedFailedImport(state,same,!reload,busy,observedAfterRequest,compilerErrors)','compilation_errors_observed','if(prior!=null&&prior.Value<string>("state")=="compile_requested")Status(path)'],
+ 'BridgeServer.cs':['UdonIntegration.CompileScheduled','UdonIntegration.PumpCompile()','deferredCursor=(deferredCursor+1)%5'],
+ 'ToolCatalog.cs':['udon_compile_job','UdonIntegration.CompileStatus()'],
+ 'DeveloperWorkflowPolicy.cs':['!m.IsGenericMethod','CompletedFailedImport','interrupted_before_dispatch','interrupted_unknown'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source,(name,guard)
+assert 'EditorApplication.delayCall' not in integration
+assert 'InstalledUdonSdkSelectsNonGenericProgramVariableGetter' in fixture

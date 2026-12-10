@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.3
+
+**Unpublished feature-frozen candidate.** Fix Udon variable getter overload resolution, reconcile terminal source compiler errors before reviewed repairs, and route explicit Udon compiler requests through bounded deferred dispatch with session receipts. See [beta.3 notes](docs/RELEASE-1.1.0-beta.3.md) for native retest requirements.
+
 ## 1.1.0-beta.2
 
 **Unpublished feature-frozen candidate.** Fix translated world-space button label depth, inspect typed UnityEvent arguments, preserve lossless subasset IDs, skip generated text in collider audits and clarify scene blockers, capture scope and tool field guidance. See [beta.2 notes](docs/RELEASE-1.1.0-beta.2.md) for live retest requirements.
