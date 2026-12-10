@@ -740,7 +740,7 @@ namespace TimingPlanet.ProjectBridge
             while (list.Count < 150 && p.NextVisible(enter)) { enter = p.hasVisibleChildren; list.Add(new JObject { ["path"] = p.propertyPath, ["type"] = p.propertyType.ToString(), ["value"] = PropertyValue(p) }); }
             return new JObject { ["id"] = c.GetInstanceID(), ["type"] = c.GetType().FullName, ["object_id"] = c.gameObject.GetInstanceID(), ["properties"] = list };
         }
-        private static JToken PropertyValue(SerializedProperty p)
+        internal static JToken PropertyValue(SerializedProperty p)
         {
             switch (p.propertyType)
             {

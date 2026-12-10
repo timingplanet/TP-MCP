@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.2'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.3'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -645,6 +645,18 @@ for name,guards in {
     'EditorOps.cs':['dirty_classification','AssetWorkflow.Backup','expected_revision'],
     'UdonTools.cs':['source_written_import_unconfirmed'],
     'ScriptImports.cs':['ActiveImportReceipt','native_bake','prefab_stage'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source, (name,guard)
+
+# 1.1.0-alpha.3 avatar workflows and SDK compatibility contracts.
+for name,guards in {
+ 'VrcCreation.cs':['CompareExpressionRows','AppendFreshParameter','AdvancedSettings','CalcTotalCost','legacy_default_width_estimate','MenuGraph','CycleNodes','entry_index','RegisterCompleteObjectUndo','clear_icon'],
+ 'AvatarOps.cs':['set_blendshapes','dynamics','DynamicsValue','expression_controller_type_differences','Controller reused across custom playable layers'],
+ 'AnimationOps.cs':['ValidTransitionCondition','Equivalent transition already exists','AvatarOps.Run("assign_layer",args)','binding_audit'],
+ 'ClipOps.cs':['AuditBindings','ambiguous_path','missing_blendshape','missing_material_slot','uncertain_count'],
+ 'DeveloperWorkflowPolicy.cs':['CompareExpressionRows','CycleNodes','ValidTransitionCondition'],
+ 'ToolCatalog.cs':['compare_parameters','set_blendshapes','condition_mode','binding_audit'],
 }.items():
     source=(pkg/'Editor'/name).read_text(encoding='utf-8')
     for guard in guards: assert guard in source, (name,guard)

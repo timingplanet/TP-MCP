@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-alpha.3
+
+**Unpublished development candidate.** SDK-aware expression costs and advanced-field preservation, PC/Quest parameter comparison, cycle-safe menu editing, typed animation transitions, clip binding audits, bulk blendshape editing and dynamics inventory. See [alpha.3 notes](docs/RELEASE-1.1.0-alpha.3.md) for compatibility limits and native QA.
+
 ## 1.1.0-alpha.2
 
 **Unpublished development candidate.** Shared argument and batch preflight, asset/scene mutation safeguards, import and compile receipt hardening, and reviewed managed Udon cleanup. Explicit deletion confirmation and source-write permissions for project-wide compilation are intentional compatibility changes. See [release notes](docs/RELEASE-1.1.0-alpha.2.md) for safety limits and native QA.

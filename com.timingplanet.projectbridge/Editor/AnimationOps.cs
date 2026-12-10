@@ -12,6 +12,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Run(string action,JObject a)
         {
             if(action=="binding_audit")return ClipOps.AuditBindings(a);
+            if(action=="assign_avatar_fx"){var descriptor=ToolCatalog.FindComponent(ToolCatalog.RequiredId(a,"id"));var args=new JObject{["id"]=descriptor.GetInstanceID(),["path"]=a["path"].DeepClone(),["layer"]="FX",["replace"]=a.Value<bool?>("replace")??false};AvatarOps.Run("assign_layer",args);return ToolCatalog.ComponentInfo(descriptor);}
             if(action=="set_target_curve")return ClipOps.SetTarget(a);
             if(action=="inspect" && EditorOps.AssetPath(a,"path",null).EndsWith(".anim",StringComparison.OrdinalIgnoreCase))return ClipOps.Inspect(EditorOps.Load<AnimationClip>(a,"path"));
             if(action=="create_controller"){ToolCatalog.Write();return Info(AnimatorController.CreateAnimatorControllerAtPath(EditorOps.AssetPath(a,"path",".controller",true)));}
@@ -24,7 +25,6 @@ namespace TimingPlanet.ProjectBridge
             return EditorOps.Atomic("Edit animator",()=>{
                 Undo.RecordObject(controller,"Edit controller");
                 if(action=="assign"){var animator=ToolCatalog.FindComponent(a.Value<int>("id")) as Animator;if(animator==null)throw new ArgumentException("Animator component required");Undo.RecordObject(animator,"Assign controller");animator.runtimeAnimatorController=controller;EditorOps.Dirty(animator);return Info(controller);}
-                if(action=="assign_avatar_fx"){var descriptor=ToolCatalog.FindComponent(ToolCatalog.RequiredId(a,"id"));var args=new JObject{["id"]=descriptor.GetInstanceID(),["path"]=a["path"].DeepClone(),["layer"]="FX",["replace"]=a.Value<bool?>("replace")??false};AvatarOps.Run("assign_layer",args);return ToolCatalog.ComponentInfo(descriptor);}
                 string name=action=="set_parameter_default" && a["parameter"]!=null ? ToolCatalog.Required(a,"parameter") : ToolCatalog.Required(a,"name");
                 if(action=="set_parameter_default" && a["parameter"]!=null && a["name"]!=null && a.Value<string>("name")!=name)throw new ArgumentException("Conflicting name and parameter values");
                 if(action=="add_parameter"){if(controller.parameters.Any(p=>p.name==name))throw new ArgumentException("Parameter already exists");if(!Enum.TryParse<AnimatorControllerParameterType>(ToolCatalog.Required(a,"type"),true,out var type)||!Enum.IsDefined(typeof(AnimatorControllerParameterType),type))throw new ArgumentException("Unsupported parameter type");controller.AddParameter(name,type);}

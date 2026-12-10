@@ -250,3 +250,8 @@ Unpublished alpha, not feature-complete 1.1.0. Safe linked Udon asset teardown a
 ### Alpha.2 mutation and discovery contracts
 
 Use project.schema to inspect action_requirements (pipe-separated alternatives; a question mark allows explicit JSON null). Batch preflight rejects missing or malformed arguments before dispatching any item; runtime failures are still not transactional. Confirm scene object deletion explicitly. Project-wide explicit compilation requires source-write permission. Managed Udon cleanup is a reviewed, dependency-aware operation with verified backups; do not treat a clean dependency scan as proof of no dynamic or code references. See [alpha.2 notes](RELEASE-1.1.0-alpha.2.md).
+
+
+### Alpha.3 avatar tooling
+
+See [alpha.3 notes](RELEASE-1.1.0-alpha.3.md) for expression asset comparison, SDK cost fallback, conservative advanced field handling, animation binding audits and typed transitions, bulk blendshapes and dynamics inventory. These are local authored-state checks, not processed SDK validation.
