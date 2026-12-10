@@ -165,10 +165,8 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static void PopulateColliderAudit(JObject identity,JObject[] scanned,JObject a)
         {
-                var duplicates=new HashSet<string>(scanned.GroupBy(x=>x.Value<string>("object_path")).Where(g=>g.Count()>1).Select(g=>g.Key));
-                foreach(var row in scanned)if(duplicates.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";
-                var all=scanned.Where(x=>string.IsNullOrEmpty(x.Value<string>("skip_reason"))).ToArray();
-                identity["skipped_counts"]=new JObject(scanned.Where(x=>!string.IsNullOrEmpty(x.Value<string>("skip_reason"))).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
+                identity["skipped_counts"]=DeveloperWorkflowPolicy.ColliderAuditCounts(scanned);
+                var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
                 int offset=Math.Max(0,a.Value<int?>("offset")??0);
                 identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));
                 if(a.Value<bool?>("include_skipped")==true){identity["audit_total"]=scanned.Length;identity["audit_rows"]=new JArray(scanned.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));}
@@ -205,7 +203,7 @@ namespace TimingPlanet.ProjectBridge
                         // Child collider is deliberately separate from ProBuilder-managed colliders.
                         // ProBuilder refresh cannot replace this child MeshCollider reference.
                         string childName="TPMCP_Collision_"+go.name;if(root.GetComponentsInChildren<Transform>(true).Any(t=>t.name==childName))throw new ArgumentException("Collision child name already exists: "+childName);
-                        owner=new GameObject(childName);SceneManager.MoveGameObjectToScene(owner,root.scene);owner.transform.SetParent(go.transform,false);owner.layer=go.layer;
+                        owner=new GameObject(childName);try{SceneManager.MoveGameObjectToScene(owner,root.scene);owner.transform.SetParent(go.transform,false);owner.layer=go.layer;}catch{Object.DestroyImmediate(owner);throw;}
                     }
                     else {if(a["collision_meshes"]?[path]!=null)throw new ArgumentException("Explicit collision mesh mapping is for ProBuilder targets only: "+path);for(int i=0;i<mesh.subMeshCount;i++)cost+=(long)mesh.GetIndexCount(i)/3;}
                     if(cost>500000)throw new ArgumentException("Combined mesh collider triangle limit exceeded");
@@ -269,7 +267,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 var mods=PrefabUtility.GetPropertyModifications(outer)??Array.Empty<PropertyModification>();
                 int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                return new JObject{["asset"]=AssetWorkflow.Identity(path),["instance_id"]=outer.GetInstanceID(),["total"]=mods.Length,["offset"]=offset,["properties"]=new JArray(mods.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(m=>new JObject{["target"]=m.target==null?null:m.target.name,["target_type"]=m.target==null?null:m.target.GetType().FullName,["property_path"]=m.propertyPath,["default_override"]=PrefabUtility.IsDefaultOverride(m),["reviewable_path"]=m.target!=null&&!PrefabUtility.IsDefaultOverride(m)&&DeveloperWorkflowPolicy.AllowedOverridePath(m.propertyPath),["value"]=m.value,["reference_path"]=m.objectReference==null?null:AssetDatabase.GetAssetPath(m.objectReference)})),["note"]="Property overrides only. Default and unsupported paths cannot be prepared. reviewable_path is a preliminary filter, not confirmation of type, ownership or editability; use override_inspect for a reviewed plan."};
+                return new JObject{["asset"]=AssetWorkflow.Identity(path),["instance_id"]=outer.GetInstanceID(),["total"]=mods.Length,["offset"]=offset,["properties"]=new JArray(mods.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(m=>new JObject{["target"]=m.target==null?null:m.target.name,["target_type"]=m.target==null?null:m.target.GetType().FullName,["property_path"]=m.propertyPath,["default_override"]=m.target==null?JValue.CreateNull():new JValue(PrefabUtility.IsDefaultOverride(m)),["reviewable_path"]=m.target!=null&&!PrefabUtility.IsDefaultOverride(m)&&DeveloperWorkflowPolicy.AllowedOverridePath(m.propertyPath),["value"]=m.value,["reference_path"]=m.objectReference==null?null:AssetDatabase.GetAssetPath(m.objectReference)})),["note"]="Property overrides only. Default and unsupported paths cannot be prepared. reviewable_path is a preliminary filter, not confirmation of type, ownership or editability; use override_inspect for a reviewed plan."};
             }
             if(action!="override_inspect")
             {
@@ -383,6 +381,7 @@ namespace TimingPlanet.ProjectBridge
                 if(!(a["collision_meshes"] is JObject mapping)||!(a["object_paths"] is JArray selected)||mapping.Count>64||mapping.Properties().Any(p=>p.Value.Type!=JTokenType.String||!selected.Values<string>().Contains(p.Name)))throw new ArgumentException("collision_meshes must map selected object_paths to persistent mesh asset paths");
                 probuilderPaths=new HashSet<string>(mapping.Properties().Select(p=>p.Name),StringComparer.Ordinal);
                 foreach(string selectedPath in probuilderPaths){var target=Resolve(source,selectedPath);if(ColliderSkip(source,target,out _,out var geo)!=null||geo==null)throw new ArgumentException("Explicit collision mesh requires eligible ProBuilder target: "+selectedPath);}
+                if(probuilderPaths.Count>0)foreach(var t in source.GetComponentsInChildren<Transform>(true))if(ProBuilderOps.HasAuthoredMesh(t.gameObject))probuilderPaths.Add(Relative(source,t.gameObject));
             }
             var originalReferences=ReferenceSnapshot(source,probuilderPaths);
             string revision=identity.Value<string>("revision");

@@ -100,7 +100,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject RequestExplicitCompile()
         {
             if(ExplicitPending)throw new System.InvalidOperationException("An explicit compile request is pending; inspect project.compile_status");
-            string id=System.Guid.NewGuid().ToString("N");explicitJob=new JObject{["job_id"]=id,["scheduled"]=true,["state"]="queued",["requested_utc"]=System.DateTime.UtcNow.ToString("o"),["note"]="Unity compilation callbacks are global observations after dispatch, not proof of causal attribution or successful domain reload."};SaveExplicit();
+            string id=System.Guid.NewGuid().ToString("N");explicitJob=new JObject{["job_id"]=id,["scheduled"]=true,["state"]="queued",["requested_utc"]=System.DateTime.UtcNow.ToString("o"),["note"]="Unity compilation callbacks are global observations after dispatch, not proof of causal attribution or successful domain reload. "+DeveloperWorkflowPolicy.CompilerScopeWarning+""};SaveExplicit();
             EditorWake.RequestDeferred(); return ExplicitStatus(id);
         }
         internal static bool NeedsPump => ExplicitPending;

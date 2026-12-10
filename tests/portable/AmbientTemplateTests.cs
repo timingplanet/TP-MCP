@@ -11,17 +11,17 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class AmbientTemplateTests
     {
-        private Type probe;
+        private Type probe,probeV2;
         [OneTimeSetUp]
         public void CompileGeneratedSourceAgainstSyntheticApi()
         {
-            var syntax = new[]{CSharpSyntaxTree.ParseText(UdonTemplates.Source("ambient_zones","TestAmbient")),CSharpSyntaxTree.ParseText(Stubs),CSharpSyntaxTree.ParseText(Harness)};
+            var syntax = new[]{CSharpSyntaxTree.ParseText(UdonTemplates.Source("ambient_zones","TestAmbient")),CSharpSyntaxTree.ParseText(UdonTemplates.Source("ambient_zones_v2","TestAmbientV2")),CSharpSyntaxTree.ParseText(Stubs),CSharpSyntaxTree.ParseText(Harness),CSharpSyntaxTree.ParseText(HarnessV2)};
             var refs=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator).Select(p=>MetadataReference.CreateFromFile(p));
             var compilation=CSharpCompilation.Create("AmbientSynthetic_"+Guid.NewGuid().ToString("N"),syntax,refs,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             using var output=new MemoryStream();
             var result=compilation.Emit(output);
             Assert.IsTrue(result.Success,string.Join("\n",result.Diagnostics.Where(d=>d.Severity==DiagnosticSeverity.Error)));
-            probe=Assembly.Load(output.ToArray()).GetType("Probe");
+            var assembly=Assembly.Load(output.ToArray());probe=assembly.GetType("Probe");probeV2=assembly.GetType("ProbeV2");
         }
         [TestCase("default")]
         [TestCase("interior")]
@@ -38,6 +38,40 @@ namespace TimingPlanet.ProjectBridge.Tests
             catch(TargetInvocationException e){Assert.Fail(e.InnerException?.Message??e.Message);}
         }
 
+        [TestCase("floor_box")]
+        [TestCase("feet")]
+        [TestCase("head")]
+        [TestCase("horizontal_edge")]
+        [TestCase("vertical_edge")]
+        [TestCase("sphere")]
+        [TestCase("no_head")]
+        public void MetreAmbientLogic(string name)
+        {
+            try{probeV2.GetMethod("Run").Invoke(null,new object[]{name});}
+            catch(TargetInvocationException e){Assert.Fail(e.InnerException?.Message??e.Message);}
+        }
+        const string HarnessV2=@"
+using System;
+using System.Reflection;
+using UnityEngine;
+using VRC.SDKBase;
+public static class ProbeV2 {
+ static void Call(TestAmbientV2 a,string m)=>typeof(TestAmbientV2).GetMethod(m,BindingFlags.Instance|BindingFlags.NonPublic).Invoke(a,null);
+ static void Approx(float a,float b){if(Math.Abs(a-b)>.001f)throw new Exception(""Expected ""+b+"" got ""+a);}
+ public static void Run(string test){
+  var a=new TestAmbientV2{sources=new[]{new AudioSource(),new AudioSource()},gains=new[]{1f,.8f},zones=new[]{new Transform{position=new Vector3(0,2.6f,0),lossyScale=new Vector3(24,5.2f,12)}},shapes=new[]{0},priorities=new[]{1},edgeMetres=new[]{.5f},fadeSeconds=.02f};
+  var player=Networking.LocalPlayer;player.position=new Vector3(0,.15f,0);player.head=new Vector3(0,1.75f,0);
+  float weight=1f;
+  if(test==""feet""){a.samplingMode=2;weight=.3f;}
+  if(test==""head"")a.samplingMode=1;
+  if(test==""horizontal_edge""){player.position.x=11.75f;player.head.x=11.75f;weight=.5f;}
+  if(test==""vertical_edge""){player.position.y=.05f;player.head.y=.45f;weight=.5f;}
+  if(test==""sphere""){a.shapes[0]=1;a.zones[0].position=new Vector3();a.zones[0].lossyScale=new Vector3(4,4,4);a.samplingMode=2;player.position=new Vector3(1.75f,0,0);weight=.5f;}
+  if(test==""no_head"")player.head=player.position;
+  Call(a,""OnEnable"");Call(a,""Start"");for(int i=0;i<30;i++)Call(a,""Update"");
+  Approx(a.sources[0].volume,1-weight);Approx(a.sources[1].volume,.8f*weight);Approx(a.currentWeights[0]+a.currentWeights[1],1f);
+ }
+}";
         const string Stubs=@"
 using System;
 namespace UnityEngine {
@@ -52,15 +86,22 @@ namespace UnityEngine {
   public float x,y,z;
   public Vector3(float a,float b,float c){x=a;y=b;z=c;}
   public float magnitude=>(float)Math.Sqrt(x*x+y*y+z*z);
+  public static Vector3 up=>new Vector3(0,1,0);
+  public static Vector3 operator +(Vector3 a,Vector3 b)=>new Vector3(a.x+b.x,a.y+b.y,a.z+b.z);
+  public static Vector3 operator -(Vector3 a,Vector3 b)=>new Vector3(a.x-b.x,a.y-b.y,a.z-b.z);
+  public static Vector3 operator *(Vector3 a,float b)=>new Vector3(a.x*b,a.y*b,a.z*b);
+  public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;
+  public static Vector3 Lerp(Vector3 a,Vector3 b,float t)=>a+(b-a)*t;
  }
  public class Transform {
-  public GameObject gameObject=new GameObject(); public Vector3 position;
-  public Vector3 InverseTransformPoint(Vector3 p)=>new Vector3(p.x-position.x,p.y-position.y,p.z-position.z);
+  public GameObject gameObject=new GameObject(); public Vector3 position;public Vector3 lossyScale=new Vector3(1,1,1);
+  public Vector3 InverseTransformPoint(Vector3 p)=>new Vector3((p.x-position.x)/lossyScale.x,(p.y-position.y)/lossyScale.y,(p.z-position.z)/lossyScale.z);
  }
  public static class Mathf {
   public static float Clamp(float v,float lo,float hi)=>Math.Min(hi,Math.Max(lo,v));
   public static float Clamp01(float v)=>Clamp(v,0,1);
   public static float Max(float a,float b)=>Math.Max(a,b);
+  public static float Min(float a,float b)=>Math.Min(a,b);
   public static float Abs(float a)=>Math.Abs(a);
   public static float Exp(float a)=>(float)Math.Exp(a);
   public static float Lerp(float a,float b,float t)=>a+(b-a)*Clamp01(t);
@@ -75,8 +116,8 @@ namespace UdonSharp {
 }
 namespace VRC.Udon {public class Placeholder{}}
 namespace VRC.SDKBase {
- public class Player { public UnityEngine.Vector3 position; public UnityEngine.Vector3 GetPosition()=>position;}
- public static class Networking { public static Player LocalPlayer=new Player();}
+ public class VRCPlayerApi { public UnityEngine.Vector3 position,head;public enum TrackingDataType{Head} public struct TrackingData{public UnityEngine.Vector3 position;} public UnityEngine.Vector3 GetPosition()=>position;public TrackingData GetTrackingData(TrackingDataType type)=>new TrackingData{position=head};}
+ public static class Networking { public static VRCPlayerApi LocalPlayer=new VRCPlayerApi();}
  public static class Utilities {public static bool IsValid(object x)=>x!=null;}
 }";
         const string Harness=@"

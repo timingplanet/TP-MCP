@@ -1,10 +1,36 @@
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 using TimingPlanet.ProjectBridge;
 
 namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase("all_eligible",2,0)]
+        [TestCase("all_skipped",0,2)]
+        [TestCase("mixed",1,1)]
+        [TestCase("duplicate",0,2)]
+        public void ColliderAuditNormalizesNullReasonsAndNeverGroupsNullPropertyNames(string mode,int candidates,int skipped)
+        {
+            JObject Row(string path,string reason)=>new JObject{["object_path"]=path,["skip_reason"]=new JValue(reason)};
+            var rows=new[]{Row("A",mode=="all_skipped"?"existing_collision":null),Row(mode=="duplicate"?"A":"B",mode=="all_skipped"||mode=="mixed"?"missing_shared_mesh":null)};
+            var counts=DeveloperWorkflowPolicy.ColliderAuditCounts(rows);
+            Assert.AreEqual(candidates,System.Linq.Enumerable.Count(rows,r=>r["skip_reason"].Type==JTokenType.Null));
+            Assert.AreEqual(skipped,System.Linq.Enumerable.Sum(counts.Properties(),p=>p.Value.Value<int>()));
+            if(mode=="duplicate")Assert.AreEqual(2,counts.Value<int>("ambiguous_path"));
+        }
+        [TestCase(0,false,false,0,0)]
+        [TestCase(90,false,false,3,0)]
+        [TestCase(180,false,false,3,3)]
+        [TestCase(270,false,false,0,3)]
+        [TestCase(0,true,false,3,0)]
+        [TestCase(0,false,true,0,3)]
+        [TestCase(90,true,false,3,3)]
+        public void CubemapFaceTransformsUseClockwiseThenOutputFlips(int rotation,bool flipX,bool flipY,int x,int y)
+        {
+            Assert.AreEqual((x,y),DeveloperWorkflowPolicy.FaceSourceCoordinate(0,0,4,rotation,flipX,flipY));
+            var coords=new System.Collections.Generic.HashSet<(int,int)>();for(int v=0;v<4;v++)for(int u=0;u<4;u++)coords.Add(DeveloperWorkflowPolicy.FaceSourceCoordinate(u,v,4,rotation,flipX,flipY));Assert.AreEqual(16,coords.Count);
+        }
         [TestCase("queued",0,false,false,"2026-12-08T01:00:00Z",null,"upgrade_retired")]
         [TestCase("queued",0,true,false,"2026-12-08T01:00:00Z",null,"upgrade_interrupted")]
         [TestCase("awaiting_asset",0,true,false,"2026-12-08T01:00:00Z","2026-12-08T01:00:30Z","upgrade_interrupted")]

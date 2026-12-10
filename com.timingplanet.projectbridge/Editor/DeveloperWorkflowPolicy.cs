@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 
 namespace TimingPlanet.ProjectBridge
 {
@@ -12,6 +13,14 @@ namespace TimingPlanet.ProjectBridge
     internal static class DeveloperWorkflowPolicy
     {
         internal const int ImportQueueSchema=2;
+        // The SDK can compile and serialize other programs even when one script or scene was targeted.
+        internal const string CompilerScopeWarning="Unity/UdonSharp compilation and Play Mode entry can invoke project-wide callbacks and serialize unrelated program assets. A disposable scene is not a project isolation boundary; use a separate project or backed-up clone for compiler QA.";
+        internal static JObject ColliderAuditCounts(JObject[] rows)
+        {
+            var duplicatePaths=new HashSet<string>(rows.GroupBy(r=>r.Value<string>("object_path"),StringComparer.Ordinal).Where(g=>g.Count()>1).Select(g=>g.Key),StringComparer.Ordinal);
+            foreach(var row in rows){if(duplicatePaths.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";else if(string.IsNullOrEmpty(row.Value<string>("skip_reason")))row["skip_reason"]=JValue.CreateNull();}
+            return new JObject(rows.Where(r=>r["skip_reason"].Type!=JTokenType.Null).GroupBy(r=>r.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
+        }
         // Bottom-left pixel coordinates. Undo output flips then inverse clockwise rotation.
         internal static (int,int) FaceSourceCoordinate(int x,int y,int size,int rotate,bool flipX,bool flipY)
         {

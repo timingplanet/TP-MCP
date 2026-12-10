@@ -30,11 +30,28 @@ namespace TimingPlanet.ProjectBridge.Tests
                 Assert.AreEqual("missing_mesh_filter",PrefabWorkflow.ColliderSkip(saved,saved,out _));
                 Assert.IsNull(PrefabWorkflow.ColliderSkip(saved,saved.transform.GetChild(0).gameObject,out var mesh));
                 Assert.IsNotNull(mesh);
+                var audit=new JObject();PrefabWorkflow.PopulateColliderAudit(audit,new[]{new JObject{["object_path"]=".",["skip_reason"]=new JValue(PrefabWorkflow.ColliderSkip(saved,saved,out _))},new JObject{["object_path"]="Cube",["skip_reason"]=new JValue(PrefabWorkflow.ColliderSkip(saved,saved.transform.GetChild(0).gameObject,out _))}},new JObject{["include_skipped"]=true});
+                Assert.AreEqual(1,audit.Value<int>("candidate_count"));Assert.AreEqual(JTokenType.Null,audit["candidates"][0]["skip_reason"].Type);Assert.AreEqual(1,audit["skipped_counts"].Value<int>("missing_mesh_filter"));
                 var loaded=PrefabUtility.LoadPrefabContents(folder+"/Audit.prefab");
                 try{Assert.IsNull(PrefabWorkflow.ColliderSkip(loaded,loaded.transform.GetChild(0).gameObject,out var loadedMesh));Assert.AreSame(mesh,loadedMesh);}
                 finally{PrefabUtility.UnloadPrefabContents(loaded);}
             }
             finally{EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
+        }
+        [Test]
+        public void ProBuilderAuthoredGeometryCanBeReadWithoutPersistentRenderMesh()
+        {
+            var generator=VrchatTools.FindType("UnityEngine.ProBuilder.ShapeGenerator");var pivot=VrchatTools.FindType("UnityEngine.ProBuilder.PivotLocation");if(generator==null||pivot==null)Assert.Ignore("Optional ProBuilder unavailable");
+            var method=generator.GetMethod("GenerateCube",new[]{pivot,typeof(Vector3)});if(method==null)Assert.Ignore("Installed public ProBuilder cube API unavailable");
+            string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");Assert.IsFalse(string.IsNullOrEmpty(AssetDatabase.CreateFolder("Assets",folder.Substring(7))));var scene=EditorSceneManager.NewPreviewScene();GameObject go=null;
+            try{
+                var pb=method.Invoke(null,new object[]{Enum.Parse(pivot,"Center"),new Vector3(1,2,3)}) as Component;Assert.IsNotNull(pb);go=pb.gameObject;SceneManager.MoveGameObjectToScene(go,scene);go.name="ProBuilderFixture";foreach(var c in go.GetComponents<Collider>())Object.DestroyImmediate(c);
+                var expected=ProBuilderOps.ReadCollisionGeometry(go);Assert.IsNotNull(expected);Assert.AreEqual(12,expected.Triangles.Length/3);
+                var saved=PrefabUtility.SaveAsPrefabAsset(go,folder+"/Fixture.prefab",out bool ok);Assert.IsTrue(ok);Assert.IsNotNull(saved);
+                var actual=ProBuilderOps.ReadCollisionGeometry(saved);Assert.IsNotNull(actual);Assert.AreEqual(expected.Fingerprint,actual.Fingerprint);
+                Assert.IsNull(PrefabWorkflow.ColliderSkip(saved,saved,out _));
+                var mesh=new Mesh();try{mesh.vertices=actual.Vertices;mesh.triangles=actual.Triangles;Assert.IsTrue(actual.Matches(mesh));}finally{Object.DestroyImmediate(mesh);}
+            }finally{if(go!=null&&go.scene!=scene)Object.DestroyImmediate(go);EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
         }
         [Test]
         public void DrawCoverageDistinguishesZeroCountersFromMissingCounters()

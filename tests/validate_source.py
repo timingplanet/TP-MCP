@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.16'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.1'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -56,9 +56,9 @@ for guard in ['configure_pickup','set_spawns','Duplicate spawn objects','replace
 assert 'case "world_network": return WorldOps.Run(action,a);' in catalog
 assert 'Action("audit","inspect_pickup","configure_pickup","set_spawns")' in catalog
 templates=(pkg/'Editor/UdonTemplates.cs').read_text(encoding="utf-8")
-expected_templates={'interact','local_toggle','synced_toggle','teleport','light_toggle','synced_light','synced_animator','local_group_toggle','pickup_reset','ambient_zones'}
-assert set(re.findall(r'case "([a-z_]+)": return prefix',templates))==expected_templates
-assert set(re.findall(r'\["template"\]="([a-z_]+)"',templates))==expected_templates
+expected_templates={'interact','local_toggle','synced_toggle','teleport','light_toggle','synced_light','synced_animator','local_group_toggle','pickup_reset','ambient_zones','ambient_zones_v2'}
+assert set(re.findall(r'case "([a-z_0-9]+)": return prefix',templates))==expected_templates
+assert set(re.findall(r'\["template"\]="([a-z_0-9]+)"',templates))==expected_templates
 for name in expected_templates: assert '"'+name+'"' in catalog
 for guard in ['Networking.IsOwner','RequestSerialization','OnDeserialization','target.Respawn()','transform.IsChildOf']: assert guard in templates
 assert 'if(action=="templates") return UdonTemplates.Describe();' in udon
@@ -615,6 +615,23 @@ for file,needles in {
     'PresentationOps.cs':['Ambiguous Camera target','Stop particle preview','CurveInfo','settings["max_particles"]!=null'],
     'PresentationTextures.cs':['CompressedHQ','texture.graphicsFormat','textureCompression=compression'],
     'AnimationOps.cs':['syncedLayerIndex','originalDefault','originalStates.All','Blend child identity or threshold changed']
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
+
+# 1.1.0-alpha.1 regression contracts.
+for file,needles in {
+    'DeveloperWorkflowPolicy.cs':['ColliderAuditCounts','JValue.CreateNull()','FaceSourceCoordinate','CompilerScopeWarning'],
+    'PrefabWorkflow.cs':['PopulateColliderAudit','collision_meshes','geometry.Matches(mesh)','generated_probuilder:','collider_mesh_preview','TPMCP_Collision_'],
+    'ProBuilderOps.cs':['ReadCollisionGeometry','vertexCount','triangleCount','Fingerprint'],
+    'VrcCreation.cs':['descriptors.Length>1','Existing component IDs:'],
+    'RuntimeOps.cs':['audio_volume','audio_playing','udon_variable','Teleport requires current expected_domain and expected_scene_token'],
+    'ScenarioOps.cs':['runtimeArgs["expected_scene_token"]','interruption_reason','dispatch_pending'],
+    'UdonIntegration.cs':['ObserveVariable','GetProgramVariable','Field "+item.Name'],
+    'PresentationOps.cs':['edge_metres','samplingMode','template_version','no shear'],
+    'UdonTemplates.cs':['ambient_zones_v2','TrackingDataType.Head','edgeMetres'],
+    'PresentationTextures.cs':['FacePlan','GetSourceTextureWidthAndHeight','FaceSourceCoordinate','ImageConversion.LoadImage'],
+    'ScriptImports.cs':['compiler_scope_warning'],
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)

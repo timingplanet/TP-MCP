@@ -37,7 +37,7 @@ namespace TimingPlanet.ProjectBridge
             }
             if(EditorApplication.isPlaying!=EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Unity is already changing Play Mode; wait and inspect status");
             if(play&&!EditorApplication.isPlaying&&ScriptImports.HasPending)throw new InvalidOperationException("Script import or reload pending; inspect udonsharp jobs before Play Mode");
-            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["target_playing"]=play,["state"]="queued",["requested_utc"]=Stamp(),["event_systems_before"]=EventSystemsBeforeTransition()};Save();
+            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["target_playing"]=play,["state"]="queued",["requested_utc"]=Stamp(),["event_systems_before"]=EventSystemsBeforeTransition(),["compiler_scope_warning"]=DeveloperWorkflowPolicy.CompilerScopeWarning,["pending_script_imports_before"]=ScriptImports.HasPending};Save();
             if(EditorApplication.isPlaying==play)Finish("completed","Already in requested mode");
             EditorApplication.QueuePlayerLoopUpdate();
             return Status();
