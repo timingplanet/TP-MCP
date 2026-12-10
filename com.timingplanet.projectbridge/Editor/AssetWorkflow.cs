@@ -25,8 +25,12 @@ namespace TimingPlanet.ProjectBridge
             ToolCatalog.Write();StableInspection();
             if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending||BridgeLogs.NeedsPump||UdonIntegration.CompileScheduled)
                 throw new InvalidOperationException("Wait for lighting/imports before asset edits");
-            if(requireSavedScenes&&Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path)))
-                throw new InvalidOperationException("Save dirty or unsaved scenes explicitly before asset operations");
+            if(requireSavedScenes)
+            {
+                var blockers=Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt)
+                    .Where(s=>s.isDirty||string.IsNullOrEmpty(s.path)).Select(s=>(string.IsNullOrEmpty(s.path)?"<unsaved "+s.name+">":s.path)+" (handle "+s.handle+", "+(s.isDirty?"dirty":"unsaved")+")").ToArray();
+                if(blockers.Length>0)throw new InvalidOperationException("Save dirty or unsaved scenes explicitly before asset operations. Blocking scenes: "+string.Join(", ",blockers.Take(20))+(blockers.Length>20?" (additional blockers omitted)":"")+". Do not save unrelated scenes without approval.");
+            }
             var blocked=EditorOps.DirtyAssetScope(path);
             if(blocked.Count>0)throw new InvalidOperationException("Save relevant dirty assets before editing "+path+": "+string.Join(", ",blocked.Values<string>().Take(20))+". Unrelated dirty assets are left untouched.");
         }
@@ -120,9 +124,9 @@ namespace TimingPlanet.ProjectBridge
             {
                 var rows=AssetDatabase.LoadAllAssetsAtPath(path).Where(x=>x!=null).Select(x=>{
                     bool ok=AssetDatabase.TryGetGUIDAndLocalFileIdentifier(x,out string guid,out long local);
-                    return new JObject{["name"]=x.name,["type"]=x.GetType().FullName,["guid"]=ok?guid:null,["local_file_id"]=ok?new JValue(local):JValue.CreateNull(),["main_asset"]=AssetDatabase.IsMainAsset(x)};
+                    return new JObject{["name"]=x.name,["type"]=x.GetType().FullName,["guid"]=ok?guid:null,["local_file_id"]=ok?new JValue(local):JValue.CreateNull(),["local_file_id_exact"]=ok?new JValue(DeveloperWorkflowPolicy.ExactFileId(local)):JValue.CreateNull(),["main_asset"]=AssetDatabase.IsMainAsset(x)};
                 }).ToArray();int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                return new JObject{["asset"]=Identity(path),["total"]=rows.Length,["offset"]=offset,["objects"]=new JArray(rows.Skip(offset).Take(ToolCatalog.Limit(a,100,300)))};
+                return new JObject{["asset"]=Identity(path),["total"]=rows.Length,["offset"]=offset,["objects"]=new JArray(rows.Skip(offset).Take(ToolCatalog.Limit(a,100,300))),["note"]="Use local_file_id_exact (decimal string) with guid for lossless identity; legacy local_file_id numeric values can lose precision in JSON clients."};
             }
             if(!Supported(path))throw new ArgumentException("Move/copy supports individual prefabs, materials, clips, controllers, physics materials, common texture/audio/model files. Scripts, Udon programs, folders and scenes excluded");
             string dest=EditorOps.AssetPath(a,"destination",Path.GetExtension(path),true);

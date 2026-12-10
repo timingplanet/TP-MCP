@@ -130,6 +130,7 @@ namespace TimingPlanet.ProjectBridge
         static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh,out ProBuilderOps.CollisionGeometry geometry)
         {
             mesh=null;geometry=null;
+            if(ToolCatalog.IsGeneratedTextMesh(go))return "generated_text_mesh";
             // Enumerate actual serialized components. Do not infer renderer existence from visibility or Unity missing-component proxies.
             var filters=go.GetComponents<MeshFilter>().Where(x=>x!=null).ToArray();
             var renderers=go.GetComponents<MeshRenderer>().Where(x=>x!=null).ToArray();

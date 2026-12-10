@@ -284,7 +284,7 @@ namespace TimingPlanet.ProjectBridge
             float fov=a["field_of_view"]==null?(source==null?60:source.fieldOfView):EditorOps.Number(a["field_of_view"]);if(fov<1||fov>179)throw new ArgumentException("field_of_view must be 1–179");
             int width=Mathf.Clamp(a.Value<int?>("width")??960,128,1600),height=Mathf.Clamp(a.Value<int?>("height")??540,128,1200);
             GameObject temporary=null;Camera camera=source;RenderTexture target=null;var oldActive=RenderTexture.active;RenderTexture oldTarget=null;Texture2D image=null;
-            try {if(posed){temporary=EditorUtility.CreateGameObjectWithHideFlags("TP-MCP capture",HideFlags.HideAndDontSave,typeof(Camera));camera=temporary.GetComponent<Camera>();if(source!=null)camera.CopyFrom(source);camera.enabled=false;camera.transform.SetPositionAndRotation(position,rotation);if(a["field_of_view"]!=null){camera.orthographic=false;camera.fieldOfView=fov;}}target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);oldTarget=camera.targetTexture;camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=posed?"temporary_pose":a["id"]==null?"scene_view_camera":"explicit_camera",["note"]=a["id"]==null?"Scene view camera render; editor overlays and gizmos may be absent.":"Explicit camera render, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
+            try {if(posed){temporary=EditorUtility.CreateGameObjectWithHideFlags("TP-MCP capture",HideFlags.HideAndDontSave,typeof(Camera));camera=temporary.GetComponent<Camera>();if(source!=null)camera.CopyFrom(source);camera.enabled=false;camera.transform.SetPositionAndRotation(position,rotation);if(a["field_of_view"]!=null){camera.orthographic=false;camera.fieldOfView=fov;}}target=RenderTexture.GetTemporary(width,height,24,RenderTextureFormat.ARGB32);oldTarget=camera.targetTexture;camera.targetTexture=target;camera.Render();RenderTexture.active=target;image=new Texture2D(width,height,TextureFormat.RGB24,false);image.ReadPixels(new Rect(0,0,width,height),0,0);image.Apply();var data=image.EncodeToJPG(80);return new JObject{["image_base64"]=Convert.ToBase64String(data),["mime_type"]="image/jpeg",["width"]=width,["height"]=height,["source"]=posed?"temporary_pose":a["id"]==null?"scene_view_camera":"explicit_camera",["render_scope"]="loaded_scenes_visible_to_camera",["loaded_scene_count"]=UnityEngine.SceneManagement.SceneManager.sceneCount,["note"]=a["id"]==null?"Scene view camera render across loaded scenes; scene token is not a render filter; editor overlays and gizmos may be absent.":"Explicit camera render across loaded scenes, not a VRChat client screenshot; editor gizmos and UI may be absent."};}
             finally{if(camera!=null&&target!=null)camera.targetTexture=oldTarget;RenderTexture.active=oldActive;if(target!=null)RenderTexture.ReleaseTemporary(target);if(image!=null)Object.DestroyImmediate(image);if(temporary!=null)Object.DestroyImmediate(temporary);}
         }
         static JObject Text3D(JObject a)
@@ -315,6 +315,52 @@ namespace TimingPlanet.ProjectBridge
                 return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["component_id"]=c.GetInstanceID()};
             });
         }
+        // Undo.SetTransformParent preserves world pose. Reset every local RectTransform
+        // axis after stretching; changing 2D offsets alone leaves the old world Z.
+        internal static void LayoutButtonLabel(RectTransform label)
+        {
+            label.localScale=Vector3.one;label.localRotation=Quaternion.identity;
+            label.anchorMin=Vector2.zero;label.anchorMax=Vector2.one;label.pivot=new Vector2(.5f,.5f);
+            label.offsetMin=new Vector2(8,4);label.offsetMax=new Vector2(-8,-4);
+            label.anchoredPosition3D=Vector3.zero;
+        }
+        internal static JObject PersistentListener(SerializedProperty item)
+        {
+            var target=item.FindPropertyRelative("m_Target")?.objectReferenceValue;
+            var mode=item.FindPropertyRelative("m_Mode");int index=mode?.enumValueIndex??-1;
+            string modeName=mode!=null&&index>=0&&index<mode.enumNames.Length?mode.enumNames[index]:"Unknown";
+            var args=item.FindPropertyRelative("m_Arguments");
+            JToken argument=JValue.CreateNull();bool observed=false;
+            switch(modeName)
+            {
+                case "EventDefined":case "Void":observed=true;break;
+                case "Object":
+                    var objectField=args?.FindPropertyRelative("m_ObjectArgument");
+                    if(objectField!=null&&objectField.propertyType==SerializedPropertyType.ObjectReference)
+                    {
+                        var value=objectField.objectReferenceValue;
+                        if(value!=null)argument=EditorOps.Info(value);
+                        observed=value!=null||objectField.objectReferenceInstanceIDValue==0;
+                    }
+                    break;
+                case "Int":
+                    var intField=args?.FindPropertyRelative("m_IntArgument");
+                    if(intField!=null){argument=new JValue(intField.intValue);observed=true;}break;
+                case "Float":
+                    var floatField=args?.FindPropertyRelative("m_FloatArgument");
+                    if(floatField!=null&&!float.IsNaN(floatField.floatValue)&&!float.IsInfinity(floatField.floatValue)){argument=new JValue(floatField.floatValue);observed=true;}break;
+                case "String":
+                    var stringField=args?.FindPropertyRelative("m_StringArgument");
+                    if(stringField!=null){argument=new JValue(stringField.stringValue);observed=true;}break;
+                case "Bool":
+                    var boolField=args?.FindPropertyRelative("m_BoolArgument");
+                    if(boolField!=null){argument=new JValue(boolField.boolValue);observed=true;}break;
+            }
+            return new JObject{["target_id"]=target==null?0:target.GetInstanceID(),["method"]=item.FindPropertyRelative("m_MethodName")?.stringValue,
+                ["mode"]=modeName,["mode_index"]=index,["argument"]=argument,["argument_observed"]=observed,
+                ["object_argument_type"]=args?.FindPropertyRelative("m_ObjectArgumentAssemblyTypeName")?.stringValue,
+                ["string_argument"]=args?.FindPropertyRelative("m_StringArgument")?.stringValue,["state"]=item.FindPropertyRelative("m_CallState")?.enumValueIndex??-1};
+        }
         internal static JObject Ui(string action,JObject a)
         {
             if(action=="text_3d")return Text3D(a);
@@ -323,7 +369,7 @@ namespace TimingPlanet.ProjectBridge
                 var go=ToolCatalog.UiObject(a.Value<int>("id"));
                 var items=go.GetComponentsInChildren<Component>(true).Where(c=>c!=null&&c.GetType().FullName=="UnityEngine.UI.Button").Take(100).Select(c=>{
                     var so=new SerializedObject(c);var calls=so.FindProperty("m_OnClick.m_PersistentCalls.m_Calls");var events=new JArray();
-                    if(calls!=null&&calls.isArray)for(int j=0;j<Math.Min(calls.arraySize,100);j++){var item=calls.GetArrayElementAtIndex(j);var target=item.FindPropertyRelative("m_Target")?.objectReferenceValue;events.Add(new JObject{["target_id"]=target==null?0:target.GetInstanceID(),["method"]=item.FindPropertyRelative("m_MethodName")?.stringValue,["string_argument"]=item.FindPropertyRelative("m_Arguments.m_StringArgument")?.stringValue,["state"]=item.FindPropertyRelative("m_CallState")?.enumValueIndex??-1});}
+                    if(calls!=null&&calls.isArray)for(int j=0;j<Math.Min(calls.arraySize,100);j++)events.Add(PersistentListener(calls.GetArrayElementAtIndex(j)));
                     return new JObject{["button_id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["path"]=ToolCatalog.HierarchyPath(c.gameObject),["listeners"]=events};
                 });
                 return new JObject{["object"]=ToolCatalog.ObjectInfo(go),["buttons"]=new JArray(items)};
@@ -352,7 +398,7 @@ namespace TimingPlanet.ProjectBridge
                 var go=new GameObject(a.Value<string>("name")??action,rectType);Undo.RegisterCreatedObjectUndo(go,"Create UI element");Undo.SetTransformParent(go.transform,parent.transform,"Parent UI element");var rect=(RectTransform)go.transform;rect.localScale=Vector3.one;rect.localRotation=a["rotation"]==null?Quaternion.identity:Quaternion.Euler(ToolCatalog.Vector(a["rotation"]));rect.anchoredPosition3D=offset;rect.sizeDelta=dims;
                 string typeName=action=="text"?"TMPro.TextMeshProUGUI":"UnityEngine.UI.Image";var type=VrchatTools.FindType(typeName);if(type==null)throw new InvalidOperationException("Required UI type unavailable: "+typeName);var comp=Undo.AddComponent(go,type);if(comp==null)throw new InvalidOperationException("UI component could not be created");var so=new SerializedObject(comp);if(action=="text"){var text=so.FindProperty("m_text");if(text==null)throw new InvalidOperationException("TMP text property unavailable");text.stringValue=a.Value<string>("text")??"Text";var font=so.FindProperty("m_fontSize");if(font!=null)font.floatValue=a["font_size"]==null?36:EditorOps.Number(a["font_size"]);}var color=so.FindProperty(action=="text"?"m_fontColor":"m_Color");if(color!=null&&a["color"]!=null)color.colorValue=EditorOps.ColorValue(a["color"]);so.ApplyModifiedProperties();if(action=="button"){var bt=VrchatTools.FindType("UnityEngine.UI.Button");if(bt==null)throw new InvalidOperationException("Unity UI Button unavailable");var b=Undo.AddComponent(go,bt);var bs=new SerializedObject(b);var graphic=bs.FindProperty("m_TargetGraphic");if(graphic!=null){graphic.objectReferenceValue=comp;bs.ApplyModifiedProperties();}EditorOps.Dirty(b);
                     var labelType=VrchatTools.FindType("TMPro.TextMeshProUGUI");
-                    if(labelType!=null){var label=new GameObject("Label",typeof(RectTransform));Undo.RegisterCreatedObjectUndo(label,"Create button label");Undo.SetTransformParent(label.transform,go.transform,"Parent button label");var lr=(RectTransform)label.transform;lr.localScale=Vector3.one;lr.localRotation=Quaternion.identity;lr.anchorMin=Vector2.zero;lr.anchorMax=Vector2.one;lr.offsetMin=new Vector2(8,4);lr.offsetMax=new Vector2(-8,-4);var lc=Undo.AddComponent(label,labelType);if(lc==null)throw new InvalidOperationException("Could not create button label");var ls=new SerializedObject(lc);var lt=ls.FindProperty("m_text");if(lt!=null)lt.stringValue=a.Value<string>("text")??go.name;var fs=ls.FindProperty("m_fontSize");if(fs!=null)fs.floatValue=a["font_size"]==null?28:EditorOps.Number(a["font_size"]);var rc=ls.FindProperty("m_RaycastTarget");if(rc!=null)rc.boolValue=false;var fc=ls.FindProperty("m_fontColor");if(fc!=null)fc.colorValue=Color.white;ls.ApplyModifiedProperties();var alignment=labelType.GetProperty("alignment");if(alignment!=null&&alignment.CanWrite&&alignment.PropertyType.IsEnum&&Enum.GetNames(alignment.PropertyType).Contains("Center"))alignment.SetValue(lc,Enum.Parse(alignment.PropertyType,"Center"),null);EditorOps.Dirty(lc);}
+                    if(labelType!=null){var label=new GameObject("Label",typeof(RectTransform));Undo.RegisterCreatedObjectUndo(label,"Create button label");Undo.SetTransformParent(label.transform,go.transform,"Parent button label");var lr=(RectTransform)label.transform;LayoutButtonLabel(lr);var lc=Undo.AddComponent(label,labelType);if(lc==null)throw new InvalidOperationException("Could not create button label");var ls=new SerializedObject(lc);var lt=ls.FindProperty("m_text");if(lt!=null)lt.stringValue=a.Value<string>("text")??go.name;var fs=ls.FindProperty("m_fontSize");if(fs!=null)fs.floatValue=a["font_size"]==null?28:EditorOps.Number(a["font_size"]);var rc=ls.FindProperty("m_RaycastTarget");if(rc!=null)rc.boolValue=false;var fc=ls.FindProperty("m_fontColor");if(fc!=null)fc.colorValue=Color.white;ls.ApplyModifiedProperties();var alignment=labelType.GetProperty("alignment");if(alignment!=null&&alignment.CanWrite&&alignment.PropertyType.IsEnum&&Enum.GetNames(alignment.PropertyType).Contains("Center"))alignment.SetValue(lc,Enum.Parse(alignment.PropertyType,"Center"),null);EditorOps.Dirty(lc);}
                     if(a["color"]==null&&color!=null){so.Update();color=so.FindProperty("m_Color");if(color!=null){color.colorValue=new Color(.14f,.28f,.36f,1);so.ApplyModifiedProperties();}}
                 }EditorOps.Dirty(comp);return new JObject{["object"]=ToolCatalog.ObjectMutation(go,a),["note"]="UI element created; button events are not wired automatically."};
             });

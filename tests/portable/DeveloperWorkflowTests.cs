@@ -6,6 +6,12 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase(6574527156622024783L,"6574527156622024783")]
+        [TestCase(long.MinValue,"-9223372036854775808")]
+        [TestCase(long.MaxValue,"9223372036854775807")]
+        [TestCase(0L,"0")]
+        public void FileIdentityUsesLosslessDecimalString(long id,string expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.ExactFileId(id));
         [TestCase("Bool","If",null,true)]
         [TestCase("Bool","Greater",1d,false)]
         [TestCase("Float","Greater",0.5d,true)]

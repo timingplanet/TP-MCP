@@ -14,6 +14,58 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void ButtonLabelLayoutResetsDepthUnderTranslatedRotatedCanvas()
+        {
+            var scene=EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var canvas=new GameObject("Canvas",typeof(RectTransform));SceneManager.MoveGameObjectToScene(canvas,scene);
+                canvas.transform.position=new Vector3(260,80,265);canvas.transform.rotation=Quaternion.Euler(14,37,12);canvas.transform.localScale=Vector3.one*.007f;
+                var button=new GameObject("Button",typeof(RectTransform));SceneManager.MoveGameObjectToScene(button,scene);button.transform.SetParent(canvas.transform,false);
+                ((RectTransform)button.transform).sizeDelta=new Vector2(290,72);
+                var label=new GameObject("Label",typeof(RectTransform));SceneManager.MoveGameObjectToScene(label,scene);label.transform.SetParent(button.transform,true);
+                var rect=(RectTransform)label.transform;WorkflowOps.LayoutButtonLabel(rect);
+                Assert.That(rect.anchoredPosition3D.magnitude,Is.LessThan(.001f));
+                Assert.That(rect.localPosition.z,Is.EqualTo(0f).Within(.001f));
+                Assert.AreEqual(new Vector2(8,4),rect.offsetMin);Assert.AreEqual(new Vector2(-8,-4),rect.offsetMax);
+                Assert.That(Quaternion.Angle(rect.localRotation,Quaternion.identity),Is.LessThan(.001f));Assert.AreEqual(Vector3.one,rect.localScale);
+            }
+            finally{EditorSceneManager.ClosePreviewScene(scene);}
+        }
+        [Test]
+        public void PersistentListenerInspectionDistinguishesBoolArguments()
+        {
+            var buttonType=VrchatTools.FindType("UnityEngine.UI.Button");if(buttonType==null)Assert.Ignore("Unity UI unavailable");
+            var scene=EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var go=new GameObject("Button",typeof(RectTransform));SceneManager.MoveGameObjectToScene(go,scene);var button=go.AddComponent(buttonType);
+                var target=new GameObject("Target");SceneManager.MoveGameObjectToScene(target,scene);
+                var click=(UnityEngine.Events.UnityEventBase)buttonType.GetProperty("onClick").GetValue(button,null);
+                UnityEditor.Events.UnityEventTools.AddBoolPersistentListener(click,target.SetActive,false);
+                UnityEditor.Events.UnityEventTools.AddBoolPersistentListener(click,target.SetActive,true);
+                var calls=new SerializedObject(button).FindProperty("m_OnClick.m_PersistentCalls.m_Calls");
+                Assert.AreEqual(2,calls.arraySize);
+                var first=WorkflowOps.PersistentListener(calls.GetArrayElementAtIndex(0));var second=WorkflowOps.PersistentListener(calls.GetArrayElementAtIndex(1));
+                Assert.AreEqual("Bool",first.Value<string>("mode"));Assert.AreEqual(JTokenType.Boolean,first["argument"].Type);
+                Assert.IsFalse(first.Value<bool>("argument"));Assert.IsTrue(second.Value<bool>("argument"));Assert.IsTrue(first.Value<bool>("argument_observed"));
+                Assert.AreEqual(target.GetInstanceID(),first.Value<int>("target_id"));
+            }
+            finally{EditorSceneManager.ClosePreviewScene(scene);}
+        }
+        [Test]
+        public void ColliderAuditSkipsGeneratedTextGeometry()
+        {
+            var scene=EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var go=new GameObject("Sign",typeof(TextMesh));SceneManager.MoveGameObjectToScene(go,scene);
+                Assert.AreEqual("generated_text_mesh",ToolCatalog.ColliderSkip(go,0,out _,out _));
+                Assert.AreEqual("generated_text_mesh",PrefabWorkflow.ColliderSkip(go,go,out _));
+            }
+            finally{EditorSceneManager.ClosePreviewScene(scene);}
+        }
+        [Test]
         public void ClipBindingAuditReportsMissingAndAmbiguousHierarchyTargets()
         {
             var scene=EditorSceneManager.NewPreviewScene();var clip=new AnimationClip();

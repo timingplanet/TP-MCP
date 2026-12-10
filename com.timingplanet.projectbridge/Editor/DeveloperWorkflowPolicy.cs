@@ -233,6 +233,7 @@ namespace TimingPlanet.ProjectBridge
             return tool!="project"&&tool!="batch"&&tool!="editor_code"&&!string.IsNullOrEmpty(tool);
         }
         // Length-prefixed fields avoid delimiter ambiguity; null and empty are distinct.
+        internal static string ExactFileId(long id)=>id.ToString(CultureInfo.InvariantCulture);
         internal static string ReviewToken(params string[] fields)
         {
             using(var stream=new MemoryStream())
