@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
     [InitializeOnLoad]
     internal static class BridgeServer
     {
-        internal const string Version = "1.1.0-alpha.3";
+        internal const string Version = "1.1.0-alpha.4";
         private static readonly string Pref = "TimingPlanet.ProjectBridge." + Application.dataPath + ".";
         private static readonly ConcurrentQueue<Work> Queue = new ConcurrentQueue<Work>();
         private static HttpListener listener;
@@ -387,7 +387,7 @@ namespace TimingPlanet.ProjectBridge
             internal Work(JObject message, int epoch) { Message = message; Epoch = epoch; }
             internal double WaitedMilliseconds() => (System.Diagnostics.Stopwatch.GetTimestamp() - enqueued) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             internal bool Begin() => Interlocked.CompareExchange(ref state, 1, 0) == 0;
-            internal bool Cancel() { if (Interlocked.CompareExchange(ref state, 2, 0) != 0) return false; Result.TrySetResult(Rpc.Error(Message["id"], -32000, "Editor stopped or reloading; request canceled")); return true; }
+            internal bool Cancel() { if (Interlocked.CompareExchange(ref state, 2, 0) != 0) return false; Result.TrySetResult(Rpc.TransportError(Message["id"], -32000, "Editor stopped or reloading; request canceled",(Message["params"]?["_meta"] as JObject)?.Value<string>("timingplanet/operation_id"),"canceled_before_execution")); return true; }
         }
     }
 }

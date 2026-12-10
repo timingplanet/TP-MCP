@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.3'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.4'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -510,7 +510,7 @@ for file, needles in {
     'ToolCatalog.cs':['ResolvePropertyReference','include_prefab_instances','skipped_prefab_roots','prefab_candidates','requires the audited root via target_path/id'],
     'RuntimeOps.cs':['teleport_local_player','local_player_position','TeleportTo','GetPosition','verified','Exactly one active ClientSim'],
     'ScriptImports.cs':['WakeQueued','rearmed_utc'],
-    'Rpc.cs':['receiptQuery','Guid.NewGuid().ToString("N")'],
+    'Rpc.cs':['OperationJournal.PrepareCall','Guid.NewGuid().ToString("N")'],
     'OperationJournal.cs':['Recent(string domain)']
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
@@ -660,3 +660,18 @@ for name,guards in {
 }.items():
     source=(pkg/'Editor'/name).read_text(encoding='utf-8')
     for guard in guards: assert guard in source, (name,guard)
+
+# 1.1.0-alpha.4 recovery, discovery and editor scheduling contracts.
+for name,guards in {
+ 'OperationJournal.cs':['PrepareCall','request_id','Conflicting operation IDs','Receipt/status queries'],
+ 'BridgeServer.cs':['CachedOperationStatus','Volatile.Read(ref receiptJson)','PublishReceiptSnapshot','Rpc.Receipt','started_outcome_unknown','dispatch_time_ms','slice.Elapsed.TotalMilliseconds<8','pumpingAutomation || pumpingDeferred'],
+ 'Rpc.cs':['TransportError','OperationJournal.PrepareCall','DUPLICATE_OPERATION'],
+ 'EditorWake.cs':['wakeNative','p95_ms','mean_ms','ObjectDisposedException'],
+ 'ToolCatalog.cs':['ProjectContext','index_only','CatalogSummary()','request_id is a direct MCP request field'],
+ 'DeveloperApi.cs':['typeCache','asm.IsDynamic','cachedTypes+rows.Length<=100000','next_offset'],
+ 'DependencyScan.cs':['Project changed after completion','nextSave','results_retained'],
+ 'BridgeDashboard.cs':['Copy operation ID','Operation receipts'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source,(name,guard)
+assert server.index('Rpc.Receipt(message["id"],lookup)')<server.index('if (Volatile.Read(ref busySnapshot) != 0)')

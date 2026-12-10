@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-alpha.4
+
+**Unpublished development candidate.** Recoverable request IDs and off-queue receipt lookups, compact project context and catalog index, bounded editor dispatch slices and wake coalescing, latency diagnostics, reflection search caching and stale reverse-scan evidence. See [alpha.4 notes](docs/RELEASE-1.1.0-alpha.4.md) for exact contracts and live QA.
+
 ## 1.1.0-alpha.3
 
 **Unpublished development candidate.** SDK-aware expression costs and advanced-field preservation, PC/Quest parameter comparison, cycle-safe menu editing, typed animation transitions, clip binding audits, bulk blendshape editing and dynamics inventory. See [alpha.3 notes](docs/RELEASE-1.1.0-alpha.3.md) for compatibility limits and native QA.

@@ -255,3 +255,8 @@ Use project.schema to inspect action_requirements (pipe-separated alternatives; 
 ### Alpha.3 avatar tooling
 
 See [alpha.3 notes](RELEASE-1.1.0-alpha.3.md) for expression asset comparison, SDK cost fallback, conservative advanced field handling, animation binding audits and typed transitions, bulk blendshapes and dynamics inventory. These are local authored-state checks, not processed SDK validation.
+
+
+### Alpha.4 recovery and discovery
+
+Use a unique request_id on direct built-in mutations and query project.operation_status with that ID when outcomes are uncertain. Retained receipts are bounded observations, not an exactly-once guarantee. project.context is a compact live scene/permission/job snapshot; project.schema index_only is a compact discovery inventory. Queue wait and dispatch duration are separate bounded observations; single native calls remain synchronous. See [alpha.4 notes](RELEASE-1.1.0-alpha.4.md).
