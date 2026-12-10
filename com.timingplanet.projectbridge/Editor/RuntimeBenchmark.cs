@@ -59,7 +59,7 @@ namespace TimingPlanet.ProjectBridge
         {
             var v=DeveloperWorkflowPolicy.SortedFiniteSamples(values);
             int positive=v.Count(x=>x>0),zero=v.Length-positive;
-            bool nearCap=cap>0&&fps>0&&Math.Abs(fps-cap)<=Math.Max(1,cap*.02);
+            bool nearCap=DeveloperWorkflowPolicy.NearConfiguredFrameCap(cap,fps);
             return new JObject{["draw_counter_samples"]=v.Length,["positive_draw_samples"]=positive,["zero_draw_samples"]=zero,["frame_interval_samples"]=frameSamples,
                 ["positive_draw_fraction"]=v.Length==0?JValue.CreateNull():new JValue((double)positive/v.Length),
                 ["rendering_evidence"]=v.Length==0?"unavailable":zero==0?"positive_draw_samples":positive==0?"no_positive_draw_samples":"mixed_positive_and_zero_draw_samples",

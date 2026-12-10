@@ -127,6 +127,17 @@ namespace TimingPlanet.ProjectBridge.Tests
         public void EmptyTimingSamplesDoNotInventPercentiles()
             =>Assert.Throws<System.ArgumentException>(()=>DeveloperWorkflowPolicy.NearestRank(new double[0],.95));
 
+        [TestCase(90,89.9,true)]
+        [TestCase(90,89.0,true)]
+        [TestCase(90,80.0,false)]
+        [TestCase(90,120.0,false)]
+        [TestCase(-1,90.0,false)]
+        [TestCase(0,0.0,false)]
+        [TestCase(90,double.NaN,false)]
+        [TestCase(90,double.PositiveInfinity,false)]
+        public void FrameCapEvidenceDoesNotClaimUncappedHeadroom(int cap,double fps,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.NearConfiguredFrameCap(cap,fps));
+
         [TestCase(true,"https://packages.unity.com",true)]
         [TestCase(false,"https://packages.unity.com",false)]
         [TestCase(true,"http://packages.unity.com",false)]

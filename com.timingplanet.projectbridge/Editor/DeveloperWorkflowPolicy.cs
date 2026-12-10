@@ -68,6 +68,8 @@ namespace TimingPlanet.ProjectBridge
             if(sorted==null||sorted.Length==0||double.IsNaN(fraction)||fraction<0||fraction>1)throw new ArgumentException("Invalid percentile input");
             return sorted[Math.Max(0,(int)Math.Ceiling(fraction*sorted.Length)-1)];
         }
+        internal static bool NearConfiguredFrameCap(int cap,double fps)
+            =>cap>0&&fps>0&&!double.IsNaN(fps)&&!double.IsInfinity(fps)&&Math.Abs(fps-cap)<=Math.Max(1,cap*.02);
         internal static bool IsOfficialRegistry(bool isDefault,string url)
         {
             return isDefault&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&

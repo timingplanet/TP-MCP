@@ -14,6 +14,42 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void PrefabColliderAuditDistinguishesMeshAndEmptyObjects()
+        {
+            string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");
+            Assert.IsFalse(string.IsNullOrEmpty(AssetDatabase.CreateFolder("Assets",folder.Substring(7))));
+            var scene=EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root=new GameObject("Root");SceneManager.MoveGameObjectToScene(root,scene);
+                var cube=GameObject.CreatePrimitive(PrimitiveType.Cube);SceneManager.MoveGameObjectToScene(cube,scene);
+                cube.transform.SetParent(root.transform,false);Object.DestroyImmediate(cube.GetComponent<Collider>());
+                var saved=PrefabUtility.SaveAsPrefabAsset(root,folder+"/Audit.prefab",out bool ok);
+                Assert.IsTrue(ok);Assert.IsNotNull(saved);
+                Assert.AreEqual("missing_mesh_filter",PrefabWorkflow.ColliderSkip(saved,saved,out _));
+                Assert.IsNull(PrefabWorkflow.ColliderSkip(saved,saved.transform.GetChild(0).gameObject,out var mesh));
+                Assert.IsNotNull(mesh);
+            }
+            finally{EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
+        }
+        [Test]
+        public void DrawCoverageDistinguishesZeroCountersFromMissingCounters()
+        {
+            var row=RuntimeBenchmark.DrawCoverage(new[]{0.0,0.0,100.0},3,90,89.9,0);
+            Assert.AreEqual(1,row.Value<int>("positive_draw_samples"));Assert.AreEqual(2,row.Value<int>("zero_draw_samples"));
+            Assert.AreEqual("mixed_positive_and_zero_draw_samples",row.Value<string>("rendering_evidence"));
+            Assert.IsTrue(row.Value<bool>("near_configured_target_fps"));
+            Assert.AreEqual("unavailable",RuntimeBenchmark.DrawCoverage(Array.Empty<double>(),3,90,89.9,0).Value<string>("rendering_evidence"));
+        }
+        [Test]
+        public void AmbientTemplateUsesLocalPlayerAndNoNetworkSync()
+        {
+            var source=UdonTemplates.Source("ambient_zones","TestAmbient");
+            StringAssert.Contains("class TestAmbient",source);StringAssert.Contains("BehaviourSyncMode.None",source);
+            StringAssert.Contains("Networking.LocalPlayer.GetPosition()",source);
+            StringAssert.Contains("InverseTransformPoint",source);StringAssert.DoesNotContain("RequestSerialization",source);
+        }
+        [Test]
         public void PrefabWithoutLodCanBeInspected()
         {
             string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");

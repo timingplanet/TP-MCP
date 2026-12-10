@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.15'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.16'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==51  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -16,7 +16,7 @@ for f in files:
         elif char in ')]}': assert stack and stack.pop()=={')':'(',']':'[','}':'{'}[char], f
     assert not stack, f
 catalog=(pkg/'Editor/ToolCatalog.cs').read_text(encoding="utf-8")
-expected={'lod','physics','scenario','test_runner','packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
+expected={'presentation','lod','physics','scenario','test_runner','packages','api','author','environment','model_materials','vrchat_preflight','sketchfab','integrations','lighting','audio','terrain','asset_importer','mesh','polyhaven','probuilder','editor_code','runtime_test','performance','world_network','world_ui', 'project', 'material', 'udonsharp', 'prefab', 'vrchat_component', 'expressions', 'batch', 'capture', 'gameobject', 'component', 'console', 'animation', 'vrchat_world', 'assets', 'diagnostics', 'udon_behaviour', 'vrchat_avatar', 'scene'}
 assert set(re.findall(r'Tool\("([a-z_]+)"',catalog))==expected
 assert set(re.findall(r'case "([a-z_]+)": return',catalog))>=expected
 server=(pkg/'Editor/BridgeServer.cs').read_text(encoding="utf-8")
@@ -56,7 +56,7 @@ for guard in ['configure_pickup','set_spawns','Duplicate spawn objects','replace
 assert 'case "world_network": return WorldOps.Run(action,a);' in catalog
 assert 'Action("audit","inspect_pickup","configure_pickup","set_spawns")' in catalog
 templates=(pkg/'Editor/UdonTemplates.cs').read_text(encoding="utf-8")
-expected_templates={'interact','local_toggle','synced_toggle','teleport','light_toggle','synced_light','synced_animator','local_group_toggle','pickup_reset'}
+expected_templates={'interact','local_toggle','synced_toggle','teleport','light_toggle','synced_light','synced_animator','local_group_toggle','pickup_reset','ambient_zones'}
 assert set(re.findall(r'case "([a-z_]+)": return prefix',templates))==expected_templates
 assert set(re.findall(r'\["template"\]="([a-z_]+)"',templates))==expected_templates
 for name in expected_templates: assert '"'+name+'"' in catalog
@@ -590,6 +590,21 @@ for file,needles in {
     'PerformanceInventory.cs':['ComputeMipChainSize','current_format_mip_payload_estimate_bytes','texture_payload_estimate_count','non_baked_light_details','Readiness requires full active scene in Edit Mode'],
     'DependencyScan.cs':['Candidate disappeared during scan','if(!Active)return;'],
     'EditorOps.cs':['if(!relevant.Contains(dirtyPath))continue;'],
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)
+
+# 1.0.16 presentation and reliability source guards.
+for file,needles in {
+    'PrefabWorkflow.cs':['missing_mesh_filter','missing_mesh_renderer','missing_shared_mesh','include_skipped','audit_rows','GetComponents<MeshFilter>()'],
+    'RuntimeBenchmark.cs':['DrawCoverage','zero_draw_samples','positive_draw_samples','near_configured_target_fps','positive_draw_calls_count'],
+    'PerformanceInventory.cs':['native_cubemap','next_action'],
+    'MaterialReconstruction.cs':['textureCompression=TextureImporterCompression.Compressed','Mathf.NextPowerOfTwo(Math.Max(width,height))'],
+    'BridgeServer.cs':['snapshot["catalog"]=ToolCatalog.CatalogSummary()'],
+    'PresentationOps.cs':['ZonePlan','fadeSeconds','Undo.AddComponent<Camera>','Undo.AddComponent<AudioReverbZone>','Undo.AddComponent<ParticleSystem>','outputAudioMixerGroup'],
+    'PresentationTextures.cs':['TextureImporterShape.TextureCube','TextureImporterGenerateCubemap.AutoCubemap','FileMode.CreateNew','plan_token'],
+    'AnimationOps.cs':['BlendTreeWorkflow','CreateBlendTreeInController','BlendTreeType.Simple1D','AssetWorkflow.Backup(path)'],
+    'UdonTemplates.cs':['ambient_zones','InverseTransformPoint','currentWeights','DebugZones']
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
