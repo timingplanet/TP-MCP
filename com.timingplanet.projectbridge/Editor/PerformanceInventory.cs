@@ -28,12 +28,14 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject Row(Object x)=>new JObject{["name"]=x.name,["path"]=AssetDatabase.GetAssetPath(x),["id"]=x.GetInstanceID(),["editor_native_bytes"]=Bytes(x)};
         // Only known 2D and cubemap layouts. No extrapolation to other build targets.
-        static long? TexturePayload(Texture t)
+        internal static long? TexturePayload(Texture t)
         {
-            if(!(t is Texture2D)&&!(t is Cubemap))return null;
+            if(t==null||(!(t is Texture2D)&&!(t is Cubemap)))return null;
             if(t.graphicsFormat==GraphicsFormat.None||t.width<=0||t.height<=0||t.mipmapCount<=0)return null;
             try
             {
+                // Native API returns uint; bound dimensions to avoid overflow for oversized uncompressed images.
+                if(t.width>8192||t.height>8192)return null;
                 long size=GraphicsFormatUtility.ComputeMipChainSize(t.width,t.height,t.graphicsFormat,t.mipmapCount);
                 return size>0?size*(t is Cubemap?6L:1L):(long?)null;
             }
@@ -91,6 +93,7 @@ namespace TimingPlanet.ProjectBridge
             foreach(var l in LightmapSettings.lightmaps??Array.Empty<LightmapData>()){if(l==null)continue;foreach(var t in new[]{l.lightmapColor,l.lightmapDir,l.shadowMask})if(t!=null)lightmaps.Add(t);}
             var lightingRows=lightmaps.Select(t=>TextureRow(t,platform)).OrderByDescending(t=>t.Value<long>("editor_native_bytes")).ToArray();
             var lights=objects.SelectMany(o=>o.GetComponents<Light>()).Where(l=>l!=null&&(!activeOnly||l.enabled)).ToArray();
+            var lightRows=lights.Where(l=>l.lightmapBakeType!=LightmapBakeType.Baked).OrderByDescending(l=>l.shadows!=LightShadows.None).ThenByDescending(l=>l.range).Take(limit).Select(l=>new JObject{["id"]=l.GetInstanceID(),["path"]=ToolCatalog.HierarchyPath(l.gameObject),["type"]=l.type.ToString(),["bake_type"]=l.lightmapBakeType.ToString(),["shadow_mode"]=l.shadows.ToString(),["enabled"]=l.enabled,["range"]=l.range});
             var cameras=objects.SelectMany(o=>o.GetComponents<Camera>()).Where(c=>c!=null).ToArray();
             long triangleInstances=renderers.Sum(RendererTriangles);
             var notes=new JArray();
@@ -105,10 +108,12 @@ namespace TimingPlanet.ProjectBridge
             }
             if(materials.Length>100)Finding("material_count_review","advisory","Review material reuse, batching and shader pass counts; no universal draw-call limit inferred.");
             if(lods.Any(g=>g.GetLODs().Length==0))Finding("empty_lod","warning","One or more LODGroups contain no levels.");
+            if(lodRows.Any(g=>((JArray)g["levels"]).Zip(((JArray)g["levels"]).Skip(1),(x,y)=>y.Value<long>("triangle_instances")>x.Value<long>("triangle_instances")).Any(x=>x)))Finding("lod_geometry_review","advisory","Some lower detail LOD levels contain more triangles than the preceding level; review LOD groups.");
+            if(shaderRows.Any(r=>r.Value<bool>("editor_supported")==false))Finding("shader_editor_support","warning","Some shaders are missing or unsupported in the current editor; inspect materials and the target build.");
             var result=new JObject{
                 ["platform_review"]=platform,["kind"]=kind,["active_build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["evidence"]="editor_static_inventory",["scope"]=root==null?"active_scene":ToolCatalog.HierarchyPath(root),["active_only"]=activeOnly,["objects"]=objects.Length,["renderers"]=renderers.Length,
                 ["triangle_instances_all_lods"]=triangleInstances,["unique_meshes"]=meshes.Length,["unique_materials"]=materials.Length,["unique_textures"]=textures.Count,["material_slots"]=renderers.Sum(r=>(long)r.sharedMaterials.Length),["current_format_texture_payload_estimate_bytes"]=textureRows.Where(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null).Sum(r=>r.Value<long>("current_format_mip_payload_estimate_bytes")),["texture_payload_estimate_count"]=textureRows.Count(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null),["mesh_editor_native_bytes"]=meshRows.Sum(r=>r.Value<long>("editor_native_bytes")),["texture_editor_native_bytes"]=textureRows.Sum(r=>r.Value<long>("editor_native_bytes")),
-                ["top_meshes"]=new JArray(meshRows.Take(limit)),["top_textures"]=new JArray(textureRows.Take(limit)),["shaders"]=new JArray(shaderRows.Take(limit)),["lod_group_count"]=lods.Length,["lod_groups"]=new JArray(lodRows.Take(limit)),["lights"]=lights.Length,["non_baked_lights"]=lights.Count(l=>l.lightmapBakeType!=LightmapBakeType.Baked),["shadow_lights"]=lights.Count(l=>l.shadows!=LightShadows.None),
+                ["top_meshes"]=new JArray(meshRows.Take(limit)),["top_textures"]=new JArray(textureRows.Take(limit)),["shaders"]=new JArray(shaderRows.Take(limit)),["lod_group_count"]=lods.Length,["lod_groups"]=new JArray(lodRows.Take(limit)),["lights"]=lights.Length,["non_baked_lights"]=lights.Count(l=>l.lightmapBakeType!=LightmapBakeType.Baked),["shadow_lights"]=lights.Count(l=>l.shadows!=LightShadows.None),["non_baked_light_details"]=new JArray(lightRows),
                 ["loaded_lightmap_textures"]=lightmaps.Count,["loaded_lightmap_payload_estimate_bytes"]=lightingRows.Where(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null).Sum(r=>r.Value<long>("current_format_mip_payload_estimate_bytes")),["loaded_lightmap_editor_native_bytes"]=lightingRows.Sum(r=>r.Value<long>("editor_native_bytes")),["top_loaded_lightmaps"]=new JArray(lightingRows.Take(limit)),["lightmap_scope"]="Currently loaded LightmapSettings; not restricted to selected subtree",["occluder_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccluderStatic)!=0),["occludee_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccludeeStatic)!=0),["occlusion_enabled_cameras"]=cameras.Count(c=>c.useOcclusionCulling),["occlusion_bake_verified"]=false,["findings"]=notes,["official_sdk_validation"]=false,["note"]="Unique native editor allocations by category; categories can overlap. Not GPU resident memory, compressed build size, actual draw calls, or device FPS. LOD counts include inactive levels; shader support is for current editor, not target. Mip payload estimates use current imported 2D/cubemap dimensions and graphics format; omit unsupported layouts and exclude allocation overhead, streaming residency and bundle compression."
             };
             if(action=="readiness")

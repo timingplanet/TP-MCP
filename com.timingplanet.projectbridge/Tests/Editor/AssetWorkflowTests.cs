@@ -29,6 +29,14 @@ namespace TimingPlanet.ProjectBridge.Tests
             finally{EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
         }
         [Test]
+        public void CurrentFormatTexturePayloadCountsKnownMipLayout()
+        {
+            var texture=new Texture2D(16,16,TextureFormat.RGBA32,false);
+            try{Assert.AreEqual(1024L,PerformanceInventory.TexturePayload(texture));}
+            finally{Object.DestroyImmediate(texture);}
+            Assert.IsNull(PerformanceInventory.TexturePayload(null));
+        }
+        [Test]
         public void EmptyRuntimeTimingReportMarksCounterUnavailable()
         {
             var row=RuntimeBenchmark.Stats(Array.Empty<double>());

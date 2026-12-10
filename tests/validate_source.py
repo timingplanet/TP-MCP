@@ -583,3 +583,13 @@ for file,needles in {
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
+
+# Hardened 1.0.15: availability and evidence contracts.
+for file,needles in {
+    'RuntimeBenchmark.cs':['FrameTimingManager.IsFeatureEnabled','drawStarted','batchStarted','sampled_frame_span','frame_samples_capped','finally{DisposeRecorders();}'],
+    'PerformanceInventory.cs':['ComputeMipChainSize','current_format_mip_payload_estimate_bytes','texture_payload_estimate_count','non_baked_light_details','Readiness requires full active scene in Edit Mode'],
+    'DependencyScan.cs':['Candidate disappeared during scan','if(!Active)return;'],
+    'EditorOps.cs':['if(!relevant.Contains(dirtyPath))continue;'],
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)

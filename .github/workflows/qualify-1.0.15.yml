@@ -1,4 +1,4 @@
-name: Qualify TP-MCP 1.0.15
+name: Qualify hardened TP-MCP 1.0.15
 on:
   push:
     branches: [main]

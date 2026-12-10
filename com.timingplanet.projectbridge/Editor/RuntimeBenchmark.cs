@@ -58,7 +58,8 @@ namespace TimingPlanet.ProjectBridge
         static JObject Measurements()=>new JObject{["frame_timing_feature_enabled"]=timingEnabled,["frame_timing_error"]=timingError,["draw_counter_error"]=drawError,["batch_counter_error"]=batchError,["sampled_frame_span"]=latestSampleFrame>=firstSampleFrame&&firstSampleFrame>=0?latestSampleFrame-firstSampleFrame+1:0,["frame_samples_capped"]=delta.Count>=12000,["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
         static void Finish(string state,string note)
         {
-            Job["state"]=state;Job["note"]=note;Job["finished_utc"]=DateTime.UtcNow.ToString("o");Job["measurements"]=Measurements();Save();DisposeRecorders();
+            Job["state"]=state;Job["note"]=note;Job["finished_utc"]=DateTime.UtcNow.ToString("o");
+            try{Job["measurements"]=Measurements();Save();}finally{DisposeRecorders();}
         }
         static JObject View(JObject a)
         {
@@ -116,8 +117,8 @@ namespace TimingPlanet.ProjectBridge
                 if(now<warmup)return;
                 if(firstSampleFrame<0)firstSampleFrame=frame;latestSampleFrame=frame;
                 Add(delta,Time.unscaledDeltaTime*1000);
-                if(drawStarted&&drawRecorder.Valid&&drawRecorder.Count>0)Add(draws,drawRecorder.LastValue,true);
-                if(batchStarted&&batchRecorder.Valid&&batchRecorder.Count>0)Add(batches,batchRecorder.LastValue,true);
+                if(drawStarted)try{if(drawRecorder.Valid&&drawRecorder.Count>0)Add(draws,drawRecorder.LastValue,true);}catch(Exception e){drawError=e.GetBaseException().Message;try{drawRecorder.Dispose();}catch{}drawStarted=false;}
+                if(batchStarted)try{if(batchRecorder.Valid&&batchRecorder.Count>0)Add(batches,batchRecorder.LastValue,true);}catch(Exception e){batchError=e.GetBaseException().Message;try{batchRecorder.Dispose();}catch{}batchStarted=false;}
             }
             catch(Exception e){Finish("failed",e.GetBaseException().Message);}
         }
