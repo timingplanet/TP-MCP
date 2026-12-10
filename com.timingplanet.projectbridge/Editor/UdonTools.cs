@@ -42,6 +42,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="templates") return UdonTemplates.Describe();
             string path = ToolCatalog.Required(a, "path");
             if (action == "status") return ScriptImports.Status(path);
+            if(action=="cleanup_preview"||action=="cleanup")return UdonIntegration.Cleanup(a,action=="cleanup_preview");
             bool write = action != "read"; string full = Resolve(path, write);
             if (action == "reimport") { ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits in Control Center"); if (!File.Exists(full)) throw new ArgumentException("Script not found on disk"); return ScriptImports.Enqueue(path, true); }
             if (action == "read") { if (!File.Exists(full)) throw new ArgumentException("Script not found"); if (new FileInfo(full).Length > 524288) throw new ArgumentException("Script too large"); var bytes = File.ReadAllBytes(full); using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true)) return new JObject { ["path"] = path, ["source"] = reader.ReadToEnd(), ["sha256"] = Hash(bytes) }; }

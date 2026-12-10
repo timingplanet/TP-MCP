@@ -30,7 +30,7 @@ namespace TimingPlanet.ProjectBridge
             var blocked=EditorOps.DirtyAssetScope(path);
             if(blocked.Count>0)throw new InvalidOperationException("Save relevant dirty assets before editing "+path+": "+string.Join(", ",blocked.Values<string>().Take(20))+". Unrelated dirty assets are left untouched.");
         }
-        static string FileHash(string path)
+        internal static string FileHash(string path)
         {
             using(var stream=File.OpenRead(path))
             using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
