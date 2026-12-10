@@ -77,7 +77,7 @@ namespace TimingPlanet.ProjectBridge
         {
             ToolCatalog.Write();
             if(!BridgeServer.AllowSourceWrites)throw new InvalidOperationException("Enable source edits before project-wide Udon compilation");
-            if(ScriptImports.HasPending||TestRunnerOps.BlocksRemote||Lightmapping.isRunning||EnvironmentOps.NativeBakePending)
+            if(ScriptImports.HasPending||BridgeLogs.NeedsPump||TestRunnerOps.BlocksRemote||Lightmapping.isRunning||EnvironmentOps.NativeBakePending)
                 throw new InvalidOperationException("Wait for script imports, tests and lighting before Udon compilation");
         }
         static bool ScheduleCompile(Type type)
@@ -207,30 +207,24 @@ namespace TimingPlanet.ProjectBridge
             result["backups"]=backups;
             foreach(var id in identities)if(!JToken.DeepEquals(id,AssetWorkflow.Identity(id.Value<string>("path"))))
                 throw new InvalidOperationException("Cleanup identity changed after backup; no trash attempted");
-            var moved=new JArray();result["moved"]=moved;
-            string activePath=null;bool editing=false;
-            try
+            foreach(string path in paths)
             {
-                // Defer imports while moving the reviewed group, keep the script until last.
-                // A partial failure is never auto-replayed or auto-rolled back.
-                AssetDatabase.StartAssetEditing();editing=true;
-                foreach(string path in paths.AsEnumerable().Reverse())
-                {
-                    activePath=path;
-                    EditorOps.AssetPath(new JObject{["path"]=path},"path",null);
-                    if(!File.Exists(path)||!File.Exists(path+".meta")||
-                        raw[path]!=DeveloperWorkflowPolicy.ReviewToken(AssetWorkflow.FileHash(path),AssetWorkflow.FileHash(path+".meta")))
-                        throw new InvalidOperationException("Asset changed during cleanup: "+path);
-                    if(!AssetDatabase.MoveAssetToTrash(path))throw new InvalidOperationException("Unity could not trash "+path);
-                    moved.Add(path);
-                }
+                EditorOps.AssetPath(new JObject{["path"]=path},"path",null);
+                if(!File.Exists(path)||!File.Exists(path+".meta")||
+                    raw[path]!=DeveloperWorkflowPolicy.ReviewToken(AssetWorkflow.FileHash(path),AssetWorkflow.FileHash(path+".meta")))
+                    throw new InvalidOperationException("Asset changed after backup; no trash attempted: "+path);
             }
-            catch(Exception e){result["error"]=e.GetBaseException().Message;result["failed_or_unknown_path"]=activePath;}
-            finally{if(editing)try{AssetDatabase.StopAssetEditing();}catch(Exception e){result["import_resume_error"]=e.GetBaseException().Message;}}
+            // Unity's group API reports failed paths. Never replay or roll back a partial result.
+            var failed=new List<string>();bool accepted=false;
+            try{accepted=AssetDatabase.MoveAssetsToTrash(paths.AsEnumerable().Reverse().ToArray(),failed);}
+            catch(Exception e){result["error"]=e.GetBaseException().Message;}
             var remaining=paths.Where(path=>File.Exists(path)||File.Exists(path+".meta")||AssetDatabase.LoadMainAssetAtPath(path)!=null).ToArray();
+            result["reported_failed_paths"]=new JArray(failed);
+            result["moved"]=new JArray(paths.Where(path=>!remaining.Contains(path)));
             result["remaining"]=new JArray(remaining);
-            result["trashed"]=moved.Count==paths.Count&&remaining.Length==0&&result["error"]==null&&result["import_resume_error"]==null;
+            result["trashed"]=accepted&&failed.Count==0&&remaining.Length==0&&result["error"]==null;
             result["outcome"]=result.Value<bool>("trashed")?"complete":"partial_or_unknown";
+            result["note"]="Moved paths are observed absent from the project, not proof of OS trash retention; version control providers may differ. Keep verified backups.";
             return result;
         }
         internal static JToken ObserveVariable(int id,string name)

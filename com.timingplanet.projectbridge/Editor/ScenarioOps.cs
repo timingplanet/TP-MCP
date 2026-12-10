@@ -51,7 +51,9 @@ namespace TimingPlanet.ProjectBridge
             if(!new[]{"teleport_local_player","click_button","observe","wait_until","interact","udon_event"}.Contains(action))throw new ArgumentException("Unsupported scenario step: "+action);
             if(args["action"]!=null)throw new ArgumentException("Do not supply nested action");
             if(action=="interact"&&args["event"]!=null)throw new ArgumentException("interact uses the standard Interact event; omit event");
-            ToolCatalog.ValidateBuiltInCall(StepTool(action),RuntimeArgs(step));
+            var validated=RuntimeArgs(step);
+            if(action=="teleport_local_player"){if(validated["expected_domain"]==null)validated["expected_domain"]=BridgeServer.Domain;if(validated["expected_scene_token"]==null)validated["expected_scene_token"]=BridgeServer.SceneToken;}
+            ToolCatalog.ValidateBuiltInCall(StepTool(action),validated);
             if(StepTool(action)=="udon_behaviour"){ToolCatalog.RequiredId(args,"id");if(action=="udon_event")ToolCatalog.Required(args,"event");if(args.Properties().Any(p=>p.Name!="id"&&p.Name!="event"))throw new ArgumentException("Udon scenario steps accept only id and event");}
             if((action=="observe"||action=="wait_until")&&args["expected"]==null&&args["min"]==null&&args["max"]==null&&args.Value<string>("kind")!="moved")throw new ArgumentException("Observation step must contain an assertion");
             if(action=="teleport_local_player"&&args["confirm"]!=null&&args.Value<bool?>("confirm")!=true)throw new ArgumentException("Teleport step cannot explicitly refuse confirmation");

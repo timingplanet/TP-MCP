@@ -13,6 +13,124 @@ namespace TimingPlanet.ProjectBridge
     internal static class DeveloperWorkflowPolicy
     {
         internal const int ImportQueueSchema=2;
+        // Required argument presence, shared by discovery, direct calls and batch preflight.
+        // "|" denotes alternatives, "?" permits explicit JSON null (e.g. clearing a reference).
+        static readonly Dictionary<string,string> RequiredByAction=new Dictionary<string,string>(StringComparer.Ordinal)
+        {
+            ["scenario.start"]="steps confirm expected_domain expected_scene_token",
+            ["scenario.cancel"]="job_id confirm",
+            ["test_runner.run"]="test_names confirm",
+            ["test_runner.acknowledge"]="job_id confirm",
+            ["presentation.inspect"]="id",
+            ["presentation.zone_plan"]="default_source_id zones",
+            ["presentation.camera_configure"]="id settings confirm expected_domain expected_scene_token",
+            ["presentation.reverb_configure"]="id settings confirm expected_domain expected_scene_token",
+            ["presentation.particles_configure"]="id settings confirm expected_domain expected_scene_token",
+            ["presentation.texture_preview"]="destination",
+            ["presentation.texture_create"]="destination plan_token confirm",
+            ["presentation.cubemap_preview"]="path|faces destination",
+            ["presentation.cubemap_create"]="path|faces destination plan_token confirm",
+            ["lod.inspect"]="id",
+            ["lod.configure"]="id levels confirm expected_domain expected_scene_token",
+            ["physics.material_create"]="path confirm",
+            ["physics.material_inspect"]="id",
+            ["physics.material_assign"]="id confirm path|clear_material",
+            ["physics.joint_inspect"]="id",
+            ["physics.joint_add"]="id joint_type confirm",
+            ["physics.joint_configure"]="id confirm",
+            ["packages.search"]="package version",
+            ["packages.plan_remove"]="package",
+            ["packages.install"]="job_id confirm",
+            ["packages.update"]="job_id confirm",
+            ["packages.remove"]="job_id confirm",
+            ["packages.acknowledge"]="job_id confirm",
+            ["api.inspect_type"]="type",
+            ["environment.configure"]="expected_scene confirm",
+            ["environment.cancel_bake"]="expected_scene confirm",
+            ["environment.start_bake"]="expected_scene confirm allow_lighting_changes",
+            ["environment.detach_bake_data"]="expected_scene confirm job_id expected_guid",
+            ["model_materials.inspect_model"]="model_path",
+            ["model_materials.create_pbr"]="path confirm",
+            ["model_materials.create_model_prefab"]="path model_path assignments expected_guid confirm",
+            ["asset_importer.inspect"]="path",
+            ["asset_importer.configure"]="path settings expected_guid confirm",
+            ["assets.inspect"]="path",
+            ["assets.create_folder"]="path",
+            ["assets.trash_preview"]="path",
+            ["assets.trash"]="path expected_guid confirm",
+            ["assets.dependencies"]="path",
+            ["assets.reverse_dependencies"]="path",
+            ["assets.reverse_scan_start"]="path",
+            ["assets.subassets"]="path",
+            ["assets.move_preview"]="path destination",
+            ["assets.move"]="path destination expected_guid expected_revision plan_token confirm",
+            ["assets.duplicate"]="path destination expected_guid expected_revision plan_token confirm",
+            ["prefab.inspect"]="path",
+            ["prefab.instantiate"]="path",
+            ["prefab.save"]="path id|target_path|target_global_id",
+            ["prefab.package_list"]="path",
+            ["prefab.asset_inspect"]="path",
+            ["prefab.edit_preview"]="path edits",
+            ["prefab.collider_audit"]="path",
+            ["udonsharp.read"]="path",
+            ["udonsharp.create"]="path",
+            ["udonsharp.update"]="path source expected_sha256",
+            ["udonsharp.status"]="path",
+            ["udonsharp.reimport"]="path",
+            ["udonsharp.cancel_job"]="job_id confirm",
+            ["udonsharp.cleanup_preview"]="path",
+            ["udonsharp.cleanup"]="path plan_token confirm reviewed_code_references",
+            ["udon_behaviour.prepare"]="path",
+            ["udon_behaviour.attach"]="path id",
+            ["udon_behaviour.inspect"]="id",
+            ["udon_behaviour.set_fields"]="id fields",
+            ["udon_behaviour.send_event"]="id event",
+            ["udon_behaviour.interact"]="id",
+            ["gameobject.inspect"]="id|target_path|target_global_id",
+            ["gameobject.update"]="id|target_path|target_global_id",
+            ["gameobject.delete"]="id|target_path|target_global_id confirm",
+            ["gameobject.static_set"]="id|target_path|target_global_id",
+            ["gameobject.collider_audit"]="id|target_path|target_global_id",
+            ["component.add"]="id|target_path|target_global_id type",
+            ["component.inspect"]="id|target_path|target_global_id",
+            ["component.set"]="id|target_path|target_global_id property value?",
+            ["component.remove"]="id|target_path|target_global_id confirm",
+            ["component.enable"]="id|target_path|target_global_id enabled",
+            ["runtime_test.logs_since"]="generation sequence",
+            ["runtime_test.click_button"]="id",
+            ["runtime_test.animator_info"]="id",
+            ["runtime_test.teleport_local_player"]="position confirm expected_domain expected_scene_token",
+            ["project.extension_call"]="tool arguments confirm",
+            ["project.operation_status"]="operation_id",
+            ["project.refresh"]="confirm",
+            ["audio.inspect"]="id",
+            ["audio.configure"]="id",
+            ["audio.clip_info"]="path",
+            ["mesh.inspect"]="id|path",
+            ["mesh.vertices"]="id|path",
+            ["vrchat_component.add"]="kind id",
+            ["world_network.inspect_pickup"]="id",
+            ["world_network.configure_pickup"]="id",
+            ["performance.artifact_size"]="artifact_path",
+            ["editor_code.execute"]="job_id expected_sha256 confirm",
+        };
+        internal static string[] MissingActionArguments(string tool,string action,JObject args)
+        {
+            if(!RequiredByAction.TryGetValue(tool+"."+action,out string required))return Array.Empty<string>();
+            return required.Split(' ').Where(group=>!group.Split('|').Any(key=>{
+                bool nullable=key.EndsWith("?",StringComparison.Ordinal);
+                var value=args[nullable?key.Substring(0,key.Length-1):key];
+                return value!=null&&(nullable||value.Type!=JTokenType.Null);
+            })).ToArray();
+        }
+        internal static JObject ActionRequirements(string tool=null)
+        {
+            var result=new JObject();
+            foreach(var entry in RequiredByAction)
+                if(tool==null||entry.Key.StartsWith(tool+".",StringComparison.Ordinal))
+                    result[entry.Key]=new JArray(entry.Value.Split(' '));
+            return result;
+        }
         internal static bool ActiveImportReceipt(string state,bool sameDomain,bool compileExpired)
             =>state=="queued"||state=="importing"||state=="awaiting_asset"||(state=="compile_requested"&&sameDomain&&!compileExpired);
         internal static bool SafeAssetSegment(string value)

@@ -132,6 +132,8 @@ namespace TimingPlanet.ProjectBridge
             string action = a.Value<string>("action");
             var choices = schema["properties"]["action"]?["enum"] as JArray;
             if (choices != null && !choices.Values<string>().Contains(action)) throw new ArgumentException("Invalid action: " + action);
+            var missing=DeveloperWorkflowPolicy.MissingActionArguments(name,action,a);
+            if(missing.Length>0)throw new ArgumentException("Missing action arguments for "+name+"."+action+": "+string.Join(", ",missing));
         }
         internal static JToken Call(string name,JObject a)
         {
@@ -360,10 +362,10 @@ namespace TimingPlanet.ProjectBridge
             var result=new JObject{["version"]=BridgeServer.Version,["catalog_sha256"]=UdonTools.Hash(System.Text.Encoding.UTF8.GetBytes(tools.ToString(Newtonsoft.Json.Formatting.None))),["built_in_count"]=Tools.Count,["extension_count"]=BridgeExtensions.Count,["note"]="Live tools/list snapshot. HTTP is stateless and cannot push catalog changes. Reconnect or re-add the client connection after upgrades or extension permission changes."};
             if(a["known_catalog_sha256"]!=null)result["catalog_changed"]=a.Value<string>("known_catalog_sha256")!=result.Value<string>("catalog_sha256");
             if(a.Value<bool?>("summary_only")==true){if(name!=null)throw new ArgumentException("Choose summary_only or tool");return result;}
-            if(name==null){result["tools"]=tools;return result;}
+            if(name==null){result["tools"]=tools;result["action_requirements"]=DeveloperWorkflowPolicy.ActionRequirements();return result;}
             var schema=tools.FirstOrDefault(t=>t.Value<string>("name")==name);
             if(schema==null)throw new ArgumentException("Unknown or disabled tool: "+name);
-            result["schema"]=schema.DeepClone();return result;
+            result["schema"]=schema.DeepClone();result["action_requirements"]=DeveloperWorkflowPolicy.ActionRequirements(name);return result;
         }
         private static JObject ExtensionCall(JObject a)
         {

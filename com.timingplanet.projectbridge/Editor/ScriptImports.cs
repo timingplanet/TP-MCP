@@ -146,7 +146,7 @@ namespace TimingPlanet.ProjectBridge
             Sweep();if(!NeedsPump)return;
             pumpAttempts++;lastPumpUtc=Stamp();
             lastBlocker=EditorApplication.isCompiling?"compiling":EditorApplication.isUpdating?"importing":EditorApplication.isPlayingOrWillChangePlaymode?"play_mode":
-                DeveloperPackages.BlocksWrites?"package_operation":OptionalLightingOps.BlocksWrites()?"bakery_operation":TestRunnerOps.BlocksRemote?"test_runner":null;
+                DeveloperPackages.BlocksWrites?"package_operation":OptionalLightingOps.BlocksWrites()?"bakery_operation":Lightmapping.isRunning||EnvironmentOps.NativeBakePending?"native_bake":UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()!=null?"prefab_stage":UdonIntegration.CompileScheduled?"udon_compile":TestRunnerOps.BlocksRemote?"test_runner":null;
             if(lastBlocker!=null)return;
             var jobs = Load();
             var waiting = jobs.Properties().FirstOrDefault(p => p.Value.Value<string>("state") == "awaiting_asset");
