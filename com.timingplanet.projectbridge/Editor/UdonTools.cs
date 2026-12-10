@@ -46,6 +46,8 @@ namespace TimingPlanet.ProjectBridge
             if (action == "reimport") { ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits in Control Center"); if (!File.Exists(full)) throw new ArgumentException("Script not found on disk"); return ScriptImports.Enqueue(path, true); }
             if (action == "read") { if (!File.Exists(full)) throw new ArgumentException("Script not found"); if (new FileInfo(full).Length > 524288) throw new ArgumentException("Script too large"); var bytes = File.ReadAllBytes(full); using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, true)) return new JObject { ["path"] = path, ["source"] = reader.ReadToEnd(), ["sha256"] = Hash(bytes) }; }
             ToolCatalog.Write(); if (!BridgeServer.AllowSourceWrites) throw new InvalidOperationException("Enable source edits explicitly in Project Bridge Control Center."); if (VrchatTools.FindType("UdonSharp.UdonSharpBehaviour") == null) throw new InvalidOperationException("UdonSharp is not installed");
+            if(action!="create"&&action!="update")throw new ArgumentException("Unsupported source action: "+action);
+            ScriptImports.CheckSourceWrite(path);
             string source = a.Value<string>("source");
             if (source == null && action == "create") { string name = a.Value<string>("class_name") ?? Path.GetFileNameWithoutExtension(path); if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$") || name != Path.GetFileNameWithoutExtension(path)) throw new ArgumentException("Class name must match filename"); source = UdonTemplates.Source(a.Value<string>("template") ?? "interact",name); }
             if (string.IsNullOrWhiteSpace(source) || Encoding.UTF8.GetByteCount(source) > 524288) throw new ArgumentException("Missing or oversized source");
@@ -57,7 +59,14 @@ namespace TimingPlanet.ProjectBridge
                 var backupRoot = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "ProjectBridgeBackups"); Directory.CreateDirectory(backupRoot); backup = Path.Combine(backupRoot, Path.GetFileName(full) + "." + Guid.NewGuid().ToString("N") + ".bak"); File.WriteAllBytes(backup, old);
                 string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp"; try { File.WriteAllBytes(temp, data); if (Hash(File.ReadAllBytes(full)) != Hash(old)) throw new InvalidOperationException("Script changed during update"); File.Replace(temp, full, null); } finally { if (File.Exists(temp)) File.Delete(temp); }
             }
-            var result = ScriptImports.Enqueue(path,newSource:action=="create"); result["backup"] = backup == null ? JValue.CreateNull() : new JValue(backup); result["source_written"] = true; return result;
+            JObject result;
+            try { result=ScriptImports.Enqueue(path,newSource:action=="create"); }
+            catch(Exception e) {
+                return new JObject { ["path"]=path, ["status"]="source_written_import_unconfirmed", ["sha256"]=Hash(data),
+                    ["source_written"]=true, ["backup"]=backup==null?JValue.CreateNull():new JValue(backup),
+                    ["error"]=e.GetBaseException().Message, ["note"]="Source changed on disk. Inspect status before explicitly reimporting; do not repeat the write." };
+            }
+            result["backup"] = backup == null ? JValue.CreateNull() : new JValue(backup); result["source_written"] = true; return result;
         }
     }
 }
