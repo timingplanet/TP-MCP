@@ -107,7 +107,7 @@ namespace TimingPlanet.ProjectBridge
             bool busy = EditorApplication.isCompiling || EditorApplication.isUpdating;
             Volatile.Write(ref busySnapshot, busy ? 1 : 0);
             var snapshot = Recovery();
-            snapshot["version"] = Version; snapshot["project_folder"] = ProjectFolder; snapshot["listener_port"] = Port; snapshot["heartbeat_utc"] = DateTime.UtcNow.ToString("o");
+            snapshot["version"] = Version; snapshot["scene_token"]=SceneToken; snapshot["project_folder"] = ProjectFolder; snapshot["listener_port"] = Port; snapshot["heartbeat_utc"] = DateTime.UtcNow.ToString("o");
             snapshot["compiling"] = EditorApplication.isCompiling; snapshot["importing"] = EditorApplication.isUpdating;
             snapshot["pending"] = Volatile.Read(ref pending);
             snapshot["script_imports"]=ScriptImports.Diagnostics();

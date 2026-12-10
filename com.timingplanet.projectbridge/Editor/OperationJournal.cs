@@ -36,7 +36,7 @@ namespace TimingPlanet.ProjectBridge
             string fromMeta=ReadId(metadata),fromArg=ReadId(explicitArg);
             if(fromMeta!=null&&fromArg!=null&&fromMeta!=fromArg)throw new ArgumentException("Conflicting operation IDs");
             bool query=name=="project"&&args?["action"]?.Type==JTokenType.String&&
-                new[]{"operation_status","health","schema","status"}.Contains(args.Value<string>("action"));
+                new[]{"operation_status","health","schema","status","context"}.Contains(args.Value<string>("action"));
             if(query&&(fromMeta!=null||fromArg!=null))throw new ArgumentException("Receipt/status queries do not accept a new operation ID; use operation_id to inspect a receipt");
             if(explicitArg!=null)args.Remove("request_id");
             string id=fromMeta??fromArg??(query?null:generated);

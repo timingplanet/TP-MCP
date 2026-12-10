@@ -22,6 +22,26 @@ namespace TimingPlanet.ProjectBridge
             p=Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"ext_example\",\"arguments\":{\"request_id\":\"extension data\"}}");
             Assert.AreEqual(Id,OperationJournal.PrepareCall(p,Id));Assert.AreEqual("extension data",p["arguments"]["request_id"].Value<string>());
         }
+        [TestCase("status")]
+        [TestCase("health")]
+        [TestCase("schema")]
+        [TestCase("context")]
+        [TestCase("operation_status")]
+        public void StatusQueriesCannotConsumeReceiptSlots(string action)
+        {
+            var p=new JObject{["name"]="project",["arguments"]=new JObject{["action"]=action}};
+            Assert.IsNull(OperationJournal.PrepareCall(p,Id));
+            p["arguments"]["request_id"]=Id;
+            Assert.Throws<System.ArgumentException>(()=>OperationJournal.PrepareCall(p,new string('a',32)));
+        }
+        [Test] public void ReceiptSnapshotsRemainIndependentOfLiveJournal()
+        {
+            var live=new OperationJournal(null);live.Begin(Id,"old");
+            var snapshot=live.Serialize();live.Finish(Id,false);
+            Assert.AreEqual("started",new OperationJournal(snapshot).Status(Id,"old").Value<string>("state"));
+            Assert.AreEqual("returned_success",live.Status(Id,"old").Value<string>("state"));
+            Assert.AreEqual("interrupted_unknown",new OperationJournal(snapshot).Status(Id,"new").Value<string>("state"));
+        }
         [Test] public void InvalidOrConflictingOperationIdsFailBeforeDispatch()
         {
             var p=Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"gameobject\",\"arguments\":{\"request_id\":123}}");

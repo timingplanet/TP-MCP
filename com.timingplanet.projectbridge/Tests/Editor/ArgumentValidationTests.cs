@@ -13,6 +13,8 @@ namespace TimingPlanet.ProjectBridge.Tests
         public void OperationStatusMayListRecentButNestedRequestIdsAreRejected()
         {
             Assert.DoesNotThrow(()=>ToolCatalog.ValidateBuiltInCall("project",new JObject{["action"]="operation_status"}));
+            Assert.DoesNotThrow(()=>ToolCatalog.ValidateBuiltInCall("project",new JObject{["action"]="context"}));
+            Assert.DoesNotThrow(()=>ToolCatalog.ValidateBuiltInCall("project",new JObject{["action"]="schema",["index_only"]=true}));
             Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("gameobject",new JObject{["action"]="inspect",["id"]=1,["request_id"]=new string('a',32)}));
         }
         [Test]

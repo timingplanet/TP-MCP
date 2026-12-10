@@ -45,7 +45,7 @@ namespace TimingPlanet.ProjectBridge
                         if(TestRunnerOps.BlocksRemote)
                         {
                             string act=args.Value<string>("action");
-                            bool statusOnly=(name=="project"&&new[]{"health","schema","status","operation_status"}.Contains(act))||
+                            bool statusOnly=(name=="project"&&new[]{"health","schema","status","operation_status","context"}.Contains(act))||
                                 (name=="test_runner"&&new[]{"status","acknowledge"}.Contains(act))||
                                 (name=="project"&&act=="tool_call"&&args.Value<string>("tool")=="test_runner"&&new[]{"status","acknowledge"}.Contains((args["arguments"] as JObject)?.Value<string>("action")))||name=="console";
                             if(!statusOnly)throw new InvalidOperationException("Unity test run active or outcome unknown; inspect test_runner.status before other calls.");

@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
         static string[] candidates;
         static readonly List<JObject> matches=new List<JObject>();
         static int cursor;
-        static double started;
+        static double started,nextSave;
         static bool ticking;
         static JObject Job
         {
@@ -27,7 +27,7 @@ namespace TimingPlanet.ProjectBridge
                 return job;
             }
         }
-        static DependencyScan(){EditorApplication.projectChanged+=()=>{if(Active)Finish("interrupted","Project changed during scan; start a fresh scan");};}
+        static DependencyScan(){EditorApplication.projectChanged+=()=>{if(Active)Finish("interrupted","Project changed during scan; start a fresh scan");else if(Job.Value<string>("state")=="completed"&&Job.Value<string>("domain")==BridgeServer.Domain)Finish("stale","Project changed after completion; retained results are historical. Start a fresh scan.");};}
         internal static bool Active=>Job.Value<string>("state")=="running"||Job.Value<string>("state")=="queued";
         static void Save()=>SessionState.SetString(Key,Job.ToString(Newtonsoft.Json.Formatting.None));
         static void Finish(string state,string note)
@@ -42,8 +42,9 @@ namespace TimingPlanet.ProjectBridge
             r["offset"]=offset;r["references"]=new JArray(matches.Skip(offset).Take(limit).Select(x=>x.DeepClone()));
             r["results_available_in_domain"]=matches.Count;r["next_offset"]=offset+r["references"].Count();
             r["results_retained"]=r.Value<string>("domain")==BridgeServer.Domain;
+            r["stale"]=r.Value<string>("state")=="stale"||!r.Value<bool>("results_retained");
             r["complete"]=r.Value<string>("state")=="completed"&&r.Value<bool>("results_retained");
-            r["note_scope"]="Saved direct or transitive Assets dependencies; no package dependents, dirty edits or dynamic references. Not a transactional snapshot. Results retained only in this domain.";
+            r["note_scope"]="Saved direct or transitive Assets dependencies; no package dependents, dirty edits or dynamic references. Not a transactional snapshot. Results retained only in this domain; completed results become stale on project change. Progress is live in this domain and periodically persisted.";
             return r;
         }
         internal static JObject Run(string action,JObject a)
@@ -60,7 +61,7 @@ namespace TimingPlanet.ProjectBridge
             if(string.IsNullOrEmpty(guid)||AssetDatabase.IsValidFolder(path)||AssetDatabase.LoadMainAssetAtPath(path)==null)throw new ArgumentException("Existing single asset required");
             candidates=AssetDatabase.GetAllAssetPaths().Where(p=>p.StartsWith("Assets/",StringComparison.Ordinal)&&p!=path&&!AssetDatabase.IsValidFolder(p)).OrderBy(p=>p,StringComparer.Ordinal).ToArray();
             if(candidates.Length>100000){candidates=null;throw new InvalidOperationException("Scan exceeds 100000 asset bound");}
-            matches.Clear();cursor=0;started=EditorApplication.timeSinceStartup;
+            matches.Clear();cursor=0;started=EditorApplication.timeSinceStartup;nextSave=started+.5;
             job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="queued",["domain"]=BridgeServer.Domain,["path"]=path,["guid"]=guid,["recursive"]=a.Value<bool?>("recursive")==true,["candidate_total"]=candidates.Length,["scanned"]=0,["match_count"]=0,["requested_utc"]=DateTime.UtcNow.ToString("o")};
             Save();EditorWake.RequestDeferred();return View(new JObject());
         }
@@ -80,14 +81,16 @@ namespace TimingPlanet.ProjectBridge
                 while(cursor<candidates.Length&&count<128&&(count==0||clock.Elapsed.TotalMilliseconds<8))
                 {
                     string candidate=candidates[cursor];count++;
-                    if(string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(candidate))){Finish("interrupted","Candidate disappeared during scan; start a fresh scan");return;}
+                    string guid=AssetDatabase.AssetPathToGUID(candidate);
+                    if(string.IsNullOrEmpty(guid)){Finish("interrupted","Candidate disappeared during scan; start a fresh scan");return;}
                     if(AssetDatabase.GetDependencies(candidate,Job.Value<bool>("recursive")).Contains(path))
-                        matches.Add(new JObject{["path"]=candidate,["guid"]=AssetDatabase.AssetPathToGUID(candidate)});
+                        matches.Add(new JObject{["path"]=candidate,["guid"]=guid});
                     cursor++;Job["scanned"]=cursor;Job["match_count"]=matches.Count;
                     if(!Active)return;
                 }
-                Job["scanned"]=cursor;Job["match_count"]=matches.Count;Save();
+                Job["scanned"]=cursor;Job["match_count"]=matches.Count;
                 if(cursor==candidates.Length)Finish("completed","All captured candidate paths scanned");
+                else if(EditorApplication.timeSinceStartup>=nextSave){nextSave=EditorApplication.timeSinceStartup+.5;Save();}
             }
             catch(Exception e){Finish("failed","Partial scan: "+e.GetBaseException().Message);}
             finally{ticking=false;}

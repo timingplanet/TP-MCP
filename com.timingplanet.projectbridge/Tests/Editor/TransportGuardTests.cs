@@ -126,6 +126,9 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual(5000.0, json.Value<double>("max_ms"));
             Assert.AreEqual(1, json.Value<int>("over_1000_ms"));
             Assert.AreEqual(20.0, json.Value<double>("median_ms"));
+            Assert.AreEqual(5000.0,json.Value<double>("p95_ms"));
+            Assert.AreEqual(1262.5,json.Value<double>("mean_ms"));
+            Assert.AreEqual(30.0,json["by_source"]["wake"].Value<double>("p95_ms"));
             Assert.AreEqual(3, json["by_source"]["wake"].Value<int>("count"));
             Assert.AreEqual(1, json["by_source"]["update"].Value<int>("count"));
             Assert.Throws<ArgumentOutOfRangeException>(() => new LatencyWindow(0));
