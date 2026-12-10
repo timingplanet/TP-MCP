@@ -1,4 +1,4 @@
-name: Qualify hardened TP-MCP 1.1.0-alpha.3
+name: Qualify TP-MCP 1.1.0-alpha.3
 on:
   push:
     branches: [main]

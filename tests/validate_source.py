@@ -47,7 +47,7 @@ for name,guards in {"AvatarOps.cs":["CalculateTransformPath","GetBlendShapeIndex
 print("0.4.0 avatar, clip, layer replacement and diagnostics source guards passed.")
 
 assert 'new[]{"console","diagnostics","performance","vrchat_preflight"}.Contains(name)' in catalog
-assert 'Action("inspect","inventory","blendshapes","audit","set_blendshape","assign_layer","playable_controllers")' in catalog
+assert 'Action("inspect","inventory","blendshapes","audit","set_blendshape","assign_layer","playable_controllers","set_blendshapes","dynamics")' in catalog
 assert '"set_target_curve","set_parameter_default"' in catalog
 print("Mixed-action annotation and new action schema checks passed.")
 
