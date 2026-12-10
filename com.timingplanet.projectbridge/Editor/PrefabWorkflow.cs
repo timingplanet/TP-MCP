@@ -150,6 +150,16 @@ namespace TimingPlanet.ProjectBridge
             if(triangles==0||triangles>100000)return "triangle_limit";
             return null;
         }
+        internal static void PopulateColliderAudit(JObject identity,JObject[] scanned,JObject a)
+        {
+                var duplicates=new HashSet<string>(scanned.GroupBy(x=>x.Value<string>("object_path")).Where(g=>g.Count()>1).Select(g=>g.Key));
+                foreach(var row in scanned)if(duplicates.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";
+                var all=scanned.Where(x=>string.IsNullOrEmpty(x.Value<string>("skip_reason"))).ToArray();
+                identity["skipped_counts"]=new JObject(scanned.Where(x=>!string.IsNullOrEmpty(x.Value<string>("skip_reason"))).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
+                int offset=Math.Max(0,a.Value<int?>("offset")??0);
+                identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));
+                if(a.Value<bool?>("include_skipped")==true){identity["audit_total"]=scanned.Length;identity["audit_rows"]=new JArray(scanned.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));}
+        }
         static bool meshReadableOrSafeScale(GameObject go,Mesh mesh)
         {
             // Nonconvex collider cooking on unreadable mirrored/sheared meshes is not reliable.
@@ -234,7 +244,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 var mods=PrefabUtility.GetPropertyModifications(outer)??Array.Empty<PropertyModification>();
                 int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                return new JObject{["asset"]=AssetWorkflow.Identity(path),["instance_id"]=outer.GetInstanceID(),["total"]=mods.Length,["offset"]=offset,["properties"]=new JArray(mods.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(m=>new JObject{["target"]=m.target==null?null:m.target.name,["target_type"]=m.target==null?null:m.target.GetType().FullName,["property_path"]=m.propertyPath,["value"]=m.value,["reference_path"]=m.objectReference==null?null:AssetDatabase.GetAssetPath(m.objectReference)})),["note"]="Property overrides only; structural overrides remain manual. Inspect live component IDs for targeted apply/revert."};
+                return new JObject{["asset"]=AssetWorkflow.Identity(path),["instance_id"]=outer.GetInstanceID(),["total"]=mods.Length,["offset"]=offset,["properties"]=new JArray(mods.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(m=>new JObject{["target"]=m.target==null?null:m.target.name,["target_type"]=m.target==null?null:m.target.GetType().FullName,["property_path"]=m.propertyPath,["default_override"]=PrefabUtility.IsDefaultOverride(m),["reviewable_path"]=m.target!=null&&!PrefabUtility.IsDefaultOverride(m)&&DeveloperWorkflowPolicy.AllowedOverridePath(m.propertyPath),["value"]=m.value,["reference_path"]=m.objectReference==null?null:AssetDatabase.GetAssetPath(m.objectReference)})),["note"]="Property overrides only. Default and unsupported paths cannot be prepared. reviewable_path is a preliminary filter, not confirmation of type, ownership or editability; use override_inspect for a reviewed plan."};
             }
             if(action!="override_inspect")
             {
@@ -318,15 +328,9 @@ namespace TimingPlanet.ProjectBridge
                     var go=t.gameObject;string skip=ColliderSkip(source,go,out var mesh);
                     var filters=go.GetComponents<MeshFilter>().Where(x=>x!=null).ToArray();
                     var renderers=go.GetComponents<MeshRenderer>().Where(x=>x!=null).ToArray();
-                    return new JObject{["object_path"]=Relative(source,go),["skip_reason"]=skip,["active_self"]=go.activeSelf,["active_within_prefab"]=ActiveWithin(source,go),["mesh_filters"]=filters.Length,["mesh_renderers"]=renderers.Length,["renderer_enabled"]=renderers.Length==1?new JValue(renderers[0].enabled):JValue.CreateNull(),["shared_mesh"]=filters.Length==1&&filters[0].sharedMesh!=null?filters[0].sharedMesh.name:null,["mesh_path"]=filters.Length==1&&filters[0].sharedMesh!=null?AssetDatabase.GetAssetPath(filters[0].sharedMesh):null};
+                    return new JObject{["object_path"]=Relative(source,go),["skip_reason"]=skip==null?JValue.CreateNull():new JValue(skip),["active_self"]=go.activeSelf,["active_within_prefab"]=ActiveWithin(source,go),["mesh_filters"]=filters.Length,["mesh_renderers"]=renderers.Length,["renderer_enabled"]=renderers.Length==1?new JValue(renderers[0].enabled):JValue.CreateNull(),["shared_mesh"]=filters.Length==1&&filters[0].sharedMesh!=null?filters[0].sharedMesh.name:null,["mesh_path"]=filters.Length==1&&filters[0].sharedMesh!=null?AssetDatabase.GetAssetPath(filters[0].sharedMesh):null};
                 }).ToArray();
-                var duplicates=new HashSet<string>(scanned.GroupBy(x=>x.Value<string>("object_path")).Where(g=>g.Count()>1).Select(g=>g.Key));
-                foreach(var row in scanned)if(duplicates.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";
-                var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
-                identity["skipped_counts"]=new JObject(scanned.Where(x=>x["skip_reason"].Type!=JTokenType.Null).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
-                int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));
-                if(a.Value<bool?>("include_skipped")==true){identity["audit_total"]=scanned.Length;identity["audit_rows"]=new JArray(scanned.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));}
+                PopulateColliderAudit(identity,scanned,a);
                 identity["mutation_preconditions_checked"]=false;identity["note"]="Read-only loaded prefab asset audit. Repair rechecks eligibility, identities, dirty dependencies and clean scenes.";return identity;
             }
             bool preview=action=="edit_preview";

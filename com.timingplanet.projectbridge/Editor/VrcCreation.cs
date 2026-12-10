@@ -31,7 +31,13 @@ namespace TimingPlanet.ProjectBridge
             }
             if(t==null||t.IsAbstract||!typeof(Component).IsAssignableFrom(t))throw new InvalidOperationException("Component unavailable in installed VRChat SDK: "+kind);
             if(action=="list")return new JObject{["components"]=new JArray(ToolCatalog.Objects().SelectMany(g=>g.GetComponents(t)).OfType<Component>().Take(500).Select(ToolCatalog.ComponentInfo))};
-            var go=ToolCatalog.FindObject(a.Value<int>("id")); var existing=go.GetComponent(t);
+            var go=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"id")); var existing=go.GetComponent(t);
+            if(kind=="world_descriptor")
+            {
+                if(go.scene!=UnityEngine.SceneManagement.SceneManager.GetActiveScene()||UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage()!=null||UnityEditor.SceneManagement.EditorSceneManager.IsPreviewScene(go.scene)||ToolCatalog.IsNdmfPreviewScene(go.scene))throw new ArgumentException("World descriptor requires the active normal scene");
+                var descriptors=ToolCatalog.Objects().SelectMany(o=>o.GetComponents(t)).OfType<Component>().Where(c=>c!=null).ToArray();
+                if(descriptors.Length>1||descriptors.Any(c=>c.gameObject!=go))throw new InvalidOperationException("World descriptor already exists; inspect/repair instead of adding. Existing component IDs: "+string.Join(", ",descriptors.Select(c=>c.GetInstanceID()+ " ("+ToolCatalog.HierarchyPath(c.gameObject)+")")));
+            }
             if(existing!=null && !(kind=="pickup"&&a.Value<bool?>("networked")==true))return new JObject{["already_present"]=true,["component"]=ToolCatalog.ComponentInfo(existing)};
             return EditorOps.Atomic("Add VRChat "+kind,()=>{
                 if(kind=="pickup") { if(go.GetComponent<Rigidbody>()==null)Undo.AddComponent<Rigidbody>(go); if(go.GetComponent<Collider>()==null)Undo.AddComponent<BoxCollider>(go); if(go.GetComponent<Rigidbody>()==null||go.GetComponent<Collider>()==null)throw new InvalidOperationException("Pickup physics creation failed"); }

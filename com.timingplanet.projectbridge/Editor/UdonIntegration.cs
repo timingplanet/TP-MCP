@@ -102,9 +102,25 @@ namespace TimingPlanet.ProjectBridge
             if(action!="set_fields") throw new ArgumentException("Unsupported Udon behaviour action: "+action);
             return EditorOps.Atomic("Set UdonSharp fields",()=>{
                 Invoke(Utility,"CopyUdonToProxy",target); var values=a["fields"] as JObject ?? throw new ArgumentException("fields object required"); var so=new SerializedObject(target); Undo.RecordObjects(new Object[]{target,ub},"Set Udon fields");
-                foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); ToolCatalog.AssignProperty(p,item.Value,field.FieldType); }
+                foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); try{ToolCatalog.AssignProperty(p,item.Value,field.FieldType);}catch(Exception e){throw new ArgumentException("Field "+item.Name+" ("+field.FieldType.Name+"): "+e.Message,e);} }
                 so.ApplyModifiedProperties(); SyncProxy(target,ub); return Details(target,ub,true);
             });
+        }
+        internal static JToken ObserveVariable(int id,string name)
+        {
+            var proxy=ToolCatalog.FindComponent(id);
+            if(!IsProxy(proxy))throw new ArgumentException("Use the live UdonSharp proxy component ID");
+            var field=proxy.GetType().GetField(name,BindingFlags.Instance|BindingFlags.Public);
+            if(field==null||field.IsStatic||field.IsNotSerialized||field.IsInitOnly||field.DeclaringType==Base)throw new ArgumentException("Require a public serialized script field: "+name);
+            Type type=field.FieldType;
+            if(type!=typeof(bool)&&type!=typeof(int)&&type!=typeof(float)&&type!=typeof(string))throw new ArgumentException("Observation supports Bool, Int32, Single and String fields");
+            var ub=Backing(proxy);if(ub==null)throw new InvalidOperationException("Proxy has no backing behaviour");
+            var read=ub.GetType().GetMethod("GetProgramVariable",new[]{typeof(string)});
+            if(read==null)throw new InvalidOperationException("Public GetProgramVariable unavailable");
+            object value=read.Invoke(ub,new object[]{name});
+            if(value==null||value.GetType()!=type)throw new InvalidOperationException("Live program variable unavailable or type mismatch: "+name);
+            if(value is float f&&(float.IsNaN(f)||float.IsInfinity(f)))throw new InvalidOperationException("Non-finite live variable");
+            return new JValue(value);
         }
         private static JObject Details(Component proxy,Component backing,bool existed)
         {

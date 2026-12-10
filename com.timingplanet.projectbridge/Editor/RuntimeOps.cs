@@ -126,8 +126,9 @@ namespace TimingPlanet.ProjectBridge
             var getPosition=playerType.GetMethod("GetPosition",Type.EmptyTypes);
             if(getPosition==null||getPosition.ReturnType!=typeof(Vector3))throw new InvalidOperationException("SDK GetPosition unavailable");
             Vector3 ReadPosition(){var pos=(Vector3)getPosition.Invoke(player,null);if(float.IsNaN(pos.x)||float.IsNaN(pos.y)||float.IsNaN(pos.z)||float.IsInfinity(pos.x)||float.IsInfinity(pos.y)||float.IsInfinity(pos.z))throw new InvalidOperationException("Invalid SDK position");return pos;}
-            var before=ReadPosition();var result=new JObject{["position"]=ToolCatalog.V(before),["frame"]=Time.frameCount};
+            var before=ReadPosition();var result=new JObject{["position"]=ToolCatalog.V(before),["frame"]=Time.frameCount,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken};
             if(!teleport)return result;
+            if(a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Teleport requires current expected_domain and expected_scene_token from local_player_position");
             if(a.Value<bool?>("confirm")!=true||EditorApplication.isPaused)throw new ArgumentException("Teleport requires confirm=true and unpaused stable Play Mode");
             var destination=ToolCatalog.Vector(a["position"]);if(destination.sqrMagnitude>1000000f*1000000f)throw new ArgumentException("Destination outside supported coordinate range");
             var rotation=playerType.GetMethod("GetRotation",Type.EmptyTypes);
@@ -198,14 +199,32 @@ namespace TimingPlanet.ProjectBridge
                 if (kind == "active") value = new JValue(ToolCatalog.FindObject(id).activeInHierarchy);
                 else if (kind == "light_enabled") { var light = ToolCatalog.ResolveComponent<Light>(id); if (light == null) throw new ArgumentException("Light component ID required."); value = new JValue(light.enabled); }
                 else if (kind == "renderer_enabled") { var renderer = ClipOps.ResolveRenderer(id); if (renderer == null) throw new ArgumentException("Renderer component ID required."); value = new JValue(renderer.enabled); }
+                else if(kind=="audio_volume"||kind=="audio_playing")
+                {
+                    var source=ToolCatalog.FindComponent(id) as AudioSource;
+                    if(source==null)throw new ArgumentException("AudioSource component ID required");
+                    value=kind=="audio_volume"?new JValue(source.volume):new JValue(source.isPlaying);
+                }
+                else if(kind=="udon_variable") value=UdonIntegration.ObserveVariable(id,ToolCatalog.Required(a,"name"));
                 else if (kind == "animator_bool") { var animator = ReadyAnimator(id); string name = ToolCatalog.Required(a,"parameter"); RequireBool(animator,name); value = new JValue(animator.GetBool(name)); }
                 else if (kind == "material_slot") { var renderer=ClipOps.ResolveRenderer(id); int slot=a.Value<int?>("slot")??0; var materials=renderer.sharedMaterials; if(slot<0||slot>=materials.Length)throw new ArgumentException("Material slot out of range"); value=new JValue(materials[slot]==null?"":AssetDatabase.GetAssetPath(materials[slot])); }
                 else if (kind == "animator_state") { var animator=ToolCatalog.ResolveComponent<Animator>(id); int layer=a.Value<int?>("layer")??0; if(animator==null||!animator.isInitialized||layer<0||layer>=animator.layerCount)throw new ArgumentException("Initialized Animator and valid layer required"); state=animator.GetCurrentAnimatorStateInfo(layer); layerName=animator.GetLayerName(layer); value=new JValue(state.Value.fullPathHash); }
                 else throw new ArgumentException("Unsupported observation kind.");
-                var result = new JObject { ["id"] = id, ["kind"] = kind, ["value"] = value, ["frame"] = Time.frameCount };
+                var result = new JObject { ["id"] = id, ["kind"] = kind, ["value"] = value, ["frame"] = Time.frameCount,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken };
+                if(kind=="audio_volume"||kind=="audio_playing")result["note"]="AudioSource property observation only; not proof of audible output, attenuation or mixer routing.";
+                if(kind=="udon_variable"){result["name"]=a.Value<string>("name");result["note"]="Live public Udon program variable; not multiplayer evidence.";}
+                if(a["min"]!=null||a["max"]!=null)
+                {
+                    if(kind!="audio_volume"&&kind!="udon_variable")throw new ArgumentException("min/max supported only for numeric audio_volume or udon_variable");
+                    if(a["expected"]!=null||(value.Type!=JTokenType.Float&&value.Type!=JTokenType.Integer))throw new ArgumentException("Numeric range requires numeric observation and no expected value");
+                    double? min=a["min"]==null?(double?)null:EditorOps.Number(a["min"]),max=a["max"]==null?(double?)null:EditorOps.Number(a["max"]);
+                    if(min.HasValue&&max.HasValue&&min.Value>max.Value)throw new ArgumentException("min exceeds max");
+                    double actual=value.Value<double>();result["passed"]=(!min.HasValue||actual>=min.Value)&&(!max.HasValue||actual<=max.Value);return result;
+                }
                 if(state.HasValue){result["layer_name"]=layerName;result["short_name_hash"]=state.Value.shortNameHash;result["full_path_hash"]=state.Value.fullPathHash;}
                 if (a["expected"] != null) {
                     if(state.HasValue && a["expected"].Type==JTokenType.String){string expected=ToolCatalog.Required(a,"expected");bool full=expected.Contains(".");result["passed"]=full?state.Value.IsName(expected):state.Value.shortNameHash==Animator.StringToHash(expected);result["assertion_kind"]=full?"full_state_path":"short_state_name_hash";}
+                    else if((kind=="audio_volume"||kind=="udon_variable")&&(value.Type==JTokenType.Float||value.Type==JTokenType.Integer)&&(a["expected"].Type==JTokenType.Float||a["expected"].Type==JTokenType.Integer)) {double expected=a["expected"].Value<double>(),actual=value.Value<double>();double tolerance=a["tolerance"]==null?0:EditorOps.Number(a["tolerance"]);if(double.IsNaN(expected)||double.IsInfinity(expected)||tolerance<0)throw new ArgumentException("Invalid numeric expectation or tolerance");result["passed"]=Math.Abs(actual-expected)<=tolerance;}
                     else {if (a["expected"].Type != value.Type) throw new ArgumentException("Expected value must match observation type: "+value.Type); result["passed"] = JToken.DeepEquals(value,a["expected"]);}
                 }
                 return result;

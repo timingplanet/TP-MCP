@@ -53,7 +53,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="interact"&&args["event"]!=null)throw new ArgumentException("interact uses the standard Interact event; omit event");
             ToolCatalog.ValidateBuiltInCall(StepTool(action),RuntimeArgs(step));
             if(StepTool(action)=="udon_behaviour"){ToolCatalog.RequiredId(args,"id");if(action=="udon_event")ToolCatalog.Required(args,"event");if(args.Properties().Any(p=>p.Name!="id"&&p.Name!="event"))throw new ArgumentException("Udon scenario steps accept only id and event");}
-            if((action=="observe"||action=="wait_until")&&args["expected"]==null&&args.Value<string>("kind")!="moved")throw new ArgumentException("Observation step must contain an assertion");
+            if((action=="observe"||action=="wait_until")&&args["expected"]==null&&args["min"]==null&&args["max"]==null&&args.Value<string>("kind")!="moved")throw new ArgumentException("Observation step must contain an assertion");
             if(action=="teleport_local_player"&&args["confirm"]!=null&&args.Value<bool?>("confirm")!=true)throw new ArgumentException("Teleport step cannot explicitly refuse confirmation");
         }
         internal static JObject Run(string action,JObject a)
@@ -84,8 +84,8 @@ namespace TimingPlanet.ProjectBridge
             {
                 if(Job.Value<string>("domain")!=BridgeServer.Domain||Job.Value<string>("scene_token")!=BridgeServer.SceneToken||!EditorApplication.isPlaying||!EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending)
                 {Finish("interrupted_unknown","Scene, domain or Play Mode changed");return;}
-                if(!BridgeServer.AllowWrites||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPaused)
-                {Finish("interrupted_unknown","Permission revoked, editor busy or playback paused");return;}
+                string interruption=!BridgeServer.AllowWrites?"write_permission_revoked":EditorApplication.isCompiling?"editor_compiling":EditorApplication.isUpdating?"asset_import_in_progress":EditorApplication.isPaused?"playback_paused":null;
+                if(interruption!=null){Job["interruption_reason"]=interruption;Job["dispatch_pending"]=Job["dispatching_step"]!=null;Finish("interrupted_unknown",interruption+"; remaining steps will not execute. Review completed results before starting a new scenario.");return;}
                 if(ScriptImports.Expired(Job.Value<string>("requested_utc"),DateTime.UtcNow,180)){Finish("timed_out","Scenario exceeded 180 seconds");return;}
                 if(Job.Value<string>("state")=="queued")
                 {
@@ -108,7 +108,12 @@ namespace TimingPlanet.ProjectBridge
                 else
                 {
                     if(action!="wait_until"){Job["dispatching_step"]=i;Save();}
-                    result=ToolCatalog.Call(StepTool(action),RuntimeArgs(step)) as JObject;
+                    var runtimeArgs=RuntimeArgs(step);
+                    if(action=="teleport_local_player"){
+                        if(runtimeArgs["expected_domain"]==null)runtimeArgs["expected_domain"]=Job.Value<string>("domain");
+                        if(runtimeArgs["expected_scene_token"]==null)runtimeArgs["expected_scene_token"]=Job.Value<string>("scene_token");
+                    }
+                    result=ToolCatalog.Call(StepTool(action),runtimeArgs) as JObject;
                     if(result==null)throw new InvalidOperationException("Unexpected runtime response");
                     bool assertion=action=="wait_until"||action=="observe";
                     passed=!assertion||result.Value<bool?>("passed")==true;
