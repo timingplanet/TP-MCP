@@ -51,6 +51,8 @@ namespace TimingPlanet.ProjectBridge
                 return BlendTreeInfo(tree);
             }
             if(states.Length!=0)throw new ArgumentException("State already exists; replacement is not supported");
+            if(controller.layers[layer].syncedLayerIndex>=0)throw new ArgumentException("Create blend trees on an unsynced source layer");
+            var originalStates=sm.states.Select(x=>x.state).ToArray();var originalDefault=sm.defaultState;
             string parameter=ToolCatalog.Required(a,"parameter");
             if(controller.parameters.Count(p=>p.name==parameter&&p.type==AnimatorControllerParameterType.Float)!=1)throw new ArgumentException("Existing Float parameter required");
             if(!(a["children"] is JArray children)||children.Count<2||children.Count>16)throw new ArgumentException("Provide 2–16 children");
@@ -62,6 +64,7 @@ namespace TimingPlanet.ProjectBridge
                 thresholds[i]=EditorOps.Number(c["threshold"]);speeds[i]=c["time_scale"]==null?1:EditorOps.Number(c["time_scale"]);
                 if(Mathf.Abs(thresholds[i])>10000||(i>0&&thresholds[i]<=thresholds[i-1])||speeds[i]<.01f||speeds[i]>10)throw new ArgumentException("Thresholds must strictly increase within ±10000; time_scale must be .01–10");
                 string clipPath=AssetDatabase.GetAssetPath(clips[i]);
+                if(!AssetDatabase.IsMainAsset(clips[i])||!clipPath.EndsWith(".anim",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Use standalone .anim clips; imported model subclips need explicit extraction first");
                 planChildren.Add(new JObject{["clip_path"]=clipPath,["clip_revision"]=AssetWorkflow.Revision(clipPath),["threshold"]=thresholds[i],["time_scale"]=speeds[i]});
             }
             string path=AssetDatabase.GetAssetPath(controller),revision=AssetWorkflow.Revision(path);
@@ -74,16 +77,19 @@ namespace TimingPlanet.ProjectBridge
             foreach(var child in planChildren)if(EditorOps.DirtyAssetScope(child.Value<string>("clip_path")).Count>0)throw new InvalidOperationException("Save referenced clips and dependencies first");
             string backup=AssetWorkflow.Backup(path);
             if(AssetWorkflow.Revision(path)!=revision)throw new InvalidOperationException("Controller changed during backup");
-            return EditorOps.Atomic("Create 1D blend tree",()=>{
+            try{return EditorOps.Atomic("Create 1D blend tree",()=>{
                 Undo.RecordObject(controller,"Create blend tree");Undo.RecordObject(sm,"Create blend state");
                 var state=controller.CreateBlendTreeInController(name,out var tree,layer);
                 if(state==null||tree==null)throw new InvalidOperationException("Blend tree creation failed; inspect controller and backup "+backup);
                 Undo.RecordObjects(new Object[]{state,tree},"Configure blend tree");state.writeDefaultValues=defaults;tree.blendType=BlendTreeType.Simple1D;tree.blendParameter=parameter;tree.useAutomaticThresholds=false;
                 for(int i=0;i<clips.Length;i++)tree.AddChild(clips[i],thresholds[i]);
-                var entries=tree.children;for(int i=0;i<entries.Length;i++)entries[i].timeScale=speeds[i];tree.children=entries;
+                var entries=tree.children;if(entries.Length!=clips.Length)throw new InvalidOperationException("Unexpected blend child count");
+                for(int i=0;i<entries.Length;i++){if(entries[i].motion!=clips[i]||Mathf.Abs(entries[i].threshold-thresholds[i])>1e-5f)throw new InvalidOperationException("Blend child identity or threshold changed");entries[i].timeScale=speeds[i];}tree.children=entries;
+                if(originalDefault!=null&&sm.defaultState!=originalDefault)sm.defaultState=originalDefault;
+                if(!originalStates.All(old=>sm.states.Any(x=>x.state==old))||sm.states.Length!=originalStates.Length+1)throw new InvalidOperationException("Existing state inventory changed; inspect recovery copy "+backup);
                 EditorOps.Dirty(tree);EditorOps.Dirty(state);EditorOps.Dirty(controller);
                 result["created"]=true;result["saved"]=false;result["backup_directory"]=backup;result["blend_tree"]=BlendTreeInfo(tree);return result;
-            });
+            });}catch(Exception ex){throw new InvalidOperationException("Blend-tree creation failed or was interrupted. Inspect controller and recovery copy "+backup+" before retry. "+ex.GetBaseException().Message,ex);}
         }
         private static JObject Info(AnimatorController c){var result=EditorOps.Info(c);result["parameters"]=new JArray(c.parameters.Select(p=>new JObject{["name"]=p.name,["type"]=p.type.ToString(),["default_bool"]=p.defaultBool,["default_int"]=p.defaultInt,["default_float"]=p.defaultFloat}));result["layers"]=new JArray(c.layers.Select(l=>new JObject{["name"]=l.name,["default_weight"]=l.defaultWeight,["default_state"]=l.stateMachine.defaultState?.name,["states"]=new JArray(l.stateMachine.states.Select(s=>new JObject{["name"]=s.state.name,["motion"]=AssetDatabase.GetAssetPath(s.state.motion),["write_defaults"]=s.state.writeDefaultValues,["transitions"]=new JArray(s.state.transitions.Take(100).Select(t=>new JObject{["destination"]=t.destinationState?.name,["has_exit_time"]=t.hasExitTime,["duration"]=t.duration,["conditions"]=new JArray(t.conditions.Select(c=>new JObject{["parameter"]=c.parameter,["mode"]=c.mode.ToString(),["threshold"]=c.threshold}))}))}))}));return result;}
     }
