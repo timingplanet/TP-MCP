@@ -348,7 +348,7 @@ namespace TimingPlanet.ProjectBridge
                     var prop=serialized.GetIterator();int count=0;
                     while(prop.Next(true)){
                         if(++count>100000)return "unverified";
-                        if(prop.propertyType==SerializedPropertyType.ObjectReference){var reference=prop.objectReferenceValue;if(reference!=null&&PersistentPath(reference)==target)return "live_dependency";}
+                        if(prop.propertyType==SerializedPropertyType.ObjectReference){var reference=prop.objectReferenceValue;if(reference!=null&&PersistentPath(reference)==target)return "live_dependency";if(reference==null&&prop.objectReferenceInstanceIDValue!=0)return "unverified";}
                     }
                 }
                 return "no_observed_dependency";
@@ -372,7 +372,21 @@ namespace TimingPlanet.ProjectBridge
             if(dirtyScenes.Count>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_scenes",["dirty_scenes"]=dirtyScenes,["dirty_assets"]=DirtyAssets(),["note"]="Save or discard listed dirty/unsaved scenes before cleanup; no asset moved."};
             var dirtyObjects=DirtyObjects();var dirty=DescribeDirty(dirtyObjects);var classified=new JArray();bool scoped=a.Value<bool?>("allow_unrelated_dirty")==true;
             if(dirtyObjects.Length>128)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_assets",["dirty_assets"]=dirty,["note"]="Too many dirty objects for bounded live dependency scan; save or discard relevant content manually."};
-            foreach(var d in dirtyObjects)classified.Add(new JObject{["path"]=PersistentPath(d),["id"]=d.GetInstanceID(),["relation"]=DirtyRelation(d,path)});
+            foreach(var d in dirtyObjects){
+                string dirtyPath=PersistentPath(d);
+                string relation=DirtyRelation(d,path);
+                // Importer-generated objects remain subject to saved dependency scanning.
+                // Refine uninspectable generated objects with positive saved evidence.
+                // A clear saved graph does not prove live references are absent.
+                if(relation=="unverified"&&dirtyPath!=path&&GeneratedDirty(d,dirtyPath)){
+                    try {
+                        if(AssetDatabase.GetDependencies(dirtyPath,true).Contains(path))
+                            relation="saved_dependency";
+                    } catch(Exception) { /* retain unverified */ }
+                }
+                classified.Add(new JObject{["path"]=dirtyPath,["id"]=d.GetInstanceID(),["relation"]=relation,
+                    ["generated_import_object"]=GeneratedDirty(d,dirtyPath)});
+            }
             bool relevant=classified.Any(x=>x.Value<string>("relation")!="no_observed_dependency");
             if(relevant||(!scoped&&dirty.Count>0))return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_assets",["dirty_assets"]=dirty,["dirty_classification"]=classified,["scoped_cleanup_available"]=!relevant,["note"]=relevant?"Dirty target, live dependency or unverified dirty object blocks cleanup; no asset moved.":"No observed live dependency in dirty Assets objects. Explicit allow_unrelated_dirty=true permits a scoped saved-reference scan without saving them."};
             // Scan saved project asset dependencies even when scoped mode is selected.
