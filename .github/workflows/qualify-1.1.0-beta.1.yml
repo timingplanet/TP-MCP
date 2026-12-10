@@ -1,4 +1,4 @@
-name: Qualify TP-MCP 1.1.0-beta.1
+name: Qualify TP-MCP 1.1.0-beta.1 (native scope fix)
 on:
   push:
     branches: [main]
@@ -27,7 +27,7 @@ jobs:
           import pathlib,hashlib,subprocess
           manifest=pathlib.Path('SHA256SUMS')
           rows={p:h for h,p in (l.split('  ',1) for l in manifest.read_text(encoding='utf-8').splitlines() if l)}
-          for p in [".github/workflows/qualify-1.1.0-beta.1.yml","CHANGELOG.md","com.timingplanet.projectbridge/Editor/BridgeDashboard.cs","com.timingplanet.projectbridge/Editor/BridgeServer.cs","com.timingplanet.projectbridge/Editor/ClipOps.cs","com.timingplanet.projectbridge/Editor/ToolCatalog.cs","com.timingplanet.projectbridge/Editor/VrcCreation.cs","com.timingplanet.projectbridge/Tests/Editor/AssetWorkflowTests.cs","com.timingplanet.projectbridge/package.json","docs/BETA-1.1.0-LIVE-QA.md","docs/INSTALL.md","docs/RELEASE-1.1.0-beta.1.md","docs/TECHNICAL.md","tests/Test-ReleaseSmoke.ps1","tests/validate_source.py","tools/archive-stamps.json"]:
+          for p in ["com.timingplanet.projectbridge/Editor/PrefabWorkflow.cs","tests/portable/SourceSyntaxTests.cs",".github/workflows/qualify-1.1.0-beta.1.yml","CHANGELOG.md","com.timingplanet.projectbridge/Editor/BridgeDashboard.cs","com.timingplanet.projectbridge/Editor/BridgeServer.cs","com.timingplanet.projectbridge/Editor/ClipOps.cs","com.timingplanet.projectbridge/Editor/ToolCatalog.cs","com.timingplanet.projectbridge/Editor/VrcCreation.cs","com.timingplanet.projectbridge/Tests/Editor/AssetWorkflowTests.cs","com.timingplanet.projectbridge/package.json","docs/BETA-1.1.0-LIVE-QA.md","docs/INSTALL.md","docs/RELEASE-1.1.0-beta.1.md","docs/TECHNICAL.md","tests/Test-ReleaseSmoke.ps1","tests/validate_source.py","tools/archive-stamps.json"]:
               rows[p]=hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
           manifest.write_text(''.join(f'{h}  {p}\n' for p,h in sorted(rows.items())),encoding='utf-8')
           assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in rows.items())

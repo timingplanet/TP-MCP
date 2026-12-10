@@ -348,7 +348,7 @@ namespace TimingPlanet.ProjectBridge
             {
                 AssetWorkflow.StableInspection();string objectPath=ToolCatalog.Required(a,"object_path"),dest=EditorOps.AssetPath(a,"destination",".asset",true);var go=Resolve(source,objectPath);
                 var reason=ColliderSkip(source,go,out _,out var geometry);if(reason!=null||geometry==null)throw new ArgumentException("Require eligible authored ProBuilder geometry: "+(reason??"not_probuilder"));
-                string revision=identity.Value<string>("revision"),token=DeveloperWorkflowPolicy.ReviewToken("probuilder-collision-mesh-v1",path,identity.Value<string>("guid"),revision,objectPath,dest,geometry.Fingerprint);
+                string meshRevision=identity.Value<string>("revision"),token=DeveloperWorkflowPolicy.ReviewToken("probuilder-collision-mesh-v1",path,identity.Value<string>("guid"),meshRevision,objectPath,dest,geometry.Fingerprint);
                 identity["object_path"]=objectPath;identity["destination"]=dest;identity["geometry_sha256"]=geometry.Fingerprint;identity["vertices"]=geometry.Vertices.Length;identity["triangles"]=geometry.Triangles.Length/3;identity["plan_token"]=token;identity["note"]="New collision-only Mesh asset; no render mesh or prefab edit. Use collider_fix with exact collision_meshes mapping to create a separate child collider. Regenerate explicitly after geometry changes.";
                 if(action=="collider_mesh_preview")return identity;
                 AssetWorkflow.Clean(path);AssetWorkflow.RequireRevision(a,path);if(a.Value<string>("plan_token")!=token)throw new ArgumentException("Require matching reviewed collider_mesh_preview token");EditorOps.AssetPath(a,"destination",".asset",true);
