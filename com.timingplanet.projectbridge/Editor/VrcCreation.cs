@@ -66,7 +66,10 @@ namespace TimingPlanet.ProjectBridge
             });
             var obj=EditorOps.Load<ScriptableObject>(a,"path");bool menu=menuType.IsInstanceOfType(obj);if(!menu&&!paramType.IsInstanceOfType(obj))throw new ArgumentException("Expected VRChat expression asset");var serialized=new SerializedObject(obj);var list=serialized.FindProperty(menu?"controls":"parameters");if(list==null||!list.isArray)throw new InvalidOperationException("SDK expression layout unavailable");
             if(action=="inspect")return ExpressionInfo(obj,list,menu);
+            string expressionPath=AssetDatabase.GetAssetPath(obj);
+            if(AssetDatabase.LoadMainAssetAtPath(expressionPath)!=obj)throw new ArgumentException("Edit only a main expression asset");
             return EditorOps.Atomic("Edit expression asset",()=>{
+                if(a["expected_revision"]!=null&&a.Value<string>("expected_revision")!=AssetWorkflow.Revision(expressionPath))throw new InvalidOperationException("Expression asset revision changed; inspect again");
                 Undo.RegisterCompleteObjectUndo(obj,"Edit expression asset");
                 string name=ToolCatalog.Required(a,"name");var matches=Enumerable.Range(0,list.arraySize).Where(i=>list.GetArrayElementAtIndex(i).FindPropertyRelative("name")?.stringValue==name).ToArray();
                 int index=matches.Length==1?matches[0]:-1;
@@ -119,7 +122,7 @@ namespace TimingPlanet.ProjectBridge
             });
         }
         static string EnumValue(SerializedProperty p)=>p!=null&&p.propertyType==SerializedPropertyType.Enum&&p.enumValueIndex>=0&&p.enumValueIndex<p.enumNames.Length?p.enumNames[p.enumValueIndex]:"Unknown";
-        static void AppendFreshParameter(Object obj,int count)
+        internal static void AppendFreshParameter(Object obj,int count)
         {
             var field=obj.GetType().GetField("parameters",BindingFlags.Public|BindingFlags.Instance);
             if(field==null||!field.FieldType.IsArray)throw new InvalidOperationException("SDK parameter array unavailable; add entry in SDK inspector");
@@ -148,12 +151,12 @@ namespace TimingPlanet.ProjectBridge
             }
             return extra;
         }
-        static JArray ParameterRows(Object asset)
+        internal static JArray ParameterRows(Object asset)
         {
             var list=new SerializedObject(asset).FindProperty("parameters");if(list==null||!list.isArray||list.arraySize>8192)throw new InvalidOperationException("SDK parameter list unavailable or exceeds inspection bound");
             return new JArray(Enumerable.Range(0,list.arraySize).Select(i=>{var item=list.GetArrayElementAtIndex(i);return new JObject{["index"]=i,["name"]=RequiredField(item,"name").stringValue,["kind"]=EnumValue(RequiredField(item,"valueType")),["synced"]=RequiredField(item,"networkSynced").boolValue,["advanced_settings"]=AdvancedSettings(item)};}));
         }
-        static JObject Budget(Object asset,int legacyBits)
+        internal static JObject Budget(Object asset,int legacyBits)
         {
             // Prefer the SDK's own public cost calculation when present. Fallback is
             // clearly labeled and never used as a conclusive advanced-layout verdict.
@@ -207,6 +210,6 @@ namespace TimingPlanet.ProjectBridge
         }
         private static SerializedProperty RequiredField(SerializedProperty p,string name)=>p.FindPropertyRelative(name)??throw new InvalidOperationException("SDK field unavailable: "+name);
         private static void SetEnum(SerializedProperty p,string value){int idx=Array.IndexOf(p.enumNames,value);if(idx<0)throw new ArgumentException("Enum value not supported: "+value);p.enumValueIndex=idx;}
-        private static JObject ExpressionInfo(Object asset,SerializedProperty list,bool menu){var result=EditorOps.Info(asset);var rows=new JArray();int bits=0;if(list.arraySize>8192)throw new InvalidOperationException("Expression asset exceeds inspection bound");for(int i=0;i<list.arraySize;i++){var p=list.GetArrayElementAtIndex(i);var e=p.FindPropertyRelative(menu?"type":"valueType");string kind=e==null||e.enumValueIndex<0||e.enumValueIndex>=e.enumNames.Length?"Unknown":e.enumNames[e.enumValueIndex];var row=new JObject{["index"]=i,["name"]=p.FindPropertyRelative("name")?.stringValue,["kind"]=kind};if(menu){row["parameter"]=p.FindPropertyRelative("parameter")?.FindPropertyRelative("name")?.stringValue;row["value"]=p.FindPropertyRelative("value")?.floatValue??0;row["submenu"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("subMenu")?.objectReferenceValue);row["icon"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("icon")?.objectReferenceValue);var axes=p.FindPropertyRelative("subParameters");row["sub_parameters"]=new JArray(axes!=null&&axes.isArray?Enumerable.Range(0,axes.arraySize).Select(j=>axes.GetArrayElementAtIndex(j).FindPropertyRelative("name")?.stringValue):Enumerable.Empty<string>());}else{bool synced=p.FindPropertyRelative("networkSynced")?.boolValue??true;row["synced"]=synced;row["saved"]=p.FindPropertyRelative("saved")?.boolValue??false;row["default"]=p.FindPropertyRelative("defaultValue")?.floatValue??0;row["advanced_settings"]=AdvancedSettings(p);if(synced)bits+=kind=="Bool"?1:8;}rows.Add(row);}result["entries"]=rows;if(!menu){result.Merge(Budget(asset,bits));result["note"]="Authored sync cost against 256-bit budget; legacy fallback assumes default widths. Build-time injection can change final cost.";}return result;}
+        private static JObject ExpressionInfo(Object asset,SerializedProperty list,bool menu){var result=EditorOps.Info(asset);result["revision"]=AssetWorkflow.Revision(AssetDatabase.GetAssetPath(asset));var rows=new JArray();int bits=0;if(list.arraySize>8192)throw new InvalidOperationException("Expression asset exceeds inspection bound");for(int i=0;i<list.arraySize;i++){var p=list.GetArrayElementAtIndex(i);var e=p.FindPropertyRelative(menu?"type":"valueType");string kind=e==null||e.enumValueIndex<0||e.enumValueIndex>=e.enumNames.Length?"Unknown":e.enumNames[e.enumValueIndex];var row=new JObject{["index"]=i,["name"]=p.FindPropertyRelative("name")?.stringValue,["kind"]=kind};if(menu){row["parameter"]=p.FindPropertyRelative("parameter")?.FindPropertyRelative("name")?.stringValue;row["value"]=p.FindPropertyRelative("value")?.floatValue??0;row["submenu"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("subMenu")?.objectReferenceValue);row["icon"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("icon")?.objectReferenceValue);var axes=p.FindPropertyRelative("subParameters");row["sub_parameters"]=new JArray(axes!=null&&axes.isArray?Enumerable.Range(0,axes.arraySize).Select(j=>axes.GetArrayElementAtIndex(j).FindPropertyRelative("name")?.stringValue):Enumerable.Empty<string>());}else{bool synced=p.FindPropertyRelative("networkSynced")?.boolValue??true;row["synced"]=synced;row["saved"]=p.FindPropertyRelative("saved")?.boolValue??false;row["default"]=p.FindPropertyRelative("defaultValue")?.floatValue??0;row["advanced_settings"]=AdvancedSettings(p);if(synced)bits+=kind=="Bool"?1:8;}rows.Add(row);}result["entries"]=rows;if(!menu){result.Merge(Budget(asset,bits));result["note"]="Authored sync cost against 256-bit budget; legacy fallback assumes default widths. Build-time injection can change final cost.";}return result;}
     }
 }

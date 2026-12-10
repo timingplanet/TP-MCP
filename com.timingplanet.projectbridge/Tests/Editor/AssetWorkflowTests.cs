@@ -14,6 +14,50 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void ClipBindingAuditReportsMissingAndAmbiguousHierarchyTargets()
+        {
+            var scene=EditorSceneManager.NewPreviewScene();var clip=new AnimationClip();
+            try
+            {
+                var root=new GameObject("Root");SceneManager.MoveGameObjectToScene(root,scene);
+                foreach(string name in new[]{"Good","Duplicate","Duplicate"})
+                {
+                    var child=new GameObject(name);SceneManager.MoveGameObjectToScene(child,scene);child.transform.SetParent(root.transform,false);
+                }
+                foreach(string path in new[]{"Good","Missing","Duplicate"})
+                    AnimationUtility.SetEditorCurve(clip,EditorCurveBinding.FloatCurve(path,typeof(GameObject),"m_IsActive"),AnimationCurve.Constant(0,1,1));
+                var row=ClipOps.AuditBindings(clip,root,0,20);
+                Assert.AreEqual(3,row.Value<int>("binding_count"));Assert.AreEqual(2,row.Value<int>("unresolved_count"));
+                var bindings=((JArray)row["bindings"]).OfType<JObject>().ToDictionary(x=>x.Value<string>("relative_path"),x=>x.Value<string>("status"));
+                Assert.AreEqual("resolved_target",bindings["Good"]);Assert.AreEqual("missing_path",bindings["Missing"]);Assert.AreEqual("ambiguous_path",bindings["Duplicate"]);
+            }
+            finally{Object.DestroyImmediate(clip);EditorSceneManager.ClosePreviewScene(scene);}
+        }
+        [Test]
+        public void InstalledAvatarSdkFreshParameterDoesNotClonePreviousEntry()
+        {
+            var type=VrchatTools.FindType("VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters");
+            if(type==null)Assert.Ignore("Avatars SDK not installed; run in avatar project");
+            var asset=ScriptableObject.CreateInstance(type);
+            try
+            {
+                var so=new SerializedObject(asset);var array=so.FindProperty("parameters");
+                Assert.IsNotNull(array);array.arraySize=0;so.ApplyModifiedPropertiesWithoutUndo();
+                VrcCreation.AppendFreshParameter(asset,0);so.Update();array=so.FindProperty("parameters");
+                var item=array.GetArrayElementAtIndex(0);item.FindPropertyRelative("name").stringValue="TPMCP_QA_First";item.FindPropertyRelative("networkSynced").boolValue=false;so.ApplyModifiedPropertiesWithoutUndo();
+                var before=VrcCreation.ParameterRows(asset);
+                VrcCreation.AppendFreshParameter(asset,1);
+                var after=VrcCreation.ParameterRows(asset);Assert.AreEqual(2,after.Count);
+                Assert.IsTrue(JToken.DeepEquals(before[0],after[0]));
+                Assert.AreNotEqual("TPMCP_QA_First",after[1].Value<string>("name"));
+                var cost=VrcCreation.Budget(asset,8);
+                Assert.IsNotNull(cost["sync_budget_source"]);
+                if(cost.Value<string>("sync_budget_source")=="sdk_public_cost")Assert.GreaterOrEqual(cost.Value<int>("estimated_synced_bits"),0);
+                else Assert.AreEqual(JTokenType.Null,cost["estimated_sync_budget_exceeded"].Type);
+            }
+            finally{Object.DestroyImmediate(asset);}
+        }
+        [Test]
         public void PrefabColliderAuditDistinguishesMeshAndEmptyObjects()
         {
             string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");

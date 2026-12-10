@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.4'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.1'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -675,3 +675,9 @@ for name,guards in {
     source=(pkg/'Editor'/name).read_text(encoding='utf-8')
     for guard in guards: assert guard in source,(name,guard)
 assert server.index('Rpc.Receipt(message["id"],lookup)')<server.index('if (Volatile.Read(ref busySnapshot) != 0)')
+
+# Feature-frozen beta candidate: verify new native fixtures and read-only smoke contract.
+fixture=(pkg/'Tests/Editor/AssetWorkflowTests.cs').read_text(encoding='utf-8')
+for name in ['ClipBindingAuditReportsMissingAndAmbiguousHierarchyTargets','InstalledAvatarSdkFreshParameterDoesNotClonePreviousEntry']: assert name in fixture
+smoke=(root/'tests/Test-ReleaseSmoke.ps1').read_text(encoding='utf-8')
+for guard in ['ExpectedBuiltIns = 43','index_only=$true','action=\'context\'','DUPLICATE_OPERATION','-AsSecureString']: assert guard in smoke,guard

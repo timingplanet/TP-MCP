@@ -24,7 +24,7 @@ If installing from a source checkout instead, select `com.timingplanet.projectbr
 - Check that Control Center shows the correct project and a listening server.
 - Open **Connections**, choose your client, fully close the client, and click its Configure button. The existing configuration is backed up; only `project-bridge` is changed. Use the file chooser for nonstandard profiles or Copy JSON/TOML for custom configurations.
 - Reconnect the MCP client and start a new session.
-- Ask the assistant to check `project.status` and confirm the project, version and 35 built-in tools.
+- Ask the assistant to check `project.status` and confirm the project, version and live built-in tool count (43 in 1.1.0-beta.1).
 
 Use the exact private connection URL shown in Unity. Keep its token secret. No external bridge server, Python runtime or separate TP-MCP CLI is required. Multiple Unity projects need distinct listener ports and distinct client configuration entries; stop the server before changing its port.
 
@@ -51,7 +51,7 @@ The **Updates** page checks GitHub releases; preview versions require the previe
 
 ## Creator Companion
 
-The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains verified public stable packages, including 1.0.1. The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate for testing. Stable VCC installation has not yet been independently tested. Add the appropriate URL in **VCC → Settings → Packages → Add Repository**, then install TP-MCP from Manage Packages. Do not add both feeds until source selection has been qualified.
+The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) contains verified public stable packages, including 1.0.16. Unpublished beta test candidates are not in the feed; follow the exact candidate instructions in [1.1.0-beta.1 live QA](BETA-1.1.0-LIVE-QA.md). The [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remains separate for testing. Stable VCC installation has not yet been independently tested. Add the appropriate URL in **VCC → Settings → Packages → Add Repository**, then install TP-MCP from Manage Packages. Do not add both feeds until source selection has been qualified.
 
 For disk-to-VCC migration, back up and close Unity first. Remove only the old package dependency and install the VCC package with the same ID (`com.timingplanet.projectbridge`). Never keep both copies installed or delete existing scene assets, generated Udon assets or `Assets/ProjectBridge`.
 

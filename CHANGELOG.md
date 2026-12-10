@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.1
+
+**Unpublished feature-frozen testing candidate.** Updated read-only wire smoke and native avatar fixtures, guarded expression revision edits, corrected install guidance and comprehensive live QA runbook. See [beta.1 notes](docs/RELEASE-1.1.0-beta.1.md). No native validation claimed.
+
 ## 1.1.0-alpha.4
 
 **Unpublished development candidate.** Recoverable request IDs and off-queue receipt lookups, compact project context and catalog index, bounded editor dispatch slices and wake coalescing, latency diagnostics, reflection search caching and stale reverse-scan evidence. See [alpha.4 notes](docs/RELEASE-1.1.0-alpha.4.md) for exact contracts and live QA.

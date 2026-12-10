@@ -541,7 +541,7 @@ namespace TimingPlanet.ProjectBridge
             c.Add(ButtonOf("Check for updates",()=>{ReleaseUpdates.Check(true);Tick();},true));
             c.Add(ButtonOf("Open GitHub releases",()=>Application.OpenURL(ReleaseUpdates.Repository+"/releases")));
             c=Card(body,"Creator Companion / package management");
-            Text(c,"Creator Companion distribution is not available yet. Use the GitHub release ZIP for now.");
+            Text(c,"Stable Creator Companion packages are available from the public stable feed. Unpublished test candidates use the verified CI package ZIP; they do not appear in VCC.");
             var links=Details(c,"VCC repository URLs");
             Text(links,"Preview: "+ReleaseUpdates.PreviewListing,true);
             Text(links,"Stable (available after stable listing publication): "+ReleaseUpdates.Listing,true);

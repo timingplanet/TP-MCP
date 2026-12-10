@@ -18,6 +18,11 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject AuditBindings(JObject a)
         {
             var clip=EditorOps.Load<AnimationClip>(a,"path");var root=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"root_id"));
+            return AuditBindings(clip,root,Math.Max(0,a.Value<int?>("offset")??0),ToolCatalog.Limit(a,100,300));
+        }
+        // Native fixture entry point: isolated in-memory hierarchy, same resolver as RPC.
+        internal static JObject AuditBindings(AnimationClip clip,GameObject root,int offset,int limit)
+        {
             var floats=AnimationUtility.GetCurveBindings(clip);var refs=AnimationUtility.GetObjectReferenceCurveBindings(clip);
             var bindings=floats.Concat(refs).ToArray();if(bindings.Length>10000)throw new ArgumentException("Clip exceeds binding audit bound");
             var rows=new JArray();int unresolved=0,uncertain=0;
@@ -46,7 +51,6 @@ namespace TimingPlanet.ProjectBridge
                 if(status=="missing_or_special_component")uncertain++;else if(status!="resolved_target")unresolved++;
                 row["status"]=status;row["target_id"]=target==null?JValue.CreateNull():new JValue(target.gameObject.GetInstanceID());rows.Add(row);
             }
-            int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,100,300);
             return new JObject{["path"]=AssetDatabase.GetAssetPath(clip),["root_id"]=root.GetInstanceID(),["binding_count"]=bindings.Length,["unresolved_count"]=unresolved,["uncertain_count"]=uncertain,["offset"]=offset,["bindings"]=new JArray(rows.Skip(offset).Take(limit)),["note"]="Read-only target path/component audit, not proof of property animation, humanoid binding validity or processed avatar playback."};
         }
         internal static void RequireEditable(AnimationClip clip){if(!AssetDatabase.IsMainAsset(clip)||!AssetDatabase.GetAssetPath(clip).EndsWith(".anim",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Standalone .anim asset required; imported model clips are read-only");}

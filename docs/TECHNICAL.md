@@ -260,3 +260,8 @@ See [alpha.3 notes](RELEASE-1.1.0-alpha.3.md) for expression asset comparison, S
 ### Alpha.4 recovery and discovery
 
 Use a unique request_id on direct built-in mutations and query project.operation_status with that ID when outcomes are uncertain. Retained receipts are bounded observations, not an exactly-once guarantee. project.context is a compact live scene/permission/job snapshot; project.schema index_only is a compact discovery inventory. Queue wait and dispatch duration are separate bounded observations; single native calls remain synchronous. See [alpha.4 notes](RELEASE-1.1.0-alpha.4.md).
+
+
+### 1.1.0 beta qualification
+
+The [live QA runbook](BETA-1.1.0-LIVE-QA.md) defines native testing and evidence. Use a disposable Worlds project and separate Avatars project; portable CI is not native Unity compilation or SDK validation.

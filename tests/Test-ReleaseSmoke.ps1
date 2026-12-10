@@ -1,6 +1,6 @@
 # Read-only local release gate. No project writes, credentials, bakes, or package changes.
 # Windows PowerShell 5.1+; run against the exact package under qualification.
-param([string]$ExpectedVersion)
+param([string]$ExpectedVersion = "1.1.0-beta.1", [int]$ExpectedBuiltIns = 43)
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
     $ExpectedVersion = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../com.timingplanet.projectbridge/package.json') | ConvertFrom-Json).version
@@ -65,7 +65,12 @@ try {
     Assert-Status $notice 202 'Initialized notification'
     $catalog = (Rpc 'tools/list').tools
     $schema = Tool 'project' @{action='schema'}
-    if ($schema.built_in_count -ne 36 -or (Compare-Object @($catalog.name | Sort-Object) @($schema.tools.name | Sort-Object))) { throw 'Tool inventory mismatch.' }
+    if ($schema.built_in_count -ne $ExpectedBuiltIns -or (Compare-Object @($catalog.name | Sort-Object) @($schema.tools.name | Sort-Object))) { throw 'Tool inventory mismatch.' }
+    $index = Tool 'project' @{action='schema';index_only=$true}
+    $summary = Tool 'project' @{action='schema';summary_only=$true;known_catalog_sha256=$schema.catalog_sha256}
+    if ($index.catalog_sha256 -ne $schema.catalog_sha256 -or $summary.catalog_changed -ne $false -or (Compare-Object @($catalog.name | Sort-Object) @($index.index.name | Sort-Object))) { throw 'Compact catalog mismatch.' }
+    $context = Tool 'project' @{action='context'}
+    if ($context.version -ne $ExpectedVersion -or -not $context.domain -or -not $context.scene_token -or $context.catalog.catalog_sha256 -ne $schema.catalog_sha256) { throw 'Project context mismatch.' }
     $health = Tool 'project' @{action='health'}
     $status = Tool 'project' @{action='status'}
     if (-not $health.transport_reachable -or $health.snapshot_stale -or $status.bridge_version -ne $ExpectedVersion -or $status.compiling -or $status.playing) { throw 'Expected idle Edit Mode and fresh health.' }
@@ -75,7 +80,22 @@ try {
     if ($directHealth.version -ne $ExpectedVersion -or -not $directHealth.running) { throw 'Health GET identity mismatch.' }
     $lighting = Tool 'integrations' @{action='lighting_status'}
     if ($lighting.direct_atlas_enabled -ne $false -or $lighting.direct_shadow_enabled -ne $false) { throw 'Unqualified direct lighting automation exposed.' }
-    Write-Host "PASS: $ExpectedVersion, 36 built-ins, live catalog, health, optional lighting inspection."
+    Write-Host "PASS: $ExpectedVersion, $ExpectedBuiltIns built-ins, live/compact catalog, context, health, optional lighting inspection."
+    # A read-only scene status call exercises receipt tracking without any project mutation.
+    $operation = [Guid]::NewGuid().ToString('N')
+    $scene = Tool 'scene' @{action='status';request_id=$operation}
+    if ($scene.operation_id -ne $operation) { throw 'Operation ID mismatch.' }
+    $receipt = Tool 'project' @{action='operation_status';operation_id=$operation}
+    if ($receipt.state -ne 'returned_success' -or $receipt.cached -ne $true) { throw 'Receipt lookup failed.' }
+    $recent = Tool 'project' @{action='operation_status'}
+    if ($operation -notin @($recent.receipts.operation_id)) { throw 'Recent receipts omitted known operation.' }
+    $script:requestId++
+    $duplicate = @{jsonrpc='2.0';id=$script:requestId;method='tools/call';params=@{name='scene';arguments=@{action='status';request_id=$operation}}} | ConvertTo-Json -Depth 10 -Compress
+    $reply = Send-Local $Endpoint 'POST' ($utf8.GetBytes($duplicate))
+    Assert-Status $reply 200 'Duplicate receipt'
+    $dup = $reply.body | ConvertFrom-Json
+    if ($dup.result.isError -ne $true -or ($dup.result.content[0].text | ConvertFrom-Json).code -ne 'DUPLICATE_OPERATION') { throw 'Duplicate request not rejected.' }
+    Write-Host 'PASS: read-only receipt, cached lookup, recent receipts and duplicate suppression.'
     $ping = $utf8.GetBytes('{"jsonrpc":"2.0","id":900,"method":"ping"}')
     $origin = Send-Local $Endpoint 'POST' $ping 'application/json' 'https://example.invalid'
     Assert-Status $origin 403 'Browser Origin guard'
