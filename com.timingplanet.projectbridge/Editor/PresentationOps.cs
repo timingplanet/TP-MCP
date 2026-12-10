@@ -43,6 +43,8 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject ZonePlan(JObject a)
         {
             if(!(a["zones"] is JArray zones)||zones.Count<1||zones.Count>32)throw new ArgumentException("Provide 1–32 zones");
+            string version=a.Value<string>("template_version")??"metres";if(version!="legacy"&&version!="metres")throw new ArgumentException("template_version must be legacy or metres");
+            bool legacy=version=="legacy";string sampling=a.Value<string>("sampling")??"body";if(!new[]{"body","head","feet"}.Contains(sampling)||legacy&&a["sampling"]!=null)throw new ArgumentException("sampling is body, head or feet for metres only");
             var sources=new JArray();var gains=new JArray();var transforms=new JArray();var shapes=new JArray();var priorities=new JArray();var edges=new JArray();var seen=new HashSet<int>();var markers=new HashSet<int>();var warnings=new JArray();
             void AddSource(int id,float gain)
             {
@@ -56,17 +58,21 @@ namespace TimingPlanet.ProjectBridge
             foreach(var item in zones)
             {
                 if(!(item is JObject z))throw new ArgumentException("Zone must be object");
-                Keys(z,"marker_id","source_id","shape","priority","edge_width","gain");
+                Keys(z,"marker_id","source_id","shape","priority",legacy?"edge_width":"edge_metres","gain");
                 var go=Target(ToolCatalog.RequiredId(z,"marker_id"));
                 if(!markers.Add(go.GetInstanceID())||!go.activeInHierarchy)throw new ArgumentException("Unique active marker objects required");
                 var scale=go.transform.lossyScale;
+                if(!legacy){var x=go.transform.TransformVector(Vector3.right).normalized;var y=go.transform.TransformVector(Vector3.up).normalized;var zz=go.transform.TransformVector(Vector3.forward).normalized;if(Mathf.Abs(Vector3.Dot(x,y))>.001f||Mathf.Abs(Vector3.Dot(x,zz))>.001f||Mathf.Abs(Vector3.Dot(y,zz))>.001f)throw new ArgumentException("Metre-based zones require orthogonal world axes (no shear): "+ToolCatalog.HierarchyPath(go));}
                 if(Mathf.Abs(scale.x)<.001f||Mathf.Abs(scale.y)<.001f||Mathf.Abs(scale.z)<.001f)throw new ArgumentException("Zone marker scale must be nonzero");
                 string shape=ToolCatalog.Required(z,"shape");if(shape!="box"&&shape!="sphere")throw new ArgumentException("shape must be box or sphere");
                 if(shape=="sphere"&&(Mathf.Abs(Mathf.Abs(scale.x)-Mathf.Abs(scale.y))>.001f||Mathf.Abs(Mathf.Abs(scale.y)-Mathf.Abs(scale.z))>.001f))throw new ArgumentException("Sphere requires uniform world scale");
                 AddSource(ToolCatalog.RequiredId(z,"source_id"),Number(z,"gain",1,0,1));
-                transforms.Add(go.transform.GetInstanceID());shapes.Add(shape=="sphere"?1:0);priorities.Add(Int(z,"priority",0,-10000,10000));edges.Add(Number(z,"edge_width",.15f,.001f,.5f));
+                transforms.Add(go.transform.GetInstanceID());shapes.Add(shape=="sphere"?1:0);priorities.Add(Int(z,"priority",0,-10000,10000));float edge=legacy?Number(z,"edge_width",.15f,.001f,.5f):Number(z,"edge_metres",.5f,.01f,20f);edges.Add(edge);
+                if(!legacy&&edge>Mathf.Min(Mathf.Abs(scale.x),Mathf.Min(Mathf.Abs(scale.y),Mathf.Abs(scale.z)))*.5f)warnings.Add("Fade exceeds the half-size of "+ToolCatalog.HierarchyPath(go)+"; full volume cannot be reached even at its center.");
+                if(legacy)warnings.Add("Legacy normalized feet sampling may attenuate floor-aligned zones. Use metres with a new v2 template.");
             }
-            return new JObject{["template"]="ambient_zones",["fields"]=new JObject{["sources"]=sources,["gains"]=gains,["zones"]=transforms,["shapes"]=shapes,["priorities"]=priorities,["edgeWidths"]=edges,["fadeSeconds"]=Number(a,"fade_seconds",1.5f,.02f,30)},["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["warnings"]=warnings,["note"]="Read-only wiring plan. Create UdonSharp ambient_zones template, wait for import, prepare/attach to a dedicated active controller, then use udon_behaviour.set_fields with fields. Markers represent local [-.5,.5] box or radius .5 sphere; scale determines size. Highest priority wins; ties blend, boundary fades to default. Dedicated sources start at runtime; no network sync. Review source IDs and test in ClientSim."};
+            var fields=new JObject{["sources"]=sources,["gains"]=gains,["zones"]=transforms,["shapes"]=shapes,["priorities"]=priorities,[legacy?"edgeWidths":"edgeMetres"]=edges,["fadeSeconds"]=Number(a,"fade_seconds",1.5f,.02f,30)};if(!legacy)fields["samplingMode"]=sampling=="head"?1:sampling=="feet"?2:0;
+            return new JObject{["template"]=legacy?"ambient_zones":"ambient_zones_v2",["template_version"]=version,["fields"]=fields,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["warnings"]=warnings,["note"]="Read-only wiring plan. Create the returned UdonSharp template (do not apply v2 fields to legacy scripts), wait for import, prepare/attach to a dedicated active controller, then use udon_behaviour.set_fields. Markers represent static local [-.5,.5] box or radius .5 sphere; scale determines size. Metres mode samples body/head/feet and uses world metre edges. Legacy explicitly retains fractional feet behavior. Highest priority wins; ties blend, boundary fades to default. Dedicated sources start at runtime; no network sync. Review source IDs and test in ClientSim."};
         }
         internal static JObject Run(string action,JObject a)
         {

@@ -12,6 +12,13 @@ namespace TimingPlanet.ProjectBridge
     internal static class DeveloperWorkflowPolicy
     {
         internal const int ImportQueueSchema=2;
+        // Bottom-left pixel coordinates. Undo output flips then inverse clockwise rotation.
+        internal static (int,int) FaceSourceCoordinate(int x,int y,int size,int rotate,bool flipX,bool flipY)
+        {
+            if(size<=0||x<0||y<0||x>=size||y>=size)throw new ArgumentOutOfRangeException("pixel");
+            int last=size-1;if(flipX)x=last-x;if(flipY)y=last-y;
+            switch(rotate){case 0:return(x,y);case 90:return(last-y,x);case 180:return(last-x,last-y);case 270:return(y,last-x);default:throw new ArgumentException("Invalid face rotation");}
+        }
         internal static string RetireImportState(string state,int schema,bool hasDispatch,bool sameDomain,string requestedUtc,string assetWaitUtc,DateTime now)
         {
             if(state!="queued"&&state!="awaiting_asset"&&state!="importing")return null;
