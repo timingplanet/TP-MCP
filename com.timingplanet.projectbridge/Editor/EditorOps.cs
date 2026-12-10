@@ -16,13 +16,13 @@ namespace TimingPlanet.ProjectBridge
         internal static string AssetPath(JObject a, string key, string extension, bool create = false)
         {
             string path = ToolCatalog.Required(a, key);
-            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || path.Contains("\\") || path.Split('/').Any(s => s.Length == 0 || s == "." || s == ".." || s.IndexOfAny(new[]{':','*','?','\"','<','>','|'}) >= 0) || (extension != null && !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Use a valid Assets-relative path ending in " + extension);
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || path.Contains("\\") || path.Split('/').Any(s => !DeveloperWorkflowPolicy.SafeAssetSegment(s)) || (extension != null && !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))) throw new ArgumentException("Use a valid Assets-relative path ending in " + extension);
             var root = Path.GetFullPath(Application.dataPath); var full = Path.GetFullPath(Path.Combine(root,path.Substring(7)));
             if (!full.StartsWith(root + Path.DirectorySeparatorChar,StringComparison.Ordinal)) throw new ArgumentException("Path outside Assets");
             for (string current=full;current!=null;current=Path.GetDirectoryName(current)) { if ((File.Exists(current)||Directory.Exists(current)) && (File.GetAttributes(current)&FileAttributes.ReparsePoint)!=0) throw new ArgumentException("Linked asset paths not supported"); if(current==root)break; }
             if (create)
             {
-                if (AssetDatabase.LoadMainAssetAtPath(path) != null || File.Exists(path) || File.Exists(path + ".meta")) throw new ArgumentException("Asset already exists: " + path);
+                if (AssetDatabase.LoadMainAssetAtPath(path) != null || Directory.Exists(path) || File.Exists(path) || File.Exists(path + ".meta")) throw new ArgumentException("Asset already exists: " + path);
                 var folder = Path.GetDirectoryName(path).Replace('\\','/');
                 if (!AssetDatabase.IsValidFolder(folder)) throw new ArgumentException("Create the folder first: " + folder);
             }
@@ -305,7 +305,7 @@ namespace TimingPlanet.ProjectBridge
             ToolCatalog.Write(); string path=AssetPath(a,"path",".prefab",true); var source=ToolCatalog.FindObject(a.Value<int>("id")); var saved=PrefabUtility.SaveAsPrefabAsset(source,path); if(saved==null)throw new InvalidOperationException("Prefab save failed"); return Info(saved);
         }
         static string PersistentPath(Object x) => (x is AssetImporter importer ? importer.assetPath : AssetDatabase.GetAssetPath(x)) ?? "";
-        static Object[] DirtyObjects() => Resources.FindObjectsOfTypeAll<Object>()
+        internal static Object[] DirtyObjects() => Resources.FindObjectsOfTypeAll<Object>()
             .Where(x=>x!=null && EditorUtility.IsPersistent(x) && EditorUtility.IsDirty(x) && PersistentPath(x).StartsWith("Assets/",StringComparison.Ordinal)).ToArray();
         static JArray DescribeDirty(IEnumerable<Object> objects) => new JArray(objects.GroupBy(PersistentPath).OrderBy(g=>g.Key)
                 .Select(g=>new JObject{["path"]=g.Key,["guid"]=AssetDatabase.AssetPathToGUID(g.Key),["objects"]=new JArray(g.Select(x=>new JObject{["name"]=x.name,["type"]=x.GetType().FullName,["id"]=x.GetInstanceID()})),["save_action"]="assets.save"}));
@@ -337,7 +337,7 @@ namespace TimingPlanet.ProjectBridge
         }
         // Inspect live native object dependencies as well as serialized references. This is a bounded,
         // best-effort check, not a proof that dynamic references do not exist. Unknowns fail closed.
-        static string DirtyRelation(Object obj,string target)
+        internal static string DirtyRelation(Object obj,string target)
         {
             if(PersistentPath(obj)==target)return "dirty_target";
             try {
@@ -358,7 +358,8 @@ namespace TimingPlanet.ProjectBridge
         {
             if (!preview) ToolCatalog.Write();
             else if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying || PlayTransitions.Pending || EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Wait for stable Edit Mode before checking asset cleanup");
-            if(Lightmapping.isRunning)throw new InvalidOperationException("Wait for lighting bake before cleanup");
+            AssetWorkflow.StableInspection();
+            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending)throw new InvalidOperationException("Wait for lighting bake or script import before cleanup");
             string path=AssetPath(a,"path",null);
             if(!preview && a.Value<bool?>("confirm")!=true)throw new ArgumentException("Explicit confirm=true required to move an asset to trash");
             var ext=Path.GetExtension(path).ToLowerInvariant();bool folder=AssetDatabase.IsValidFolder(path);
@@ -387,7 +388,7 @@ namespace TimingPlanet.ProjectBridge
                 classified.Add(new JObject{["path"]=dirtyPath,["id"]=d.GetInstanceID(),["relation"]=relation,
                     ["generated_import_object"]=GeneratedDirty(d,dirtyPath)});
             }
-            bool relevant=classified.Any(x=>x.Value<string>("relation")!="no_observed_dependency");
+            bool relevant=classified.Any(x=>DeveloperWorkflowPolicy.IsBlockingCleanupRelation(x.Value<string>("relation")));
             if(relevant||(!scoped&&dirty.Count>0))return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_assets",["dirty_assets"]=dirty,["dirty_classification"]=classified,["scoped_cleanup_available"]=!relevant,["note"]=relevant?"Dirty target, live dependency or unverified dirty object blocks cleanup; no asset moved.":"No observed live dependency in dirty Assets objects. Explicit allow_unrelated_dirty=true permits a scoped saved-reference scan without saving them."};
             // Scan saved project asset dependencies even when scoped mode is selected.
             var candidates=AssetDatabase.GetAllAssetPaths().Where(x=>x.StartsWith("Assets/",StringComparison.Ordinal)&&x!=path&&!AssetDatabase.IsValidFolder(x)).ToArray();

@@ -6,6 +6,46 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase("queued",true,false,true)]
+        [TestCase("importing",false,false,true)]
+        [TestCase("awaiting_asset",true,true,true)]
+        [TestCase("compile_requested",true,false,true)]
+        [TestCase("compile_requested",true,true,false)]
+        [TestCase("compile_requested",false,false,false)]
+        [TestCase("failed",true,false,false)]
+        public void ActiveImportReceiptsAreNotReplacedOrPruned(string state,bool sameDomain,bool expired,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.ActiveImportReceipt(state,sameDomain,expired));
+        [TestCase("Normal.mat",true)]
+        [TestCase("My Asset",true)]
+        [TestCase("CON.cs",false)]
+        [TestCase("LPT1.asset",false)]
+        [TestCase("COM¹.cs",false)]
+        [TestCase("AUX .txt",false)]
+        [TestCase("a.",false)]
+        [TestCase("a ",false)]
+        [TestCase("..",false)]
+        [TestCase("a/b",false)]
+        [TestCase("a:b",false)]
+        [TestCase("a*?",false)]
+        public void AssetSegmentsRejectCrossPlatformAliases(string segment,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.SafeAssetSegment(segment));
+        [TestCase("source", "program",false)]
+        [TestCase("program","generated",false)]
+        [TestCase("scene","source",true)]
+        [TestCase("prefab","generated",true)]
+        [TestCase("other","unrelated",false)]
+        public void CleanupRejectsExternalReferencesButPermitsReviewedInternalLinks(string candidate,string dependency,bool expected)
+        {
+            var reviewed=new System.Collections.Generic.HashSet<string>{"source","program","generated"};
+            Assert.AreEqual(expected,DeveloperWorkflowPolicy.IsExternalCleanupReference(candidate,new[]{dependency},reviewed));
+        }
+        [TestCase("dirty_target",true)]
+        [TestCase("live_dependency",true)]
+        [TestCase("saved_dependency",true)]
+        [TestCase("unverified",true)]
+        [TestCase("no_observed_dependency",false)]
+        public void CleanupDirtyEvidenceFailsClosed(string relation,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.IsBlockingCleanupRelation(relation));
         [TestCase("all_eligible",2,0)]
         [TestCase("all_skipped",0,2)]
         [TestCase("mixed",1,1)]

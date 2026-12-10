@@ -23,11 +23,10 @@ namespace TimingPlanet.ProjectBridge
             if(calls.OfType<JObject>().Count(o=>o.Value<string>("tool")=="integrations"&&o["arguments"].Value<string>("action")=="vizvid_playlist_append")>1)throw new ArgumentException("At most one VizVid append per batch");
             if(calls.OfType<JObject>().Count(o=>o.Value<string>("tool")=="gameobject"&&o["arguments"].Value<string>("action")=="collider_fix")>1)throw new ArgumentException("At most one collider_fix per batch");
             var result=new JArray();var errors=new JArray();bool validate=a.Value<bool?>("validate_only")==true,keepGoing=a.Value<string>("on_error")=="continue";
-            if(validate)
-            {
-                for(int i=0;i<calls.Count;i++){var call=(JObject)calls[i];try{ToolCatalog.ValidateBuiltInCall(call.Value<string>("tool"),(JObject)call["arguments"]);}catch(Exception e){errors.Add(new JObject{["index"]=i,["code"]="INVALID_ARGUMENT",["error"]=e.GetBaseException().Message});}}
-                return new JObject{["ok"]=errors.Count==0,["validated"]=calls.Count-errors.Count,["errors"]=errors,["note"]="Schema validation only; no calls executed."};
-            }
+            // Validate the whole batch before any execution, even with on_error=continue.
+            for(int i=0;i<calls.Count;i++){var call=(JObject)calls[i];try{ToolCatalog.ValidateBuiltInCall(call.Value<string>("tool"),(JObject)call["arguments"]);}catch(Exception e){errors.Add(new JObject{["index"]=i,["code"]="INVALID_ARGUMENT",["error"]=e.GetBaseException().Message});}}
+            if(validate||errors.Count>0)
+                return new JObject{["ok"]=errors.Count==0,["validated"]=calls.Count-errors.Count,["completed"]=0,["errors"]=errors,["note"]="Schema validation only; no calls executed."};
             for(int i=0;i<calls.Count;i++)
             {
                 var call=(JObject)calls[i];string name=call.Value<string>("tool");

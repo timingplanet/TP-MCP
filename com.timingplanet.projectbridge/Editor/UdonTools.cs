@@ -15,7 +15,7 @@ namespace TimingPlanet.ProjectBridge
         internal static string Hash(byte[] data) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant(); }
         internal static string Resolve(string path, bool write)
         {
-            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.Contains("\\") || path.Split('/').Any(s => s == ".." || s == "." || s.Length == 0 || s.Contains(":"))) throw new ArgumentException("Use a safe Assets-relative .cs path");
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.Contains("\\") || path.Split('/').Any(s => !DeveloperWorkflowPolicy.SafeAssetSegment(s))) throw new ArgumentException("Use a safe Assets-relative .cs path");
             if (write && !path.StartsWith("Assets/ProjectBridge/", StringComparison.Ordinal) && !BridgeServer.AllowExistingProjectScripts) throw new ArgumentException("Writes limited to Assets/ProjectBridge/ unless wider project script access is enabled in Control Center");
             var root = Path.GetFullPath(Application.dataPath); var full = Path.GetFullPath(Path.Combine(root, path.Substring(7)));
             if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) throw new ArgumentException("Path outside Assets");

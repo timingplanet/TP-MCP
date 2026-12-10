@@ -13,6 +13,20 @@ namespace TimingPlanet.ProjectBridge
     internal static class DeveloperWorkflowPolicy
     {
         internal const int ImportQueueSchema=2;
+        internal static bool ActiveImportReceipt(string state,bool sameDomain,bool compileExpired)
+            =>state=="queued"||state=="importing"||state=="awaiting_asset"||(state=="compile_requested"&&sameDomain&&!compileExpired);
+        internal static bool SafeAssetSegment(string value)
+        {
+            if(string.IsNullOrEmpty(value)||value=="."||value==".."||value.EndsWith(".",StringComparison.Ordinal)||
+                value.EndsWith(" ",StringComparison.Ordinal)||value.Any(c=>char.IsControl(c)||":*?\"<>|\\/".IndexOf(c)>=0))return false;
+            string stem=value.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+            if(new[]{"CON","PRN","AUX","NUL","CONIN$","CONOUT$"}.Contains(stem))return false;
+            return !(stem.Length==4&&(stem.StartsWith("COM",StringComparison.Ordinal)||stem.StartsWith("LPT",StringComparison.Ordinal))&&
+                "123456789¹²³".IndexOf(stem[3])>=0);
+        }
+        internal static bool IsExternalCleanupReference(string candidate,IEnumerable<string> dependencies,ISet<string> reviewed)
+            =>!reviewed.Contains(candidate)&&dependencies.Any(reviewed.Contains);
+        internal static bool IsBlockingCleanupRelation(string relation)=>relation!="no_observed_dependency";
         // The SDK can compile and serialize other programs even when one script or scene was targeted.
         internal const string CompilerScopeWarning="Unity/UdonSharp compilation and Play Mode entry can invoke project-wide callbacks and serialize unrelated program assets. A disposable scene is not a project isolation boundary; use a separate project or backed-up clone for compiler QA.";
         internal static JObject ColliderAuditCounts(JObject[] rows)

@@ -75,17 +75,16 @@ namespace TimingPlanet.ProjectBridge
             if(new[]{"queued","importing","awaiting_asset"}.Contains(record.Value<string>("state")))throw new InvalidOperationException("Cancel undispatched work or inspect active import first");
             return Enqueue(path,true);
         }
+        static bool ActiveReceipt(JObject job)=>DeveloperWorkflowPolicy.ActiveImportReceipt(job.Value<string>("state"),
+            job.Value<string>("domain")==Domain,Expired(job.Value<string>("compile_requested_utc"),DateTime.UtcNow,60));
         internal static void CheckSourceWrite(string path)
         {
             Sweep(true);
             var jobs=Load();
             var prior=jobs[path] as JObject;
-            if(prior!=null && new[]{"queued","importing","awaiting_asset"}.Contains(prior.Value<string>("state")))
-                throw new InvalidOperationException("Active import receipt exists; inspect or cancel undispatched work before changing source");
-            if(prior!=null && prior.Value<string>("state")=="compile_requested" && prior.Value<string>("domain")==Domain &&
-                !Expired(prior.Value<string>("compile_requested_utc"),DateTime.UtcNow,60))
-                throw new InvalidOperationException("Compilation receipt still active; inspect status before changing source");
-            if(prior==null && jobs.Count>=100 && !jobs.Properties().Any(p=>!new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state"))))
+            if(prior!=null && ActiveReceipt(prior))
+                throw new InvalidOperationException("Active import or compilation receipt exists; inspect or cancel undispatched work before changing source");
+            if(prior==null && jobs.Count>=100 && !jobs.Properties().Any(p=>!ActiveReceipt((JObject)p.Value)))
                 throw new InvalidOperationException("Script import queue full; no source written");
         }
         internal static JObject Enqueue(string path, bool explicitRetry = false, bool newSource = false)
@@ -97,11 +96,13 @@ namespace TimingPlanet.ProjectBridge
             // Keep queued entries; prune only completed historical records.
             if (jobs[path] == null && jobs.Count >= 100)
             {
-                var old = jobs.Properties().Where(p => p.Value.Value<string>("state") != "queued" && p.Value.Value<string>("state") != "importing" && p.Value.Value<string>("state") != "awaiting_asset" && (p.Value.Value<string>("state")!="compile_requested" || p.Value.Value<string>("domain")!=Domain || Expired(p.Value.Value<string>("compile_requested_utc"),DateTime.UtcNow,60))).OrderBy(p => p.Value.Value<string>("requested_utc")).FirstOrDefault();
+                var old = jobs.Properties().Where(p => !ActiveReceipt((JObject)p.Value)).OrderBy(p => p.Value.Value<string>("requested_utc")).FirstOrDefault();
                 if (old == null) throw new InvalidOperationException("Script import queue full; inspect pending scripts before retrying");
                 old.Remove();
             }
             string hash=UdonTools.Hash(File.ReadAllBytes(full));
+            if(jobs[path] is JObject active && ActiveReceipt(active) && active.Value<string>("sha256")!=hash)
+                throw new InvalidOperationException("Source changed while an import receipt is active; inspect or cancel queued work before retrying");
             if (jobs[path] is JObject prior && prior.Value<string>("sha256")==hash)
             {
                 string state=prior.Value<string>("state");

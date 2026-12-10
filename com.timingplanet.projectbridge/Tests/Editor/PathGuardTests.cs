@@ -20,6 +20,9 @@ namespace TimingPlanet.ProjectBridge.Tests
         [TestCase("Assets/a*b.mat")]
         [TestCase("Assets/x.png")]
         [TestCase("Assets/x.mat/")]
+        [TestCase("Assets/CON.mat")]
+        [TestCase("Assets/alias./x.mat")]
+        [TestCase("Assets/alias /x.mat")]
         public void RejectsUnsafeOrWrongPaths(string path)
         {
             Assert.Throws<ArgumentException>(() => Check(path));

@@ -31,6 +31,23 @@ namespace TimingPlanet.ProjectBridge.Tests
         }
 
         [Test]
+        public void RejectsOutOfRangeIntegerBeforeDispatch()
+        {
+            var spec=Spec("{\"type\":\"integer\"}");
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateArgument(new JValue((long)int.MaxValue+1),spec,"id"));
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateArgument(new JValue((long)int.MinValue-1),spec,"id"));
+        }
+        [Test]
+        public void BatchPreflightRejectsMalformedLaterItemWithoutExecuting()
+        {
+            var calls=new JArray(
+                new JObject{["tool"]="gameobject",["arguments"]=new JObject{["action"]="create",["name"]="MustNotBeCreated"}},
+                new JObject{["tool"]="gameobject",["arguments"]=new JObject{["action"]="inspect",["id"]="not_an_integer"}});
+            var result=WorkflowOps.Batch(new JObject{["calls"]=calls});
+            Assert.AreEqual(0,result.Value<int>("completed"));
+            Assert.AreEqual(1,result["errors"][0].Value<int>("index"));
+        }
+        [Test]
         public void EnforcesEnumsAndArrayBounds()
         {
             var choice = Spec("{\"type\":\"string\",\"enum\":[\"a\",\"b\"]}");
