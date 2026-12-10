@@ -55,7 +55,18 @@ namespace TimingPlanet.ProjectBridge
             double Percentile(double q)=>DeveloperWorkflowPolicy.NearestRank(v,q);
             return new JObject{["samples"]=v.Length,["available"]=true,["mean"]=v.Average(),["p50"]=Percentile(.5),["p95"]=Percentile(.95),["p99"]=Percentile(.99),["max"]=v[v.Length-1]};
         }
-        static JObject Measurements()=>new JObject{["frame_timing_feature_enabled"]=timingEnabled,["frame_timing_error"]=timingError,["draw_counter_error"]=drawError,["batch_counter_error"]=batchError,["sampled_frame_span"]=latestSampleFrame>=firstSampleFrame&&firstSampleFrame>=0?latestSampleFrame-firstSampleFrame+1:0,["frame_samples_capped"]=delta.Count>=12000,["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
+        internal static JObject DrawCoverage(IEnumerable<double> values,int frameSamples,int cap,double fps,int vsync)
+        {
+            var v=DeveloperWorkflowPolicy.SortedFiniteSamples(values);
+            int positive=v.Count(x=>x>0),zero=v.Length-positive;
+            bool nearCap=cap>0&&fps>0&&Math.Abs(fps-cap)<=Math.Max(1,cap*.02);
+            return new JObject{["draw_counter_samples"]=v.Length,["positive_draw_samples"]=positive,["zero_draw_samples"]=zero,["frame_interval_samples"]=frameSamples,
+                ["positive_draw_fraction"]=v.Length==0?JValue.CreateNull():new JValue((double)positive/v.Length),
+                ["rendering_evidence"]=v.Length==0?"unavailable":zero==0?"positive_draw_samples":positive==0?"no_positive_draw_samples":"mixed_positive_and_zero_draw_samples",
+                ["near_configured_target_fps"]=nearCap,["configured_target_fps"]=cap,["vsync_count"]=vsync,
+                ["note"]="Draw counter samples are not exact rendered-frame counts; editor views and counter timing may differ. Zero/mixed samples weaken GPU/render conclusions. Near target FPS suggests a possible cap, not proven headroom. No frame cap or VSync settings changed."};
+        }
+        static JObject Measurements()=>new JObject{["render_coverage"]=DrawCoverage(draws,delta.Count,Job.Value<int?>("target_frame_rate")??-1,delta.Count==0?0:1000/delta.Average(),Job.Value<int?>("vsync_count")??0),["positive_draw_calls_count"]=Stats(draws.Where(x=>x>0)),["frame_timing_feature_enabled"]=timingEnabled,["frame_timing_error"]=timingError,["draw_counter_error"]=drawError,["batch_counter_error"]=batchError,["sampled_frame_span"]=latestSampleFrame>=firstSampleFrame&&firstSampleFrame>=0?latestSampleFrame-firstSampleFrame+1:0,["frame_samples_capped"]=delta.Count>=12000,["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
         static void Finish(string state,string note)
         {
             Job["state"]=state;Job["note"]=note;Job["finished_utc"]=DateTime.UtcNow.ToString("o");

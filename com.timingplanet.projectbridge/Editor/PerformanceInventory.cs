@@ -51,6 +51,12 @@ namespace TimingPlanet.ProjectBridge
                 row["target_override"]=p.overridden;row["configured_max_size"]=p.overridden?p.maxTextureSize:importer.maxTextureSize;
                 row["configured_format"]=p.overridden?p.format.ToString():"Default importer selection";
                 row["readable"]=importer.isReadable;
+                row["next_action"]="Inspect asset_importer settings; review compression and target size for visual quality.";
+            }
+            else if(t is Cubemap)
+            {
+                row["next_action"]="Native cubemap has no TextureImporter settings. Rebuild a new cube-shaped texture from the original face/lat-long source; review orientation, compression, HDR and references before replacing. Do not reimport the native asset in place.";
+                row["native_cubemap"]=true;
             }
             return row;
         }

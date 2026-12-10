@@ -123,23 +123,30 @@ namespace TimingPlanet.ProjectBridge
         static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
         {
             mesh=null;
-            var filter=go.GetComponent<MeshFilter>();var renderer=go.GetComponent<MeshRenderer>();
-            if(filter==null||renderer==null||!renderer.enabled||!ActiveWithin(root,go)||filter.sharedMesh==null)return "no_active_mesh_renderer";
+            // Enumerate actual serialized components. Do not infer renderer existence from visibility or Unity missing-component proxies.
+            var filters=go.GetComponents<MeshFilter>().Where(x=>x!=null).ToArray();
+            var renderers=go.GetComponents<MeshRenderer>().Where(x=>x!=null).ToArray();
+            if(filters.Length==0)return "missing_mesh_filter";
+            if(renderers.Length==0)return "missing_mesh_renderer";
+            if(filters.Length!=1||renderers.Length!=1)return "ambiguous_mesh_components";
+            var filter=filters[0];var renderer=renderers[0];
+            if(filter.sharedMesh==null)return "missing_shared_mesh";
+            if(!renderer.enabled)return "renderer_disabled";
+            if(!ActiveWithin(root,go))return "inactive_authored_hierarchy";
             if(go.GetComponentsInChildren<Collider>(true).Length>0||go.GetComponentInParent<Collider>(true)!=null)return "existing_collision";
             if(go.GetComponentInParent<Rigidbody>(true)!=null||go.GetComponentInParent<LODGroup>(true)!=null)return "rigidbody_or_lod";
             var nearest=PrefabUtility.GetNearestPrefabInstanceRoot(go);
             if(nearest!=null&&nearest!=root)return "nested_prefab";
-            if(!meshReadableOrSafeScale(go))return "non_readable_mesh_or_mirrored_scale";
             mesh=filter.sharedMesh;
+            if(!meshReadableOrSafeScale(go,mesh))return "non_readable_mesh_or_mirrored_scale";
             if(mesh.vertexCount>100000||mesh.subMeshCount>128)return "mesh_limit";
             long triangles=0;for(int i=0;i<mesh.subMeshCount;i++){if(mesh.GetTopology(i)!=MeshTopology.Triangles)return "non_triangle_mesh";triangles+=(long)mesh.GetIndexCount(i)/3;}
             if(triangles==0||triangles>100000)return "triangle_limit";
             return null;
         }
-        static bool meshReadableOrSafeScale(GameObject go)
+        static bool meshReadableOrSafeScale(GameObject go,Mesh mesh)
         {
             // Nonconvex collider cooking on unreadable mirrored/sheared meshes is not reliable.
-            var mesh=go.GetComponent<MeshFilter>().sharedMesh;
             if(mesh.isReadable)return true;
             for(var t=go.transform;t!=null;t=t.parent)
             {
@@ -301,13 +308,19 @@ namespace TimingPlanet.ProjectBridge
             if(action=="collider_audit")
             {
                 AssetWorkflow.StableInspection();
-                var scanned=source.GetComponentsInChildren<Transform>(true).Select(t=>new JObject{["object_path"]=Relative(source,t.gameObject),["skip_reason"]=ColliderSkip(source,t.gameObject,out _)}).ToArray();
+                var scanned=source.GetComponentsInChildren<Transform>(true).Select(t=>{
+                    var go=t.gameObject;string skip=ColliderSkip(source,go,out var mesh);
+                    var filters=go.GetComponents<MeshFilter>().Where(x=>x!=null).ToArray();
+                    var renderers=go.GetComponents<MeshRenderer>().Where(x=>x!=null).ToArray();
+                    return new JObject{["object_path"]=Relative(source,go),["skip_reason"]=skip,["active_self"]=go.activeSelf,["active_within_prefab"]=ActiveWithin(source,go),["mesh_filters"]=filters.Length,["mesh_renderers"]=renderers.Length,["renderer_enabled"]=renderers.Length==1?new JValue(renderers[0].enabled):JValue.CreateNull(),["shared_mesh"]=filters.Length==1&&filters[0].sharedMesh!=null?filters[0].sharedMesh.name:null,["mesh_path"]=filters.Length==1&&filters[0].sharedMesh!=null?AssetDatabase.GetAssetPath(filters[0].sharedMesh):null};
+                }).ToArray();
                 var duplicates=new HashSet<string>(scanned.GroupBy(x=>x.Value<string>("object_path")).Where(g=>g.Count()>1).Select(g=>g.Key));
                 foreach(var row in scanned)if(duplicates.Contains(row.Value<string>("object_path")))row["skip_reason"]="ambiguous_path";
                 var all=scanned.Where(x=>x["skip_reason"].Type==JTokenType.Null).ToArray();
                 identity["skipped_counts"]=new JObject(scanned.Where(x=>x["skip_reason"].Type!=JTokenType.Null).GroupBy(x=>x.Value<string>("skip_reason")).Select(g=>new JProperty(g.Key,g.Count())));
                 int offset=Math.Max(0,a.Value<int?>("offset")??0);
-                identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)));
+                identity["candidate_count"]=all.Length;identity["offset"]=offset;identity["candidates"]=new JArray(all.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));
+                if(a.Value<bool?>("include_skipped")==true){identity["audit_total"]=scanned.Length;identity["audit_rows"]=new JArray(scanned.Skip(offset).Take(ToolCatalog.Limit(a,100,300)).Select(x=>x.DeepClone()));}
                 identity["mutation_preconditions_checked"]=false;identity["note"]="Read-only loaded prefab asset audit. Repair rechecks eligibility, identities, dirty dependencies and clean scenes.";return identity;
             }
             bool preview=action=="edit_preview";
