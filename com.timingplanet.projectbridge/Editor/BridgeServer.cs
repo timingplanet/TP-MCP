@@ -76,6 +76,7 @@ namespace TimingPlanet.ProjectBridge
         private static int busySnapshot;
         // Main-thread-only evidence; worker threads touch only the Interlocked counters.
         private static readonly LatencyWindow QueueWait = new LatencyWindow(64);
+        private static readonly LatencyWindow DispatchTime = new LatencyWindow(64);
         private static int canceledBeforeStart, unknownAfterStart;
         private static bool draining;
         private static JArray lifecycle;
@@ -116,6 +117,8 @@ namespace TimingPlanet.ProjectBridge
             snapshot["playing_last_observed"] = EditorApplication.isPlaying;
             snapshot["changing_mode_last_observed"] = EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode;
             snapshot["queue_wait_ms"] = QueueWait.ToJson();
+            snapshot["dispatch_time_ms"] = DispatchTime.ToJson();
+            snapshot["dispatch_note"]="Main-thread RPC duration includes tool and receipt handling; excludes HTTP transfer. An individual synchronous native call cannot be preempted by the queue budget.";
             snapshot["editor_wake"] = EditorWake.Describe();
             snapshot["canceled_before_start"] = Volatile.Read(ref canceledBeforeStart);
             snapshot["result_unknown_after_start"] = Volatile.Read(ref unknownAfterStart);
@@ -141,7 +144,7 @@ namespace TimingPlanet.ProjectBridge
             UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
             UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (oldScene,newScene)=>InvalidateSceneToken();
             EditorApplication.update += Pump;
-            EditorWake.Initialize(() => { PublishHealth(); PumpAutomation(); PumpDeferred(); DrainQueue("wake"); });
+            EditorWake.Initialize(() => { TickServer(); DrainQueue("wake"); PumpAutomation(); PumpDeferred(); });
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += BeforeQuit;
             // Update is the durable startup/retry path; delayCall alone can fail or run too early.
@@ -307,9 +310,9 @@ namespace TimingPlanet.ProjectBridge
         private static void Pump()
         {
             TickServer();
+            DrainQueue("update");
             PumpAutomation();
             PumpDeferred();
-            DrainQueue("update");
         }
         private static bool pumpingAutomation;
         private static void PumpAutomation()
@@ -353,22 +356,27 @@ namespace TimingPlanet.ProjectBridge
         // The reentrancy guard prevents a nested drain if a tool pumps editor callbacks.
         private static void DrainQueue(string source)
         {
-            if (draining) return;
+            if (shuttingDown || draining || pumpingAutomation || pumpingDeferred) return;
             draining = true;
             try
             {
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-                for (int i = 0; i < 4 && !EditorApplication.isCompiling && !EditorApplication.isUpdating && Queue.TryDequeue(out var work); i++)
+                var slice=System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < 4 && (i==0||slice.Elapsed.TotalMilliseconds<8) && !EditorApplication.isCompiling && !EditorApplication.isUpdating && Queue.TryDequeue(out var work); i++)
                 {
                     Interlocked.Decrement(ref pending);
                     if (work.Epoch != Volatile.Read(ref generation)) { work.Cancel(); continue; }
                     if (!work.Begin()) continue;
                     QueueWait.Add(work.WaitedMilliseconds(), source);
+                    var dispatch=System.Diagnostics.Stopwatch.StartNew();
                     try { work.Result.TrySetResult(Rpc.Handle(work.Message)); }
                     catch (Exception e) { work.Result.TrySetResult(Rpc.Error(work.Message["id"], -32603, e.Message)); }
+                    finally { DispatchTime.Add(dispatch.Elapsed.TotalMilliseconds,source); }
                 }
             }
             finally { draining = false; }
+            // Yield between slices rather than monopolizing a frame; request one coalesced wake if work remains.
+            if(!Queue.IsEmpty&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!shuttingDown)EditorWake.Request();
         }
         private sealed class Work
         {

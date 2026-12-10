@@ -18,15 +18,16 @@ namespace TimingPlanet.ProjectBridge
         private static bool native;
         private static uint threadId;
         private static int posted;
-        private static int deferredArmed;
+        private static int deferredArmed,stopped;
         private static readonly Timer DeferredTimer = new Timer(_ => { Interlocked.Exchange(ref deferredArmed, 0); Request(); }, null, Timeout.Infinite, Timeout.Infinite);
 
         // Main-thread callers arm a single wake while deferred work exists. No idle polling.
         internal static void RequestDeferred()
         {
-            if (Interlocked.Exchange(ref deferredArmed, 1) == 0) DeferredTimer.Change(250, Timeout.Infinite);
+            if(Volatile.Read(ref stopped)!=0)return;
+            if (Interlocked.Exchange(ref deferredArmed, 1) == 0)try{DeferredTimer.Change(250, Timeout.Infinite);}catch(ObjectDisposedException){Interlocked.Exchange(ref deferredArmed,0);}
         }
-        internal static void StopDeferred() => DeferredTimer.Dispose();
+        internal static void StopDeferred(){if(Interlocked.Exchange(ref stopped,1)==0)DeferredTimer.Dispose();}
         private static int callbacks, nativePosts, nativeFailures;
         private static readonly SendOrPostCallback Callback = OnCallback;
 
@@ -49,12 +50,15 @@ namespace TimingPlanet.ProjectBridge
         // Any thread. No Unity API.
         internal static void Request()
         {
+            if(Volatile.Read(ref stopped)!=0)return;
             var ctx = Volatile.Read(ref context);
+            bool wakeNative=ctx==null;
             if (ctx != null && Interlocked.Exchange(ref posted, 1) == 0)
             {
+                wakeNative=true;
                 try { ctx.Post(Callback, null); } catch { Volatile.Write(ref posted, 0); }
             }
-            if (native)
+            if (native && wakeNative)
             {
                 // WM_NULL (0) carries no meaning; it only ends an idle message wait on the editor thread.
                 try { if (PostThreadMessage(threadId, 0, IntPtr.Zero, IntPtr.Zero)) Interlocked.Increment(ref nativePosts); else Interlocked.Increment(ref nativeFailures); }
@@ -65,6 +69,7 @@ namespace TimingPlanet.ProjectBridge
         private static void OnCallback(object _)
         {
             Volatile.Write(ref posted, 0);
+            if(Volatile.Read(ref stopped)!=0)return;
             Interlocked.Increment(ref callbacks);
             try { drain?.Invoke(); } catch (Exception e) { Debug.LogException(e); }
         }
@@ -107,12 +112,14 @@ namespace TimingPlanet.ProjectBridge
             result["last_source"] = sources[recent[0]];
             result["median_ms"] = Math.Round(sorted[(sorted.Length - 1) / 2], 1);
             result["max_ms"] = Math.Round(sorted[sorted.Length - 1], 1);
+            result["p95_ms"]=Math.Round(sorted[(int)Math.Ceiling(sorted.Length*.95)-1],1);
+            result["mean_ms"]=Math.Round(sorted.Average(),1);
             result["over_1000_ms"] = sorted.Count(x => x > 1000);
             var by = new JObject();
             foreach (var group in recent.GroupBy(i => sources[i]).OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 var g = group.Select(i => values[i]).OrderBy(x => x).ToArray();
-                by[group.Key] = new JObject { ["count"] = g.Length, ["median_ms"] = Math.Round(g[(g.Length - 1) / 2], 1), ["max_ms"] = Math.Round(g[g.Length - 1], 1) };
+                by[group.Key] = new JObject { ["count"] = g.Length, ["median_ms"] = Math.Round(g[(g.Length - 1) / 2], 1), ["p95_ms"]=Math.Round(g[(int)Math.Ceiling(g.Length*.95)-1],1), ["max_ms"] = Math.Round(g[g.Length - 1], 1) };
             }
             result["by_source"] = by;
             return result;

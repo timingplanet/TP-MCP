@@ -46,7 +46,7 @@ for name,guards in {"AvatarOps.cs":["CalculateTransformPath","GetBlendShapeIndex
     for guard in guards: assert guard in source,(name,guard)
 print("0.4.0 avatar, clip, layer replacement and diagnostics source guards passed.")
 
-assert 'new[]{"console","diagnostics","performance","vrchat_preflight"}.Contains(name)' in catalog
+assert 'new[]{"console","diagnostics","vrchat_preflight"}.Contains(name)' in catalog
 assert 'Action("inspect","inventory","blendshapes","audit","set_blendshape","assign_layer","playable_controllers","set_blendshapes","dynamics")' in catalog
 assert '"set_target_curve","set_parameter_default"' in catalog
 print("Mixed-action annotation and new action schema checks passed.")
@@ -356,7 +356,7 @@ assert 'using UnityEngine' not in guard and 'using UnityEditor' not in guard  # 
 for needle in ['IPAddress.IsLoopback(remote)','"127.0.0.1" + suffix','"localhost" + suffix','StringComparison.OrdinalIgnoreCase']:
     assert needle in guard, needle
 assert guard.index('IsLoopback') < guard.index('BrowserOrigin;') < guard.index('HostMismatch;')
-assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { PublishHealth(); PumpAutomation(); PumpDeferred(); DrainQueue("wake"); })' in server
+assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { TickServer(); DrainQueue("wake"); PumpAutomation(); PumpDeferred(); })' in server
 assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();',server.index('Queue.Enqueue(work);'))
 assert 'if (draining) return;' in server and 'finally { draining = false; }' in server
 assert server.count('Rpc.Handle(work.Message)') == 1  # one execution path shared by update and wake
