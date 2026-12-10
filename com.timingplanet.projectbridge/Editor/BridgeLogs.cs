@@ -109,7 +109,7 @@ namespace TimingPlanet.ProjectBridge
             if(explicitJob.Value<string>("state")!="queued"){TrackExplicit();return;}
             // Leave the scheduling response time to reach its client before compilation.
             if(System.DateTime.TryParse(explicitJob.Value<string>("requested_utc"),out var queuedAt) && (System.DateTime.UtcNow-queuedAt.ToUniversalTime()).TotalSeconds<1)return;
-            try{ToolCatalog.Write();if(PlayTransitions.Pending||EditorApplication.isCompiling||EditorApplication.isUpdating)return;MarkRequested();explicitJob["state"]="dispatched";explicitJob["dispatched_utc"]=System.DateTime.UtcNow.ToString("o");SaveExplicit();CompilationPipeline.RequestScriptCompilation();}
+            try{ToolCatalog.Write();if(!BridgeServer.AllowSourceWrites)throw new System.InvalidOperationException("Source permission revoked before compilation");if(TestRunnerOps.BlocksRemote||ScriptImports.HasPending||Lightmapping.isRunning||EnvironmentOps.NativeBakePending||PlayTransitions.Pending||EditorApplication.isCompiling||EditorApplication.isUpdating)return;MarkRequested();explicitJob["state"]="dispatched";explicitJob["dispatched_utc"]=System.DateTime.UtcNow.ToString("o");SaveExplicit();CompilationPipeline.RequestScriptCompilation();}
             catch(System.Exception e){explicitJob["error"]=Trim(e.GetBaseException().Message,1000);FinishExplicit("request_failed");}
         }
         private static void TrackExplicit()

@@ -72,6 +72,7 @@ namespace TimingPlanet.ProjectBridge
             return "verified_export";
         }
         static bool compileScheduled;
+        internal static bool CompileScheduled=>compileScheduled;
         static void RequireCompilerPermission()
         {
             ToolCatalog.Write();
@@ -124,10 +125,10 @@ namespace TimingPlanet.ProjectBridge
                 });
             }
             var target=ToolCatalog.FindComponent(a.Value<int>("id")); if(!IsProxy(target))throw new ArgumentException("Use UdonSharp proxy component ID, not backing UdonBehaviour ID"); var ub=Backing(target); if(ub==null)throw new InvalidOperationException("Proxy has no backing behaviour");
-            if(action=="inspect") { Invoke(Utility,"CopyUdonToProxy",target); return Details(target,ub,true); }
+            if(action=="inspect") { var details=Details(target,ub,true);details["note"]="Serialized proxy snapshot only; no CopyUdonToProxy mutation. Runtime scalar observations use runtime_test.observe.";return details; }
             if(action!="set_fields") throw new ArgumentException("Unsupported Udon behaviour action: "+action);
             return EditorOps.Atomic("Set UdonSharp fields",()=>{
-                Invoke(Utility,"CopyUdonToProxy",target); var values=a["fields"] as JObject ?? throw new ArgumentException("fields object required"); var so=new SerializedObject(target); Undo.RecordObjects(new Object[]{target,ub},"Set Udon fields");
+                var values=a["fields"] as JObject ?? throw new ArgumentException("fields object required");Undo.RecordObjects(new Object[]{target,ub},"Set Udon fields");Invoke(Utility,"CopyUdonToProxy",target);var so=new SerializedObject(target);
                 foreach(var item in values.Properties()) { var field=target.GetType().GetField(item.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic); if(field==null||field.IsStatic||field.IsInitOnly||(!field.IsPublic&&!field.IsDefined(typeof(SerializeField),true))||field.IsNotSerialized)throw new ArgumentException("Not a serialized script field: "+item.Name); var p=so.FindProperty(item.Name); if(p==null||!p.editable)throw new ArgumentException("Field not editable: "+item.Name); try{ToolCatalog.AssignProperty(p,item.Value,field.FieldType);}catch(Exception e){throw new ArgumentException("Field "+item.Name+" ("+field.FieldType.Name+"): "+e.Message,e);} }
                 so.ApplyModifiedProperties(); SyncProxy(target,ub); return Details(target,ub,true);
             });
@@ -138,7 +139,7 @@ namespace TimingPlanet.ProjectBridge
         {
             AssetWorkflow.StableInspection();
             if(!preview){ToolCatalog.Write();if(!BridgeServer.AllowSourceWrites)throw new InvalidOperationException("Enable source writes for Udon cleanup");}
-            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending||compileScheduled||TestRunnerOps.BlocksRemote)
+            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending||BridgeLogs.NeedsPump||compileScheduled||TestRunnerOps.BlocksRemote)
                 throw new InvalidOperationException("Wait for lighting, compilation and tests before cleanup");
             string sourcePath=ToolCatalog.Required(a,"path");
             if(!sourcePath.StartsWith("Assets/ProjectBridge/",StringComparison.Ordinal))throw new ArgumentException("Cleanup limited to managed Assets/ProjectBridge scripts; broader source permission does not permit deletion");

@@ -359,7 +359,7 @@ namespace TimingPlanet.ProjectBridge
             if (!preview) ToolCatalog.Write();
             else if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isPlaying || PlayTransitions.Pending || EditorApplication.isCompiling || EditorApplication.isUpdating) throw new InvalidOperationException("Wait for stable Edit Mode before checking asset cleanup");
             AssetWorkflow.StableInspection();
-            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending)throw new InvalidOperationException("Wait for lighting bake or script import before cleanup");
+            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending||BridgeLogs.NeedsPump||UdonIntegration.CompileScheduled)throw new InvalidOperationException("Wait for lighting bake or script import before cleanup");
             string path=AssetPath(a,"path",null);
             if(!preview && a.Value<bool?>("confirm")!=true)throw new ArgumentException("Explicit confirm=true required to move an asset to trash");
             var ext=Path.GetExtension(path).ToLowerInvariant();bool folder=AssetDatabase.IsValidFolder(path);
@@ -369,6 +369,8 @@ namespace TimingPlanet.ProjectBridge
             if(!folder&&(obj==null||(ext==".mat"&&!(obj is Material))||(ext==".prefab"&&!(obj is GameObject))||(ext==".anim"&&!(obj is AnimationClip))||(ext==".controller"&&!(obj is UnityEditor.Animations.AnimatorController))||(ext==".asset"&&!(obj is TerrainData)&&obj.GetType().FullName!="VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu"&&obj.GetType().FullName!="VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters")))throw new ArgumentException("Asset missing or wrong type; .asset cleanup supports TerrainData and VRChat expression assets only");
             var guid=AssetDatabase.AssetPathToGUID(path);
             if(string.IsNullOrEmpty(guid)||(!preview && guid!=ToolCatalog.Required(a,"expected_guid")))throw new InvalidOperationException("Asset identity changed; inspect again");
+            string revision=folder?null:AssetWorkflow.Revision(path);
+            if(!preview&&a["expected_revision"]!=null&&a.Value<string>("expected_revision")!=revision)throw new InvalidOperationException("Asset revision changed; preview again");
             var dirtyScenes=new JArray();for(int i=0;i<SceneManager.sceneCount;i++){var scene=SceneManager.GetSceneAt(i);if(scene.isDirty||string.IsNullOrEmpty(scene.path))dirtyScenes.Add(new JObject{["name"]=scene.name,["path"]=scene.path});}
             if(dirtyScenes.Count>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["blocked_by"]="dirty_scenes",["dirty_scenes"]=dirtyScenes,["dirty_assets"]=DirtyAssets(),["note"]="Save or discard listed dirty/unsaved scenes before cleanup; no asset moved."};
             var dirtyObjects=DirtyObjects();var dirty=DescribeDirty(dirtyObjects);var classified=new JArray();bool scoped=a.Value<bool?>("allow_unrelated_dirty")==true;
@@ -394,10 +396,12 @@ namespace TimingPlanet.ProjectBridge
             var candidates=AssetDatabase.GetAllAssetPaths().Where(x=>x.StartsWith("Assets/",StringComparison.Ordinal)&&x!=path&&!AssetDatabase.IsValidFolder(x)).ToArray();
             if(candidates.Length>5000)throw new InvalidOperationException("Project too large for synchronous reference scan; use Unity Project window for manual cleanup");
             var refs=candidates.Where(x=>AssetDatabase.GetDependencies(x,false).Contains(path)).Take(20).ToArray();
-            if(preview || refs.Length>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["saved_reference_scan_clear"]=refs.Length==0,["references"]=new JArray(refs),["dirty_classification"]=classified,["allow_unrelated_dirty"]=scoped,["note"]=refs.Length>0?"Saved assets reference this asset; remove references before trashing.":"No saved direct Assets dependencies found. Dynamic/string references and external package references are not proven absent. Trash requires confirm=true and expected_guid and repeats all checks."};
+            if(preview || refs.Length>0)return new JObject{["preview"]=preview,["trashed"]=false,["path"]=path,["guid"]=guid,["saved_reference_scan_clear"]=refs.Length==0,["revision"]=revision,["references"]=new JArray(refs),["dirty_classification"]=classified,["allow_unrelated_dirty"]=scoped,["note"]=refs.Length>0?"Saved assets reference this asset; remove references before trashing.":"No saved direct Assets dependencies found. Dynamic/string references and external package references are not proven absent. Trash requires confirm=true and expected_guid and repeats all checks."};
             if(folder&&Directory.EnumerateFileSystemEntries(path).Any())throw new InvalidOperationException("Folder is no longer empty");
-            if(!AssetDatabase.MoveAssetToTrash(path))throw new InvalidOperationException("Unity could not move asset to trash");
-            return new JObject{["trashed"]=true,["path"]=path,["guid"]=guid,["dirty_classification"]=classified,["note"]="Moved to OS trash, not Unity Undo. No unrelated assets saved. Dynamic references are not detectable."};
+            string backup=folder?null:AssetWorkflow.Backup(path);
+            if(AssetDatabase.AssetPathToGUID(path)!=guid||(!folder&&AssetWorkflow.Revision(path)!=revision))throw new InvalidOperationException("Asset changed during cleanup; no trash attempted");
+            if(!AssetDatabase.MoveAssetToTrash(path))throw new InvalidOperationException("Unity could not move asset to trash; inspect "+path+" and backup "+backup);
+            return new JObject{["trashed"]=true,["path"]=path,["guid"]=guid,["revision"]=revision,["backup"]=backup,["dirty_classification"]=classified,["note"]="Moved to OS trash, not Unity Undo. No unrelated assets saved. Dynamic references are not detectable."};
         }
         internal static JObject Diagnostics(JObject a)
         {

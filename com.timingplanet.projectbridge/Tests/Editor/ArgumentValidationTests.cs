@@ -33,7 +33,8 @@ namespace TimingPlanet.ProjectBridge.Tests
         [Test]
         public void RejectsOutOfRangeIntegerBeforeDispatch()
         {
-            var spec=Spec("{\"type\":\"integer\"}");
+            var spec=Spec("{\"type\":\"integer\",\"minimum\":-2147483648,\"maximum\":2147483647}");
+            Assert.DoesNotThrow(()=>ToolCatalog.ValidateArgument(new JValue((long)int.MaxValue+1),Spec("{\"type\":\"integer\"}"),"long_value"));
             Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateArgument(new JValue((long)int.MaxValue+1),spec,"id"));
             Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateArgument(new JValue((long)int.MinValue-1),spec,"id"));
         }

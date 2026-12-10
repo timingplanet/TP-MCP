@@ -23,7 +23,7 @@ namespace TimingPlanet.ProjectBridge
         internal static void Clean(string path,bool requireSavedScenes=true)
         {
             ToolCatalog.Write();StableInspection();
-            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending)
+            if(Lightmapping.isRunning||EnvironmentOps.NativeBakePending||ScriptImports.HasPending||BridgeLogs.NeedsPump||UdonIntegration.CompileScheduled)
                 throw new InvalidOperationException("Wait for lighting/imports before asset edits");
             if(requireSavedScenes&&Enumerable.Range(0,SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s=>s.isDirty||string.IsNullOrEmpty(s.path)))
                 throw new InvalidOperationException("Save dirty or unsaved scenes explicitly before asset operations");
