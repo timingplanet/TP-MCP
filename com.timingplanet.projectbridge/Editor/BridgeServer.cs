@@ -296,7 +296,7 @@ namespace TimingPlanet.ProjectBridge
         {
             if(shuttingDown||draining||pumpingDeferred||pumpingAutomation)return;
             pumpingAutomation=true;
-            try{DeveloperPackages.Tick();ScenarioOps.Tick();TestRunnerOps.Tick();DependencyScan.Tick();}
+            try{DeveloperPackages.Tick();ScenarioOps.Tick();TestRunnerOps.Tick();DependencyScan.Tick();RuntimeBenchmark.Tick();}
             catch(Exception e){Debug.LogException(e);}
             finally{pumpingAutomation=false;}
         }

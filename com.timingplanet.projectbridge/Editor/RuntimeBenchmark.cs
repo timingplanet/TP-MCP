@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Profiling;
+using Unity.Profiling;
+
+namespace TimingPlanet.ProjectBridge
+{
+    internal static class RuntimeBenchmark
+    {
+        const string Key="TimingPlanet.ProjectBridge.RuntimeBenchmark.v1";
+        static JObject job;
+        static double start,warmup;
+        static int lastFrame=-1;
+        static ulong lastTiming;
+        static readonly FrameTiming[] timings=new FrameTiming[8];
+        static readonly List<double> delta=new List<double>(),cpu=new List<double>(),gpu=new List<double>(),main=new List<double>(),render=new List<double>(),draws=new List<double>(),batches=new List<double>();
+        static ProfilerRecorder drawRecorder,batchRecorder;
+        static bool recordersStarted;
+        static JObject Job
+        {
+            get
+            {
+                if(job!=null)return job;
+                try{job=JObject.Parse(SessionState.GetString(Key,"{}"));}catch{job=new JObject();}
+                if(job.Value<string>("state")=="running"){job["state"]="interrupted";job["note"]="Domain reloaded; no automatic replay";Save();}
+                return job;
+            }
+        }
+        static RuntimeBenchmark()
+        {
+            AssemblyReloadEvents.beforeAssemblyReload+=()=>{if(Active)Finish("interrupted","Domain reload");DisposeRecorders();};
+            EditorApplication.quitting+=DisposeRecorders;
+        }
+        internal static bool Active=>Job.Value<string>("state")=="running";
+        static void Save()=>SessionState.SetString(Key,Job.ToString(Newtonsoft.Json.Formatting.None));
+        static void DisposeRecorders()
+        {
+            if(!recordersStarted)return;
+            drawRecorder.Dispose();batchRecorder.Dispose();recordersStarted=false;
+        }
+        static void Add(List<double> target,double value,bool allowZero=false)
+        {
+            if(target.Count<12000&&!double.IsInfinity(value)&&!double.IsNaN(value)&&(allowZero?value>=0:value>0))target.Add(value);
+        }
+        internal static JObject Stats(IEnumerable<double> values)
+        {
+            var v=values.Where(x=>x>=0&&!double.IsNaN(x)&&!double.IsInfinity(x)).OrderBy(x=>x).ToArray();
+            if(v.Length==0)return new JObject{["samples"]=0,["available"]=false};
+            double Percentile(double q)=>v[Math.Max(0,(int)Math.Ceiling(q*v.Length)-1)];
+            return new JObject{["samples"]=v.Length,["available"]=true,["mean"]=v.Average(),["p50"]=Percentile(.5),["p95"]=Percentile(.95),["p99"]=Percentile(.99),["max"]=v[v.Length-1]};
+        }
+        static JObject Measurements()=>new JObject{["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
+        static void Finish(string state,string note)
+        {
+            Job["state"]=state;Job["note"]=note;Job["finished_utc"]=DateTime.UtcNow.ToString("o");Job["measurements"]=Measurements();Save();DisposeRecorders();
+        }
+        static JObject View(JObject a)
+        {
+            if(a["job_id"]!=null&&a.Value<string>("job_id")!=Job.Value<string>("job_id"))throw new ArgumentException("Benchmark job changed");
+            var r=(JObject)Job.DeepClone();
+            if(Active){r["elapsed_seconds"]=EditorApplication.timeSinceStartup-start;r["measurements"]=Measurements();}
+            r["scope_note"]="Unity Editor Play Mode samples on this computer, not headset or standalone VRChat performance; editor views, profiler and frame capture affect timings. Missing counters are unavailable, not zero. Sampling can skip frames.";
+            return r;
+        }
+        internal static JObject Run(string action,JObject a)
+        {
+            if(action=="benchmark_status")return View(a);
+            if(action=="benchmark_cancel")
+            {
+                if(!Active||a.Value<string>("job_id")!=Job.Value<string>("job_id"))throw new ArgumentException("Exact active benchmark ID required");
+                Finish("canceled","Partial samples");return View(a);
+            }
+            if(Active)throw new InvalidOperationException("Benchmark already active");
+            if(!EditorApplication.isPlaying||EditorApplication.isPaused||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending)
+                throw new InvalidOperationException("Require stable unpaused Play Mode");
+            if(a.Value<string>("expected_domain")!=BridgeServer.Domain||a.Value<string>("expected_scene_token")!=BridgeServer.SceneToken)throw new ArgumentException("Current expected_domain and expected_scene_token required");
+            int seconds=a.Value<int?>("duration_seconds")??10;
+            if(seconds<2||seconds>60)throw new ArgumentException("duration_seconds must be 2–60");
+            delta.Clear();cpu.Clear();gpu.Clear();main.Clear();render.Clear();draws.Clear();batches.Clear();
+            lastFrame=-1;lastTiming=0;start=EditorApplication.timeSinceStartup;warmup=start+1;
+            try{drawRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Draw Calls Count",1);batchRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Batches Count",1);recordersStarted=true;}
+            catch{drawRecorder.Dispose();batchRecorder.Dispose();recordersStarted=false;}
+            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="running",["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["duration_seconds"]=seconds,["warmup_seconds"]=1,["requested_utc"]=DateTime.UtcNow.ToString("o"),["device"]=SystemInfo.graphicsDeviceName,["graphics_api"]=SystemInfo.graphicsDeviceType.ToString(),["build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString()};
+            Save();return View(new JObject());
+        }
+        internal static void Tick()
+        {
+            if(!Active)return;
+            try
+            {
+                if(!EditorApplication.isPlaying||EditorApplication.isPaused||EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending||Job.Value<string>("domain")!=BridgeServer.Domain||Job.Value<string>("scene_token")!=BridgeServer.SceneToken)
+                {Finish("interrupted","Play Mode, scene or domain changed");return;}
+                double now=EditorApplication.timeSinceStartup;
+                if(now>=warmup+Job.Value<int>("duration_seconds")){Finish(delta.Count==0?"unavailable":"completed","Sampling window ended");return;}
+                int frame=Time.frameCount;if(frame==lastFrame)return;lastFrame=frame;
+                FrameTimingManager.CaptureFrameTimings();
+                uint n=FrameTimingManager.GetLatestTimings((uint)timings.Length,timings);
+                // Consume only newer reported timing timestamps, in order; delayed frames from warmup are discarded.
+                foreach(var t in timings.Take((int)n).OrderBy(t=>t.frameStartTimestamp))
+                {
+                    if(t.frameStartTimestamp==0||t.frameStartTimestamp<=lastTiming)continue;lastTiming=t.frameStartTimestamp;
+                    if(now<warmup+.2)continue;
+                    Add(cpu,t.cpuFrameTime);Add(gpu,t.gpuFrameTime);Add(main,t.cpuMainThreadFrameTime);Add(render,t.cpuRenderThreadFrameTime);
+                }
+                if(now<warmup)return;
+                Add(delta,Time.unscaledDeltaTime*1000);
+                if(recordersStarted&&drawRecorder.Valid&&drawRecorder.Count>0)Add(draws,drawRecorder.LastValue,true);
+                if(recordersStarted&&batchRecorder.Valid&&batchRecorder.Count>0)Add(batches,batchRecorder.LastValue,true);
+            }
+            catch(Exception e){Finish("failed",e.GetBaseException().Message);}
+        }
+    }
+}

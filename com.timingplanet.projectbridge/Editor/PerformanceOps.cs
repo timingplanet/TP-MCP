@@ -22,6 +22,8 @@ namespace TimingPlanet.ProjectBridge
         private static JObject Asset(Object asset) => new JObject { ["name"] = asset.name, ["id"] = asset.GetInstanceID(), ["path"] = AssetDatabase.GetAssetPath(asset) };
         internal static JObject Run(string action,JObject a)
         {
+            if(action.StartsWith("benchmark_",StringComparison.Ordinal))return RuntimeBenchmark.Run(action,a);
+            if(action=="inventory"||action=="readiness"||action=="artifact_size")return PerformanceInventory.Run(action,a);
             if (action == "texture")
             {
                 string path=ToolCatalog.Required(a,"path"); var texture=AssetDatabase.LoadAssetAtPath<Texture>(path);
