@@ -120,7 +120,7 @@ namespace TimingPlanet.ProjectBridge
             for(var t=go.transform;t!=null;t=t.parent){if(!t.gameObject.activeSelf)return false;if(t.gameObject==root)return true;}
             return false;
         }
-        static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
+        internal static string ColliderSkip(GameObject root,GameObject go,out Mesh mesh)
         {
             mesh=null;
             // Enumerate actual serialized components. Do not infer renderer existence from visibility or Unity missing-component proxies.
@@ -133,8 +133,14 @@ namespace TimingPlanet.ProjectBridge
             if(filter.sharedMesh==null)return "missing_shared_mesh";
             if(!renderer.enabled)return "renderer_disabled";
             if(!ActiveWithin(root,go))return "inactive_authored_hierarchy";
-            if(go.GetComponentsInChildren<Collider>(true).Length>0||go.GetComponentInParent<Collider>(true)!=null)return "existing_collision";
-            if(go.GetComponentInParent<Rigidbody>(true)!=null||go.GetComponentInParent<LODGroup>(true)!=null)return "rigidbody_or_lod";
+            if(go.GetComponentsInChildren<Collider>(true).Any(x=>x!=null))return "existing_collision";
+            for(var t=go.transform;t!=null;t=t.parent)
+            {
+                if(t.GetComponents<Collider>().Any(x=>x!=null))return "existing_collision";
+                if(t.GetComponents<Rigidbody>().Any(x=>x!=null))return "rigidbody_ancestor";
+                if(t.GetComponents<LODGroup>().Any(x=>x!=null))return "lod_ancestor";
+                if(t.gameObject==root)break;
+            }
             var nearest=PrefabUtility.GetNearestPrefabInstanceRoot(go);
             if(nearest!=null&&nearest!=root)return "nested_prefab";
             mesh=filter.sharedMesh;

@@ -84,14 +84,14 @@ namespace TimingPlanet.ProjectBridge
                 if(action=="camera_configure")
                 {
                     Keys(settings,"enabled","orthographic","field_of_view","orthographic_size","near","far","depth","culling_mask");
-                    var c=go.GetComponent<Camera>()??Undo.AddComponent<Camera>(go);Undo.RecordObject(c,"Configure camera");
+                    if(!go.TryGetComponent<Camera>(out var c)||c==null)c=Undo.AddComponent<Camera>(go);Undo.RecordObject(c,"Configure camera");
                     float near=Number(settings,"near",c.nearClipPlane,.001f,10000),far=Number(settings,"far",c.farClipPlane,.01f,100000);if(near>=far)throw new ArgumentException("near must be below far");
                     c.enabled=Bool(settings,"enabled",c.enabled);c.orthographic=Bool(settings,"orthographic",c.orthographic);c.fieldOfView=Number(settings,"field_of_view",c.fieldOfView,1,179);c.orthographicSize=Number(settings,"orthographic_size",c.orthographicSize,.001f,10000);c.nearClipPlane=near;c.farClipPlane=far;c.depth=Number(settings,"depth",c.depth,-100,100);c.cullingMask=Int(settings,"culling_mask",c.cullingMask,int.MinValue,int.MaxValue);EditorOps.Dirty(c);return CameraInfo(c);
                 }
                 if(action=="reverb_configure")
                 {
                     Keys(settings,"enabled","preset","min_distance","max_distance");
-                    var r=go.GetComponent<AudioReverbZone>()??Undo.AddComponent<AudioReverbZone>(go);Undo.RecordObject(r,"Configure reverb zone");
+                    if(!go.TryGetComponent<AudioReverbZone>(out var r)||r==null)r=Undo.AddComponent<AudioReverbZone>(go);Undo.RecordObject(r,"Configure reverb zone");
                     float min=Number(settings,"min_distance",r.minDistance,0,10000),max=Number(settings,"max_distance",r.maxDistance,0,10000);if(min>max)throw new ArgumentException("min_distance exceeds max_distance");
                     var preset=EnumValue(settings,"preset",r.reverbPreset);if(preset==AudioReverbPreset.User)throw new ArgumentException("Custom User preset not supported");
                     r.reverbPreset=preset;r.maxDistance=max;r.minDistance=min;r.enabled=Bool(settings,"enabled",r.enabled);EditorOps.Dirty(r);return ReverbInfo(r);
@@ -109,7 +109,7 @@ namespace TimingPlanet.ProjectBridge
                 if(action=="particles_configure")
                 {
                     Keys(settings,"duration","loop","play_on_awake","max_particles","lifetime","speed","size","color","rate","shape","radius","material_path");
-                    var p=go.GetComponent<ParticleSystem>()??Undo.AddComponent<ParticleSystem>(go);Undo.RecordObject(p,"Configure particles");
+                    if(!go.TryGetComponent<ParticleSystem>(out var p)||p==null)p=Undo.AddComponent<ParticleSystem>(go);Undo.RecordObject(p,"Configure particles");
                     var main=p.main;var emission=p.emission;var shape=p.shape;
                     if(settings["duration"]!=null)main.duration=Number(settings,"duration",main.duration,.1f,120);
                     main.loop=Bool(settings,"loop",main.loop);main.playOnAwake=Bool(settings,"play_on_awake",main.playOnAwake);main.maxParticles=Int(settings,"max_particles",main.maxParticles,1,10000);

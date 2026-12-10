@@ -28,6 +28,7 @@ namespace TimingPlanet.ProjectBridge
         private static readonly List<string> Problems = new List<string>();
         private static string AccessKey=>"TimingPlanet.ProjectBridge."+UnityEngine.Application.dataPath+".trusted_extensions";
         private static bool discovered;
+        internal static int Generation {get;private set;}
         private static void EnsureDiscovered()
         {
             if(!discovered && EditorPrefs.GetBool(AccessKey,false) && BridgeServer.AllowWrites && BridgeServer.AllowSourceWrites){discovered=true;Discover();}
@@ -35,7 +36,7 @@ namespace TimingPlanet.ProjectBridge
         internal static bool Enabled
         {
             get => EditorPrefs.GetBool(AccessKey,false);
-            set { EditorPrefs.SetBool(AccessKey,value); Entries.Clear(); Problems.Clear(); discovered=false; if(value)EnsureDiscovered(); }
+            set { Generation++; EditorPrefs.SetBool(AccessKey,value); Entries.Clear(); Problems.Clear(); discovered=false; if(value)EnsureDiscovered(); }
         }
         internal static bool Available { get { bool allowed=Enabled&&BridgeServer.AllowWrites&&BridgeServer.AllowSourceWrites;if(allowed)EnsureDiscovered();return allowed; } }
         internal static int Count => Available ? Entries.Count : 0;

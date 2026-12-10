@@ -18,12 +18,14 @@ namespace TimingPlanet.ProjectBridge
             AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
             var importer=AssetImporter.GetAtPath(path) as TextureImporter??throw new InvalidOperationException("Texture importer unavailable");
             importer.textureType=TextureImporterType.Default;importer.textureShape=cube?TextureImporterShape.TextureCube:TextureImporterShape.Texture2D;
+            if(cube)importer.generateCubemap=TextureImporterGenerateCubemap.AutoCubemap;
             importer.sRGBTexture=srgb;importer.mipmapEnabled=mipmaps;importer.maxTextureSize=size;importer.textureCompression=TextureImporterCompression.Compressed;importer.isReadable=false;
             importer.SaveAndReimport();
         }
         internal static JObject Run(string action,JObject a)
         {
             bool cube=action.StartsWith("cubemap_",StringComparison.Ordinal),preview=action.EndsWith("_preview",StringComparison.Ordinal);
+            if(a["settings"]!=null&&!(a["settings"] is JObject))throw new ArgumentException("settings must be object");
             var s=a["settings"] as JObject??new JObject();
             string source=null,revision=null,kind=null,dest;int width=0,height=0,size;Color c0=Color.black,c1=Color.white;bool srgb,mips;
             if(cube)
