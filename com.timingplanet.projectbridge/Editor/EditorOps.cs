@@ -329,7 +329,8 @@ namespace TimingPlanet.ProjectBridge
             {
                 string dirtyPath=PersistentPath(obj);
                 // Never exempt the operation's actual target, or dirty importer settings.
-                if(!DeveloperWorkflowPolicy.RelevantDirtyBlocks(dirtyPath==path,relevant.Contains(dirtyPath),GeneratedDirty(obj,dirtyPath)))continue;
+                if(!relevant.Contains(dirtyPath))continue;
+                if(!DeveloperWorkflowPolicy.RelevantDirtyBlocks(dirtyPath==path,true,GeneratedDirty(obj,dirtyPath)))continue;
                 blocked.Add(dirtyPath);
             }
             return new JArray(blocked.OrderBy(x=>x,StringComparer.Ordinal));

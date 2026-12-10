@@ -7,6 +7,8 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Profiling;
 using UnityEngine.SceneManagement;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 using Object=UnityEngine.Object;
 
 namespace TimingPlanet.ProjectBridge
@@ -25,9 +27,22 @@ namespace TimingPlanet.ProjectBridge
             if(m==null)return 0;long n=0;for(int i=0;i<m.subMeshCount;i++)if(m.GetTopology(i)==MeshTopology.Triangles)n+=(long)m.GetIndexCount(i)/3;return n;
         }
         static JObject Row(Object x)=>new JObject{["name"]=x.name,["path"]=AssetDatabase.GetAssetPath(x),["id"]=x.GetInstanceID(),["editor_native_bytes"]=Bytes(x)};
+        // Only known 2D and cubemap layouts. No extrapolation to other build targets.
+        static long? TexturePayload(Texture t)
+        {
+            if(!(t is Texture2D)&&!(t is Cubemap))return null;
+            if(t.graphicsFormat==GraphicsFormat.None||t.width<=0||t.height<=0||t.mipmapCount<=0)return null;
+            try
+            {
+                long size=GraphicsFormatUtility.ComputeMipChainSize(t.width,t.height,t.graphicsFormat,t.mipmapCount);
+                return size>0?size*(t is Cubemap?6L:1L):(long?)null;
+            }
+            catch{return null;}
+        }
         static JObject TextureRow(Texture t,string platform)
         {
             var row=Row(t);row["width"]=t.width;row["height"]=t.height;row["dimension"]=t.dimension.ToString();row["graphics_format"]=t.graphicsFormat.ToString();row["mip_count"]=t.mipmapCount;
+            var payload=TexturePayload(t);row["current_format_mip_payload_estimate_bytes"]=payload.HasValue?new JValue(payload.Value):JValue.CreateNull();
             if(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(t)) is TextureImporter importer)
             {
                 var p=importer.GetPlatformTextureSettings(platform=="android"?"Android":"Standalone");
@@ -40,7 +55,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject FileSize(JObject a)
         {
             string path=ToolCatalog.Required(a,"artifact_path");
-            if(!(path.StartsWith("Library/",StringComparison.Ordinal)||path.StartsWith("Temp/",StringComparison.Ordinal))||path.Contains("\\")||path.Split('/').Any(x=>string.IsNullOrWhiteSpace(x)||x=="."||x=="..")||!(path.EndsWith(".vrcw",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".vrca",StringComparison.OrdinalIgnoreCase)))
+            if(!(path.StartsWith("Library/",StringComparison.Ordinal)||path.StartsWith("Temp/",StringComparison.Ordinal))||path.Contains("\\")||path.Contains(":")||path.Split('/').Any(x=>string.IsNullOrWhiteSpace(x)||x=="."||x=="..")||!(path.EndsWith(".vrcw",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".vrca",StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("Use an existing project-relative Library/ or Temp/ .vrcw/.vrca path");
             string root=Path.GetFullPath(Path.GetDirectoryName(Application.dataPath)),full=Path.GetFullPath(Path.Combine(root,path));
             if(!full.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.Ordinal)||!File.Exists(full))throw new ArgumentException("Build artifact not found in project");
@@ -51,10 +66,11 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Run(string action,JObject a)
         {
             if(action=="artifact_size")return FileSize(a);
-            if(EditorApplication.isCompiling||EditorApplication.isUpdating)throw new InvalidOperationException("Wait for stable editor");
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating||PlayTransitions.Pending)throw new InvalidOperationException("Wait for stable editor");
             string platform=a.Value<string>("platform")??(EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android?"android":"pc");
             string kind=a.Value<string>("kind")??"world";
             bool activeOnly=a.Value<bool?>("active_only")==true;
+            if(action=="readiness"&&(EditorApplication.isPlayingOrWillChangePlaymode||activeOnly||a["id"]!=null))throw new ArgumentException("Readiness requires full active scene in Edit Mode; omit id and active_only");
             int limit=ToolCatalog.Limit(a,20,100);
             var root=a["id"]==null?null:ToolCatalog.FindObject(a.Value<int>("id"));
             var objects=(root==null?ToolCatalog.Objects():root.GetComponentsInChildren<Transform>(true).Select(t=>t.gameObject)).Where(x=>!activeOnly||x.activeInHierarchy).Take(50001).ToArray();
@@ -91,18 +107,18 @@ namespace TimingPlanet.ProjectBridge
             if(lods.Any(g=>g.GetLODs().Length==0))Finding("empty_lod","warning","One or more LODGroups contain no levels.");
             var result=new JObject{
                 ["platform_review"]=platform,["kind"]=kind,["active_build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["evidence"]="editor_static_inventory",["scope"]=root==null?"active_scene":ToolCatalog.HierarchyPath(root),["active_only"]=activeOnly,["objects"]=objects.Length,["renderers"]=renderers.Length,
-                ["triangle_instances_all_lods"]=triangleInstances,["unique_meshes"]=meshes.Length,["unique_materials"]=materials.Length,["unique_textures"]=textures.Count,["mesh_editor_native_bytes"]=meshRows.Sum(r=>r.Value<long>("editor_native_bytes")),["texture_editor_native_bytes"]=textureRows.Sum(r=>r.Value<long>("editor_native_bytes")),
+                ["triangle_instances_all_lods"]=triangleInstances,["unique_meshes"]=meshes.Length,["unique_materials"]=materials.Length,["unique_textures"]=textures.Count,["material_slots"]=renderers.Sum(r=>(long)r.sharedMaterials.Length),["current_format_texture_payload_estimate_bytes"]=textureRows.Where(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null).Sum(r=>r.Value<long>("current_format_mip_payload_estimate_bytes")),["texture_payload_estimate_count"]=textureRows.Count(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null),["mesh_editor_native_bytes"]=meshRows.Sum(r=>r.Value<long>("editor_native_bytes")),["texture_editor_native_bytes"]=textureRows.Sum(r=>r.Value<long>("editor_native_bytes")),
                 ["top_meshes"]=new JArray(meshRows.Take(limit)),["top_textures"]=new JArray(textureRows.Take(limit)),["shaders"]=new JArray(shaderRows.Take(limit)),["lod_group_count"]=lods.Length,["lod_groups"]=new JArray(lodRows.Take(limit)),["lights"]=lights.Length,["non_baked_lights"]=lights.Count(l=>l.lightmapBakeType!=LightmapBakeType.Baked),["shadow_lights"]=lights.Count(l=>l.shadows!=LightShadows.None),
-                ["loaded_lightmap_textures"]=lightmaps.Count,["loaded_lightmap_editor_native_bytes"]=lightingRows.Sum(r=>r.Value<long>("editor_native_bytes")),["top_loaded_lightmaps"]=new JArray(lightingRows.Take(limit)),["lightmap_scope"]="Currently loaded LightmapSettings; not restricted to selected subtree",["occluder_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccluderStatic)!=0),["occludee_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccludeeStatic)!=0),["occlusion_enabled_cameras"]=cameras.Count(c=>c.useOcclusionCulling),["occlusion_bake_verified"]=false,["findings"]=notes,["official_sdk_validation"]=false,["note"]="Unique native editor allocations by category; categories can overlap. Not GPU resident memory, compressed build size, actual draw calls, or device FPS. LOD counts include inactive levels; shader support is for current editor, not target."
+                ["loaded_lightmap_textures"]=lightmaps.Count,["loaded_lightmap_payload_estimate_bytes"]=lightingRows.Where(r=>r["current_format_mip_payload_estimate_bytes"].Type!=JTokenType.Null).Sum(r=>r.Value<long>("current_format_mip_payload_estimate_bytes")),["loaded_lightmap_editor_native_bytes"]=lightingRows.Sum(r=>r.Value<long>("editor_native_bytes")),["top_loaded_lightmaps"]=new JArray(lightingRows.Take(limit)),["lightmap_scope"]="Currently loaded LightmapSettings; not restricted to selected subtree",["occluder_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccluderStatic)!=0),["occludee_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccludeeStatic)!=0),["occlusion_enabled_cameras"]=cameras.Count(c=>c.useOcclusionCulling),["occlusion_bake_verified"]=false,["findings"]=notes,["official_sdk_validation"]=false,["note"]="Unique native editor allocations by category; categories can overlap. Not GPU resident memory, compressed build size, actual draw calls, or device FPS. LOD counts include inactive levels; shader support is for current editor, not target. Mip payload estimates use current imported 2D/cubemap dimensions and graphics format; omit unsupported layouts and exclude allocation overhead, streaming residency and bundle compression."
             };
             if(action=="readiness")
             {
-                if(root!=null)throw new ArgumentException("Readiness requires full active scene; omit id");
+                
                 var scene=SceneManager.GetActiveScene();
                 var paths=string.IsNullOrEmpty(scene.path)?Array.Empty<string>():AssetDatabase.GetDependencies(scene.path,true).Distinct().ToArray();
                 long sourceBytes=0;int counted=0;
                 foreach(string p in paths.Where(p=>p.StartsWith("Assets/",StringComparison.Ordinal)))if(File.Exists(p)){sourceBytes+=new FileInfo(p).Length;counted++;}
-                result["saved_scene_dependency_count"]=paths.Length;result["source_asset_file_bytes"]=sourceBytes;result["source_files_counted"]=counted;result["source_size_note"]="Uncompressed source file inventory only; excludes package paths, build transformations, generated bundle content and unsaved changes. No defensible compressed download estimate without build.";
+                result["scene_path"]=scene.path;result["scene_dirty"]=scene.isDirty;result["domain"]=BridgeServer.Domain;result["scene_token"]=BridgeServer.SceneToken;result["saved_scene_dependency_count"]=paths.Length;result["source_asset_file_bytes"]=sourceBytes;result["source_files_counted"]=counted;result["source_size_note"]="Uncompressed source file inventory only; excludes package paths, build transformations, generated bundle content and unsaved changes. No defensible compressed download estimate without build.";
                 result["local_preflight"]=PreflightOps.Run(new JObject{["kind"]=kind,["limit"]=limit});
                 result["sdk_public_api"]=new JObject{["world_builder_api_loaded"]=VrchatTools.FindType("VRC.SDK3.Editor.IVRCSdkWorldBuilderApi")!=null,["avatar_builder_api_loaded"]=VrchatTools.FindType("VRC.SDK3A.Editor.IVRCSdkAvatarBuilderApi")!=null,["validation_performed"]=false,["note"]="Availability observation only. Use SDK Builder for authoritative validation and actual build."};
                 if(a["artifact_path"]!=null)result["local_build_artifact"]=FileSize(a);

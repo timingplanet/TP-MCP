@@ -101,6 +101,7 @@ namespace TimingPlanet.ProjectBridge
             snapshot["compiling"] = EditorApplication.isCompiling; snapshot["importing"] = EditorApplication.isUpdating;
             snapshot["pending"] = Volatile.Read(ref pending);
             snapshot["script_imports"]=ScriptImports.Diagnostics();
+            snapshot["dependency_scan_active"]=DependencyScan.Active;snapshot["runtime_benchmark_active"]=RuntimeBenchmark.Active;
             snapshot["deferred_pump"]=new JObject{["last_attempt_utc"]=lastDeferredUtc,["last_blocker"]=lastDeferredBlocker,["attempts"]=deferredAttempts,["cursor"]=deferredCursor};
             snapshot["playing_last_observed"] = EditorApplication.isPlaying;
             snapshot["changing_mode_last_observed"] = EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode;

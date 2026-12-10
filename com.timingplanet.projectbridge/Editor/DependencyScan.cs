@@ -37,7 +37,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject View(JObject a)
         {
             var r=(JObject)Job.DeepClone();
-            if(r["job_id"]!=null&&a["job_id"]!=null&&a.Value<string>("job_id")!=r.Value<string>("job_id"))throw new ArgumentException("Scan job ID changed");
+            if(a["job_id"]!=null&&a.Value<string>("job_id")!=r.Value<string>("job_id"))throw new ArgumentException("Scan job ID changed");
             int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,200,1000);
             r["offset"]=offset;r["references"]=new JArray(matches.Skip(offset).Take(limit).Select(x=>x.DeepClone()));
             r["results_available_in_domain"]=matches.Count;r["next_offset"]=offset+r["references"].Count();
@@ -79,9 +79,12 @@ namespace TimingPlanet.ProjectBridge
                 Job["state"]="running";var clock=System.Diagnostics.Stopwatch.StartNew();int count=0;
                 while(cursor<candidates.Length&&count<128&&(count==0||clock.Elapsed.TotalMilliseconds<8))
                 {
-                    string candidate=candidates[cursor++];count++;
+                    string candidate=candidates[cursor];count++;
+                    if(string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(candidate))){Finish("interrupted","Candidate disappeared during scan; start a fresh scan");return;}
                     if(AssetDatabase.GetDependencies(candidate,Job.Value<bool>("recursive")).Contains(path))
                         matches.Add(new JObject{["path"]=candidate,["guid"]=AssetDatabase.AssetPathToGUID(candidate)});
+                    cursor++;Job["scanned"]=cursor;Job["match_count"]=matches.Count;
+                    if(!Active)return;
                 }
                 Job["scanned"]=cursor;Job["match_count"]=matches.Count;Save();
                 if(cursor==candidates.Length)Finish("completed","All captured candidate paths scanned");

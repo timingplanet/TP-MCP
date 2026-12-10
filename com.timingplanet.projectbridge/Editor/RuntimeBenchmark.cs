@@ -19,7 +19,9 @@ namespace TimingPlanet.ProjectBridge
         static readonly FrameTiming[] timings=new FrameTiming[8];
         static readonly List<double> delta=new List<double>(),cpu=new List<double>(),gpu=new List<double>(),main=new List<double>(),render=new List<double>(),draws=new List<double>(),batches=new List<double>();
         static ProfilerRecorder drawRecorder,batchRecorder;
-        static bool recordersStarted;
+        static bool drawStarted,batchStarted,timingEnabled;
+        static int firstSampleFrame,latestSampleFrame;
+        static string timingError,drawError,batchError;
         static JObject Job
         {
             get
@@ -39,8 +41,8 @@ namespace TimingPlanet.ProjectBridge
         static void Save()=>SessionState.SetString(Key,Job.ToString(Newtonsoft.Json.Formatting.None));
         static void DisposeRecorders()
         {
-            if(!recordersStarted)return;
-            drawRecorder.Dispose();batchRecorder.Dispose();recordersStarted=false;
+            if(drawStarted){try{drawRecorder.Dispose();}catch{}drawStarted=false;}
+            if(batchStarted){try{batchRecorder.Dispose();}catch{}batchStarted=false;}
         }
         static void Add(List<double> target,double value,bool allowZero=false)
         {
@@ -53,7 +55,7 @@ namespace TimingPlanet.ProjectBridge
             double Percentile(double q)=>DeveloperWorkflowPolicy.NearestRank(v,q);
             return new JObject{["samples"]=v.Length,["available"]=true,["mean"]=v.Average(),["p50"]=Percentile(.5),["p95"]=Percentile(.95),["p99"]=Percentile(.99),["max"]=v[v.Length-1]};
         }
-        static JObject Measurements()=>new JObject{["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
+        static JObject Measurements()=>new JObject{["frame_timing_feature_enabled"]=timingEnabled,["frame_timing_error"]=timingError,["draw_counter_error"]=drawError,["batch_counter_error"]=batchError,["sampled_frame_span"]=latestSampleFrame>=firstSampleFrame&&firstSampleFrame>=0?latestSampleFrame-firstSampleFrame+1:0,["frame_samples_capped"]=delta.Count>=12000,["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};
         static void Finish(string state,string note)
         {
             Job["state"]=state;Job["note"]=note;Job["finished_utc"]=DateTime.UtcNow.ToString("o");Job["measurements"]=Measurements();Save();DisposeRecorders();
@@ -63,7 +65,7 @@ namespace TimingPlanet.ProjectBridge
             if(a["job_id"]!=null&&a.Value<string>("job_id")!=Job.Value<string>("job_id"))throw new ArgumentException("Benchmark job changed");
             var r=(JObject)Job.DeepClone();
             if(Active){r["elapsed_seconds"]=EditorApplication.timeSinceStartup-start;r["measurements"]=Measurements();}
-            r["scope_note"]="Unity Editor Play Mode samples on this computer, not headset or standalone VRChat performance; editor views, profiler and frame capture affect timings. Missing counters are unavailable, not zero. Sampling can skip frames.";
+            r["scope_note"]="Unity Editor Play Mode samples on this computer, not headset or standalone VRChat performance; editor views, profiler and frame capture affect timings. Missing counters are unavailable, not zero. Sampling can skip frames; compare frame_interval_ms.samples with sampled_frame_span. Timing collection adds overhead; enable Frame Timing Stats locally if desired. No settings changed.";
             return r;
         }
         internal static JObject Run(string action,JObject a)
@@ -81,10 +83,12 @@ namespace TimingPlanet.ProjectBridge
             int seconds=a.Value<int?>("duration_seconds")??10;
             if(seconds<2||seconds>60)throw new ArgumentException("duration_seconds must be 2–60");
             delta.Clear();cpu.Clear();gpu.Clear();main.Clear();render.Clear();draws.Clear();batches.Clear();
-            lastFrame=-1;lastTiming=0;start=EditorApplication.timeSinceStartup;warmup=start+1;
-            try{drawRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Draw Calls Count",1);batchRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Batches Count",1);recordersStarted=true;}
-            catch{drawRecorder.Dispose();batchRecorder.Dispose();recordersStarted=false;}
-            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="running",["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["duration_seconds"]=seconds,["warmup_seconds"]=1,["requested_utc"]=DateTime.UtcNow.ToString("o"),["device"]=SystemInfo.graphicsDeviceName,["graphics_api"]=SystemInfo.graphicsDeviceType.ToString(),["build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString()};
+            DisposeRecorders();lastFrame=-1;lastTiming=0;firstSampleFrame=latestSampleFrame=-1;start=EditorApplication.timeSinceStartup;warmup=start+1;
+            timingError=drawError=batchError=null;
+            try{timingEnabled=FrameTimingManager.IsFeatureEnabled();}catch(Exception e){timingEnabled=false;timingError=e.GetBaseException().Message;}
+            try{drawRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Draw Calls Count",1);drawStarted=true;}catch(Exception e){drawError=e.GetBaseException().Message;}
+            try{batchRecorder=ProfilerRecorder.StartNew(ProfilerCategory.Render,"Batches Count",1);batchStarted=true;}catch(Exception e){batchError=e.GetBaseException().Message;}
+            job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="running",["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["duration_seconds"]=seconds,["warmup_seconds"]=1,["requested_utc"]=DateTime.UtcNow.ToString("o"),["device"]=SystemInfo.graphicsDeviceName,["graphics_api"]=SystemInfo.graphicsDeviceType.ToString(),["build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["unity_version"]=Application.unityVersion,["cpu"]=SystemInfo.processorType,["vsync_count"]=QualitySettings.vSyncCount,["target_frame_rate"]=Application.targetFrameRate,["quality_level"]=QualitySettings.GetQualityLevel()};
             Save();return View(new JObject());
         }
         internal static void Tick()
@@ -97,6 +101,8 @@ namespace TimingPlanet.ProjectBridge
                 double now=EditorApplication.timeSinceStartup;
                 if(now>=warmup+Job.Value<int>("duration_seconds")){Finish(delta.Count==0?"unavailable":"completed","Sampling window ended");return;}
                 int frame=Time.frameCount;if(frame==lastFrame)return;lastFrame=frame;
+                if(timingEnabled)try
+                {
                 FrameTimingManager.CaptureFrameTimings();
                 uint n=FrameTimingManager.GetLatestTimings((uint)timings.Length,timings);
                 // Consume only newer reported timing timestamps, in order; delayed frames from warmup are discarded.
@@ -106,10 +112,12 @@ namespace TimingPlanet.ProjectBridge
                     if(now<warmup+.2)continue;
                     Add(cpu,t.cpuFrameTime);Add(gpu,t.gpuFrameTime);Add(main,t.cpuMainThreadFrameTime);Add(render,t.cpuRenderThreadFrameTime);
                 }
+                }catch(Exception e){timingEnabled=false;timingError=e.GetBaseException().Message;}
                 if(now<warmup)return;
+                if(firstSampleFrame<0)firstSampleFrame=frame;latestSampleFrame=frame;
                 Add(delta,Time.unscaledDeltaTime*1000);
-                if(recordersStarted&&drawRecorder.Valid&&drawRecorder.Count>0)Add(draws,drawRecorder.LastValue,true);
-                if(recordersStarted&&batchRecorder.Valid&&batchRecorder.Count>0)Add(batches,batchRecorder.LastValue,true);
+                if(drawStarted&&drawRecorder.Valid&&drawRecorder.Count>0)Add(draws,drawRecorder.LastValue,true);
+                if(batchStarted&&batchRecorder.Valid&&batchRecorder.Count>0)Add(batches,batchRecorder.LastValue,true);
             }
             catch(Exception e){Finish("failed",e.GetBaseException().Message);}
         }
