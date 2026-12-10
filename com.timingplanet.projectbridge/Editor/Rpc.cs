@@ -10,6 +10,11 @@ namespace TimingPlanet.ProjectBridge
         private static JObject Result(JToken id, JToken result) => new JObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone() ?? JValue.CreateNull(), ["result"] = result };
         internal static JObject Error(JToken id, int code, string message) => new JObject { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone() ?? JValue.CreateNull(), ["error"] = new JObject { ["code"] = code, ["message"] = message } };
         internal static JObject Health(JToken id) => Result(id, ToolResult(BridgeServer.HealthSnapshot(), false));
+        internal static JObject Receipt(JToken id,string operationId)=>Result(id,ToolResult(BridgeServer.CachedOperationStatus(operationId),false));
+        internal static JObject TransportError(JToken id,int code,string message,string operationId,string dispatchState)
+        {
+            var result=Error(id,code,message);result["error"]["data"]=new JObject{["operation_id"]=operationId==null?JValue.CreateNull():new JValue(operationId),["dispatch_state"]=dispatchState};return result;
+        }
         internal static JObject Handle(JObject request)
         {
             var id = request["id"]; var p = request["params"] as JObject ?? new JObject();
@@ -29,9 +34,7 @@ namespace TimingPlanet.ProjectBridge
                     var args = p["arguments"] as JObject ?? new JObject(); var watch = System.Diagnostics.Stopwatch.StartNew(); bool ok = false;
                     string operationId=null;bool tracked=false;
                     try {
-                        operationId=(p["_meta"] as JObject)?.Value<string>("timingplanet/operation_id");
-                        bool receiptQuery=name=="project"&&new[]{"operation_status","health","schema","status"}.Contains(args.Value<string>("action"));
-                        if(operationId==null&&!receiptQuery)operationId=Guid.NewGuid().ToString("N");
+                        operationId=OperationJournal.PrepareCall(p,Guid.NewGuid().ToString("N"));
                         if(operationId!=null)
                         {
                             if(!OperationJournal.ValidId(operationId))throw new ArgumentException("Invalid operation receipt ID");
@@ -49,10 +52,10 @@ namespace TimingPlanet.ProjectBridge
                         }
                         var result=ToolCatalog.Call(name, args); string effective=name=="project"&&args.Value<string>("action")=="tool_call"?args.Value<string>("tool"):name;
                         bool error = (effective=="batch" && result["failed_index"]!=null)||((effective=="batch"||effective=="author")&&result.Value<bool?>("ok")==false)||(effective=="udonsharp"&&(result.Value<string>("outcome")=="partial_or_unknown"||result.Value<string>("status")=="source_written_import_unconfirmed")); ok=!error; if(ToolCatalog.IsBuiltIn(name)&&result is JObject body){body["domain"]=BridgeServer.Domain;body["scene_token"]=BridgeServer.SceneToken;if(tracked)body["operation_id"]=operationId;} return Result(id, ToolResult(result, error)); }
-                    catch (ToolCatalog.SceneTokenMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_SCENE",["error"]=e.Message,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["executed"]=false},true)); }
-                    catch (ToolCatalog.DomainMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_DOMAIN",["error"]=e.Message,["domain"]=BridgeServer.Domain,["executed"]=false},true)); }
+                    catch (ToolCatalog.SceneTokenMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_SCENE",["error"]=e.Message,["domain"]=BridgeServer.Domain,["scene_token"]=BridgeServer.SceneToken,["operation_id"]=tracked?operationId:null,["executed"]=false},true)); }
+                    catch (ToolCatalog.DomainMismatchException e) { return Result(id,ToolResult(new JObject{["code"]="STALE_DOMAIN",["error"]=e.Message,["domain"]=BridgeServer.Domain,["operation_id"]=tracked?operationId:null,["executed"]=false},true)); }
                     catch (Exception e) { return Result(id, ToolResult(new JObject { ["error"] = e.GetBaseException().Message, ["domain"]=BridgeServer.Domain, ["operation_id"]=tracked?operationId:null }, true)); }
-                    finally { if(tracked){try{BridgeServer.FinishOperation(operationId,!ok);}catch{/* Missing receipt is unknown, not permission to replay. */}} BridgeActivity.Record(name, args["action"]?.Type==JTokenType.String && System.Text.RegularExpressions.Regex.IsMatch(args.Value<string>("action"), "^[a-z_]{1,32}$") ? args.Value<string>("action") : null, ok, watch.ElapsedMilliseconds); }
+                    finally { if(tracked){try{BridgeServer.FinishOperation(operationId,!ok);}catch{/* Missing receipt is unknown, not permission to replay. */}} BridgeActivity.Record(name, args["action"]?.Type==JTokenType.String && System.Text.RegularExpressions.Regex.IsMatch(args.Value<string>("action"), "^[a-z_]{1,32}$") ? args.Value<string>("action") : null, ok, watch.ElapsedMilliseconds,tracked?operationId:null); }
                 default: return Error(id, -32601, "Method not found");
             }
         }

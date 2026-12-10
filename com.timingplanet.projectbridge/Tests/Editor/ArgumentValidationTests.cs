@@ -10,6 +10,12 @@ namespace TimingPlanet.ProjectBridge.Tests
         static JObject Spec(string json) => JObject.Parse(json);
 
         [Test]
+        public void OperationStatusMayListRecentButNestedRequestIdsAreRejected()
+        {
+            Assert.DoesNotThrow(()=>ToolCatalog.ValidateBuiltInCall("project",new JObject{["action"]="operation_status"}));
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("gameobject",new JObject{["action"]="inspect",["id"]=1,["request_id"]=new string('a',32)}));
+        }
+        [Test]
         public void AvatarActionRequirementsRejectMissingInputs()
         {
             Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("expressions",new JObject{["action"]="compare_parameters",["path"]="Assets/A.asset"}));

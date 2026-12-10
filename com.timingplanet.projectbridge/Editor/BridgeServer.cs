@@ -37,17 +37,26 @@ namespace TimingPlanet.ProjectBridge
         private const string LifecycleKey = "TimingPlanet.ProjectBridge.Lifecycle.v1";
         private const string ReceiptKey = "TimingPlanet.ProjectBridge.OperationReceipts.v1";
         static OperationJournal receipts;
+        static string receiptJson="[]";
+        static void PublishReceiptSnapshot()=>Volatile.Write(ref receiptJson,Receipts.Serialize());
+        // Worker-thread read only; SessionState and the mutable journal stay on Unity main thread.
+        internal static JObject CachedOperationStatus(string id)
+        {
+            var snapshot=new OperationJournal(Volatile.Read(ref receiptJson));
+            var result=id==null?new JObject{["receipts"]=snapshot.Recent(Domain),["note"]="Bounded cached receipts; absence is not evidence of cancellation."}:snapshot.Status(id,Domain);
+            result["cached"]=true;result["domain"]=Domain;return result;
+        }
         static OperationJournal Receipts=>receipts??(receipts=new OperationJournal(SessionState.GetString(ReceiptKey,"[]")));
         internal static JObject OperationStatus(string id)=>id==null?new JObject{["receipts"]=Receipts.Recent(Domain),["note"]="Newest first; bounded editor-session receipts. Missing receipt is not evidence of cancellation."}:Receipts.Status(id,Domain);
         internal static bool BeginOperation(string id)
         {
             if(!Receipts.Begin(id,Domain))return false;
-            SessionState.SetString(ReceiptKey,Receipts.Serialize());
+            SessionState.SetString(ReceiptKey,Receipts.Serialize());PublishReceiptSnapshot();
             return true;
         }
         internal static void FinishOperation(string id,bool error)
         {
-            Receipts.Finish(id,error);SessionState.SetString(ReceiptKey,Receipts.Serialize());
+            Receipts.Finish(id,error);PublishReceiptSnapshot();SessionState.SetString(ReceiptKey,Receipts.Serialize());
         }
         private static string healthJson = "{}";
         private static string transitionJson = "{}";
@@ -126,7 +135,7 @@ namespace TimingPlanet.ProjectBridge
         {
             token = EditorPrefs.GetString(Pref + "token", "");
             if (token.Length != 32) { token = Guid.NewGuid().ToString("N"); EditorPrefs.SetString(Pref + "token", token); }
-            desired = AutoStart;
+            desired = AutoStart;PublishReceiptSnapshot();
             Record("domain_loaded", desired ? "Auto restart enabled" : "Auto restart disabled");
             UnityEditor.SceneManagement.EditorSceneManager.sceneOpened += (scene,mode)=>InvalidateSceneToken();
             UnityEditor.SceneManagement.EditorSceneManager.sceneClosed += scene=>InvalidateSceneToken();
@@ -259,20 +268,29 @@ namespace TimingPlanet.ProjectBridge
                 if (message["id"] == null) { Reply(c, 202, null); return; }
                 if (message["id"].Type != JTokenType.String && message["id"].Type != JTokenType.Integer) { Reply(c, 400, Rpc.Error(null, -32600, "Invalid request ID")); return; }
                 if (method == "initialize" || method == "ping") { Reply(c, 200, Rpc.Handle(message)); return; }
+                string receipt=null;
+                if(method=="tools/call")try{receipt=OperationJournal.PrepareCall(message["params"] as JObject,Guid.NewGuid().ToString("N"));}
+                catch(ArgumentException e){Reply(c,200,Rpc.Error(message["id"],-32602,e.Message));return;}
                 if (method == "tools/call" && message["params"] is JObject parameters && parameters["name"]?.Type == JTokenType.String && parameters.Value<string>("name") == "project" && parameters["arguments"] is JObject arguments && arguments.Count == 1 && arguments["action"]?.Type == JTokenType.String && arguments.Value<string>("action") == "health") { Reply(c, 200, Rpc.Health(message["id"])); return; }
-                if (Volatile.Read(ref busySnapshot) != 0) { EditorWake.Request(); Reply(c, 200, Rpc.Error(message["id"], -32000, "Editor last observed compiling/importing; request not executed. Requested fresh main-thread wake. Poll project.health heartbeat and compilation/importing flags.")); return; }
-                if (Interlocked.Increment(ref pending) > 64) { Interlocked.Decrement(ref pending); Reply(c, 503, Rpc.Error(message["id"], -32000, "Editor queue full")); return; }
+                if(method=="tools/call"&&message["params"] is JObject rp&&rp["name"]?.Type==JTokenType.String&&rp.Value<string>("name")=="project"&&rp["arguments"] is JObject ra&&ra["action"]?.Type==JTokenType.String&&ra.Value<string>("action")=="operation_status"&&
+                    (ra.Count==1||(ra.Count==2&&ra["operation_id"]?.Type==JTokenType.String)))
+                {
+                    string lookup=ra.Value<string>("operation_id");if(lookup!=null&&!OperationJournal.ValidId(lookup)){Reply(c,200,Rpc.Error(message["id"],-32602,"Invalid operation_id"));return;}
+                    Reply(c,200,Rpc.Receipt(message["id"],lookup));return;
+                }
+                if (Volatile.Read(ref busySnapshot) != 0) { EditorWake.Request(); Reply(c, 200, Rpc.TransportError(message["id"], -32000, "Editor last observed compiling/importing; request not executed. Requested fresh main-thread wake. Poll project.health heartbeat and compilation/importing flags.",receipt,"not_dispatched")); return; }
+                if (Interlocked.Increment(ref pending) > 64) { Interlocked.Decrement(ref pending); Reply(c, 503, Rpc.TransportError(message["id"], -32000, "Editor queue full",receipt,"not_dispatched")); return; }
                 var work = new Work(message, epoch); Queue.Enqueue(work);
                 EditorWake.Request(); // event-driven; Pump on EditorApplication.update remains the fallback
                 var done = await Task.WhenAny(work.Result.Task, Task.Delay(5000)).ConfigureAwait(false);
                 if (done != work.Result.Task && work.Cancel())
-                { Interlocked.Increment(ref canceledBeforeStart); Reply(c, 200, Rpc.Error(message["id"], -32000, "Editor busy; request canceled before execution. Use project.health for cached transition/heartbeat; inspect Unity for modal dialogs. Retry reads when ready.")); return; }
+                { Interlocked.Increment(ref canceledBeforeStart); Reply(c, 200, Rpc.TransportError(message["id"], -32000, "Editor busy; request canceled before execution. Use project.health for cached transition/heartbeat; inspect Unity for modal dialogs. Retry reads when ready.",receipt,"canceled_before_execution")); return; }
                 if (done != work.Result.Task)
                 {
                     done = await Task.WhenAny(work.Result.Task, Task.Delay(25000)).ConfigureAwait(false);
-                    if (done != work.Result.Task) { Interlocked.Increment(ref unknownAfterStart); string receipt=(message["params"]?["_meta"] as JObject)?["timingplanet/operation_id"]?.Type==JTokenType.String?message["params"]["_meta"].Value<string>("timingplanet/operation_id"):null;
+                    if (done != work.Result.Task) { Interlocked.Increment(ref unknownAfterStart);
                         string recovery=OperationJournal.ValidId(receipt)?" Query project.operation_status with operation_id="+receipt+".":"";
-                        Reply(c, 200, Rpc.Error(message["id"], -32000, "Operation already started; result unknown. Inspect state before retrying."+recovery)); return; }
+                        Reply(c, 200, Rpc.TransportError(message["id"], -32000, "Operation already started; result unknown. Inspect state before retrying."+recovery,receipt,"started_outcome_unknown")); return; }
                 }
                 Reply(c, 200, await work.Result.Task.ConfigureAwait(false));
             }

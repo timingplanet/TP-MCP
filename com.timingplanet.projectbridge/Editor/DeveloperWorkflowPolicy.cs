@@ -109,7 +109,6 @@ namespace TimingPlanet.ProjectBridge
             ["prefab.collider_fix"]="path object_paths expected_guid expected_revision confirm",
             ["runtime_test.teleport_local_player"]="position confirm expected_domain expected_scene_token",
             ["project.extension_call"]="tool arguments confirm",
-            ["project.operation_status"]="operation_id",
             ["project.refresh"]="confirm",
             ["audio.inspect"]="id",
             ["audio.configure"]="id",

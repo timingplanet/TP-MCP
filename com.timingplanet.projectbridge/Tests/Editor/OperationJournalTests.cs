@@ -5,6 +5,29 @@ namespace TimingPlanet.ProjectBridge
     public sealed class OperationJournalTests
     {
         const string Id="0123456789abcdef0123456789abcdef";
+        [Test] public void ExplicitOperationIdSurvivesNormalizationAndDuplicateDispatch()
+        {
+            var p=new Newtonsoft.Json.Linq.JObject{["name"]="gameobject",["arguments"]=new Newtonsoft.Json.Linq.JObject{["action"]="delete",["request_id"]=Id}};
+            Assert.AreEqual(Id,OperationJournal.PrepareCall(p,new string('a',32)));
+            Assert.IsNull(p["arguments"]["request_id"]);
+            Assert.AreEqual(Id,p["_meta"]["timingplanet/operation_id"].Value<string>());
+            Assert.AreEqual(Id,OperationJournal.PrepareCall(p,new string('b',32)));
+            var journal=new OperationJournal(null);Assert.IsTrue(journal.Begin(Id,"one"));Assert.IsFalse(journal.Begin(Id,"one"));
+        }
+        [Test] public void RecoveryQueriesDoNotAllocateReceiptsAndExtensionsKeepTheirArguments()
+        {
+            var p=Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"project\",\"arguments\":{\"action\":\"operation_status\"}}");
+            Assert.IsNull(OperationJournal.PrepareCall(p,Id));Assert.IsNull(p["_meta"]);
+            p=Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"ext_example\",\"arguments\":{\"request_id\":\"extension data\"}}");
+            Assert.AreEqual(Id,OperationJournal.PrepareCall(p,Id));Assert.AreEqual("extension data",p["arguments"]["request_id"].Value<string>());
+        }
+        [Test] public void InvalidOrConflictingOperationIdsFailBeforeDispatch()
+        {
+            var p=Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"gameobject\",\"arguments\":{\"request_id\":123}}");
+            Assert.Throws<System.ArgumentException>(()=>OperationJournal.PrepareCall(p,Id));
+            p["arguments"]["request_id"]=Id;p["_meta"]=new Newtonsoft.Json.Linq.JObject{["timingplanet/operation_id"]=new string('a',32)};
+            Assert.Throws<System.ArgumentException>(()=>OperationJournal.PrepareCall(p,Id));
+        }
         [Test] public void ReloadDoesNotReplayStartedOrFinishedRequests()
         {
             var journal=new OperationJournal(null);

@@ -18,6 +18,7 @@ namespace TimingPlanet.ProjectBridge
         private static JObject Action(params string[] values) => new JObject { ["type"] = "string", ["enum"] = new JArray(values) };
         private static JObject Tool(string name, string desc, JObject props, params string[] required)
         {
+            props["request_id"]=Prop("string","Optional 32 lowercase hexadecimal client operation ID for direct MCP calls. Retained receipts reject duplicates; do not reuse IDs or replay unknown outcomes. For project status/health/schema/operation_status omit this field.");
             if(new[]{"author","batch","gameobject","component","scene","probuilder","material","prefab","lighting","capture","project","world_ui"}.Contains(name))
                 props["expected_domain"]=Prop("string","Optional domain token from prior result; reject stale requests after reload");
             if(new[]{"author","batch","gameobject","component","scene","probuilder","material","prefab","lighting","capture","project","world_ui","integrations"}.Contains(name))
@@ -119,6 +120,7 @@ namespace TimingPlanet.ProjectBridge
         internal static void ValidateBuiltInCall(string name,JObject a)
         {
             if(!IsBuiltIn(name))throw new ArgumentException("Unknown built-in tool: "+name);
+            if(a["request_id"]!=null)throw new ArgumentException("request_id is a direct MCP request field, not a nested tool argument; use the outer request ID");
             var schema = (JObject)Tools.First(t => t.Value<string>("name") == name)["inputSchema"];
             foreach (var key in ((JArray)schema["required"]).Values<string>()) if (a[key] == null || a[key].Type == JTokenType.Null) throw new ArgumentException("Missing argument: " + key);
             foreach (var field in a.Properties())
