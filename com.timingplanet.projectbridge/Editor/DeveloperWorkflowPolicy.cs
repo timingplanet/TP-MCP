@@ -186,6 +186,23 @@ namespace TimingPlanet.ProjectBridge
                     result[entry.Key]=new JArray(entry.Value.Split(' '));
             return result;
         }
+        // Exact public non-generic Udon getter. A generic overload with the same
+        // parameter signature is not a candidate for this reflection call.
+        internal static System.Reflection.MethodInfo UdonVariableGetter(Type type)
+        {
+            var methods=type.GetMethods(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Instance)
+                .Where(m=>m.Name=="GetProgramVariable"&&!m.IsGenericMethod&&m.ReturnType==typeof(object))
+                .Where(m=>{var p=m.GetParameters();return p.Length==1&&p[0].ParameterType==typeof(string);}).Take(2).ToArray();
+            return methods.Length==1?methods[0]:null;
+        }
+        internal static bool CompletedFailedImport(string state,bool sameHash,bool sameDomain,bool busy,bool finishedAfterDispatch,bool errors)
+            =>state=="compile_requested"&&sameHash&&sameDomain&&!busy&&finishedAfterDispatch&&errors;
+        internal static string RetireUdonCompile(string state,bool sameDomain,bool expired)
+        {
+            if(state=="queued")return !sameDomain?"interrupted_before_dispatch":expired?"queue_expired":null;
+            if(state=="dispatching"&&!sameDomain)return "interrupted_unknown";
+            return null;
+        }
         internal static bool ActiveImportReceipt(string state,bool sameDomain,bool compileExpired)
             =>state=="queued"||state=="importing"||state=="awaiting_asset"||(state=="compile_requested"&&sameDomain&&!compileExpired);
         internal static bool SafeAssetSegment(string value)

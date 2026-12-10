@@ -14,6 +14,15 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void InstalledUdonSdkSelectsNonGenericProgramVariableGetter()
+        {
+            var type=VrchatTools.FindType("VRC.Udon.UdonBehaviour");
+            if(type==null)Assert.Ignore("Worlds SDK unavailable");
+            var getter=DeveloperWorkflowPolicy.UdonVariableGetter(type);
+            Assert.IsNotNull(getter);Assert.IsFalse(getter.IsGenericMethod);Assert.AreEqual(typeof(object),getter.ReturnType);
+            Assert.AreEqual(typeof(string),getter.GetParameters()[0].ParameterType);
+        }
+        [Test]
         public void ButtonLabelLayoutResetsDepthUnderTranslatedRotatedCanvas()
         {
             var scene=EditorSceneManager.NewPreviewScene();

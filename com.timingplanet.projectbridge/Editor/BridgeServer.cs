@@ -333,20 +333,21 @@ namespace TimingPlanet.ProjectBridge
             pumpingDeferred = true;
             try
             {
-                if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump && !OptionalLightingOps.NeedsPump) return;
+                if (!ScriptImports.NeedsPump && !BridgeLogs.NeedsPump && !PolyHavenOps.NeedsPump && !OptionalLightingOps.NeedsPump && !UdonIntegration.CompileScheduled) return;
                 EditorWake.RequestDeferred();
                 EditorApplication.QueuePlayerLoopUpdate();
                 deferredAttempts++;lastDeferredUtc=DateTime.UtcNow.ToString("o");
                 lastDeferredBlocker=EditorApplication.isCompiling?"compiling":EditorApplication.isUpdating?"importing":EditorApplication.isPlayingOrWillChangePlaymode?"play_mode":PlayTransitions.Pending?"play_transition":null;
                 if(lastDeferredBlocker!=null)return;
                 // One deferred operation at a time, outside RPC dispatch. Recheck on the next wake.
-                for(int i=0;i<4;i++)
+                for(int i=0;i<5;i++)
                 {
-                    int next=deferredCursor; deferredCursor=(deferredCursor+1)%4;
+                    int next=deferredCursor; deferredCursor=(deferredCursor+1)%5;
                     if(next==0&&ScriptImports.NeedsPump){ScriptImports.Pump();break;}
                     if(next==1&&BridgeLogs.NeedsPump){BridgeLogs.PumpExplicit();break;}
                     if(next==2&&PolyHavenOps.NeedsPump){PolyHavenOps.Pump();break;}
                     if(next==3&&OptionalLightingOps.NeedsPump){OptionalLightingOps.Pump();break;}
+                    if(next==4&&UdonIntegration.CompileScheduled){UdonIntegration.PumpCompile();break;}
                 }
             }
             catch (Exception e) { Debug.LogException(e); }

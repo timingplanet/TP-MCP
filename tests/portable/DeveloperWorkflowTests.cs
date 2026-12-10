@@ -6,6 +6,36 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        sealed class OverloadedGetter
+        {
+            public object GetProgramVariable(string name)=>42;
+            public T GetProgramVariable<T>(string name)=>default(T);
+            public object GetProgramVariable(int index)=>null;
+        }
+        [Test]
+        public void UdonGetterSelectsExactNonGenericObjectOverload()
+        {
+            var method=DeveloperWorkflowPolicy.UdonVariableGetter(typeof(OverloadedGetter));
+            Assert.IsNotNull(method);Assert.IsFalse(method.IsGenericMethod);Assert.AreEqual(42,method.Invoke(new OverloadedGetter(),new object[]{"counter"}));
+            Assert.IsNull(DeveloperWorkflowPolicy.UdonVariableGetter(typeof(string)));
+        }
+        [TestCase("compile_requested",true,true,false,true,true,true)]
+        [TestCase("compile_requested",false,true,false,true,true,false)]
+        [TestCase("compile_requested",true,false,false,true,true,false)]
+        [TestCase("compile_requested",true,true,true,true,true,false)]
+        [TestCase("compile_requested",true,true,false,false,true,false)]
+        [TestCase("compile_requested",true,true,false,true,false,false)]
+        [TestCase("queued",true,true,false,true,true,false)]
+        public void FailedImportOnlyReleasesMatchingFinishedReceipt(string state,bool hash,bool domain,bool busy,bool finished,bool errors,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.CompletedFailedImport(state,hash,domain,busy,finished,errors));
+        [TestCase("queued",true,false,null)]
+        [TestCase("queued",true,true,"queue_expired")]
+        [TestCase("queued",false,false,"interrupted_before_dispatch")]
+        [TestCase("dispatching",false,false,"interrupted_unknown")]
+        [TestCase("dispatching",true,true,null)]
+        [TestCase("dispatch_returned",false,true,null)]
+        public void UdonCompileNeverReplaysAcrossDomain(string state,bool sameDomain,bool expired,string expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.RetireUdonCompile(state,sameDomain,expired));
         [TestCase(6574527156622024783L,"6574527156622024783")]
         [TestCase(long.MinValue,"-9223372036854775808")]
         [TestCase(long.MaxValue,"9223372036854775807")]

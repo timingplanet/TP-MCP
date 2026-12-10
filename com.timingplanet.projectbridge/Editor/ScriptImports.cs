@@ -82,6 +82,8 @@ namespace TimingPlanet.ProjectBridge
             Sweep(true);
             var jobs=Load();
             var prior=jobs[path] as JObject;
+            // Reconcile observed terminal errors before applying the active receipt guard.
+            if(prior!=null&&prior.Value<string>("state")=="compile_requested")Status(path);
             if(prior!=null && ActiveReceipt(prior))
                 throw new InvalidOperationException("Active import or compilation receipt exists; inspect or cancel undispatched work before changing source");
             if(prior==null && jobs.Count>=100 && !jobs.Properties().Any(p=>!ActiveReceipt((JObject)p.Value)))
@@ -219,6 +221,11 @@ namespace TimingPlanet.ProjectBridge
             var compilation=BridgeLogs.Compilation();
             bool observedAfterRequest = DateTime.TryParse(job?.Value<string>("dispatch_utc"),out var dispatch) && DateTime.TryParse(compilation.Value<string>("observed_utc"),out var observed) && observed.ToUniversalTime()>=dispatch.ToUniversalTime() && compilation.Value<string>("state")=="finished";
             bool compilerErrors=(compilation.Value<int?>("error_count") ?? 0) > 0 || (compilation["diagnostics"] as JArray??new JArray()).Any(d=>d.Value<string>("type")=="Error");
+            if(DeveloperWorkflowPolicy.CompletedFailedImport(state,same,!reload,busy,observedAfterRequest,compilerErrors))
+            {
+                job["previous_state"]=state;job["state"]=state="compilation_errors_observed";job["finished_utc"]=Stamp();job["compiler_observed_utc"]=compilation.Value<string>("observed_utc");job["compiler_error_count"]=compilation.Value<int?>("error_count")??0;
+                job["note"]="Matching source bytes and a finished global compiler error observed after dispatch. A hash-guarded repair or explicit reimport is allowed; no automatic replay.";Save(Load());
+            }
             bool compileTimedOut=state=="compile_requested" && same && !reload && !busy && Expired(job.Value<string>("compile_requested_utc"),DateTime.UtcNow,60);
             // Only a newly created source can be reconciled without its own dispatch receipt.
             // The class was absent before creation; require a later successful global compile,
@@ -231,7 +238,7 @@ namespace TimingPlanet.ProjectBridge
             bool reconciledNew=DeveloperWorkflowPolicy.CanReconcileNewSource(state,same,job?.Value<bool?>("new_source")==true,
                 job?.Value<string>("original_domain"),Domain,busy,concrete,importedTextMatches,compilerErrors,
                 compilation.Value<string>("state"),job?.Value<string>("requested_utc"),compilation.Value<string>("observed_utc"));
-            string status = !exists ? "file_missing" : reconciledNew ? "compiled_type_available" : state == "canceled" ? "import_canceled" : state=="upgrade_retired"?"import_upgrade_retired":state=="upgrade_interrupted"||state=="import_interrupted"?"import_interrupted":state=="queue_expired"?"import_queue_timeout":state == "queued" ? (Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)?"import_queue_timeout":"import_queued") : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : compileTimedOut ? "compile_timeout" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
+            string status = !exists ? "file_missing" : reconciledNew ? "compiled_type_available" : state == "canceled" ? "import_canceled" : state=="upgrade_retired"?"import_upgrade_retired":state=="upgrade_interrupted"||state=="import_interrupted"?"import_interrupted":state=="queue_expired"?"import_queue_timeout":state == "queued" ? (Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)?"import_queue_timeout":"import_queued") : state == "awaiting_asset" ? "awaiting_asset_import" : state == "failed" ? "import_failed" : state == "importing" ? (reload ? "import_interrupted" : "importing") : job != null && !same ? "source_changed" : busy ? "editor_busy" : state=="compilation_errors_observed"&&same ? "compilation_errors" : state=="compile_requested" && same && observedAfterRequest && compilerErrors ? "compilation_errors" : compileTimedOut ? "compile_timeout" : script == null ? "not_imported" : type == null ? "class_unavailable" : !concrete ? "not_concrete_udonsharp" : state=="compile_requested" && same && !reload ? (observedAfterRequest && compilerErrors ? "compilation_errors" : "awaiting_domain_reload") : "compiled_type_available";
             return new JObject { ["compiler_scope_warning"]=DeveloperWorkflowPolicy.CompilerScopeWarning, ["path"] = path, ["status"] = status, ["file_exists"] = exists, ["sha256"] = hash, ["asset_guid"] = AssetDatabase.AssetPathToGUID(path), ["monoscript_present"] = script != null, ["class_name"] = type?.FullName, ["concrete_udonsharp"] = concrete, ["job"] = job == null ? JValue.CreateNull() : (JToken)job.DeepClone(), ["job_hash_matches"] = same, ["domain_reload_since_request"] = reload, ["editor_busy"] = busy, ["compilation"] = compilation, ["compilation_finished_after_dispatch"] = observedAfterRequest, ["new_source_compile_reconciled"]=reconciledNew, ["note"] = "Compiled type availability does not prove the latest source revision or Udon program compiled. Retired, expired or interrupted jobs require explicit reimport without editing source. Legacy records are not replayed. If no reload is observed after 60 seconds, compile_timeout is not proof of successful compilation. Inspect compiler diagnostics and reimport explicitly." };
         }
     }
