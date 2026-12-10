@@ -100,7 +100,7 @@ assert catalog.index('ValidateArgument(field.Value, spec, field.Name)') < catalo
 assert 'value.Type == JTokenType.Boolean' in catalog and 'Non-finite number' in catalog
 assert 'DateParseHandling.None' in server and 'MaxDepth = 64' in server
 assert 'epoch != Volatile.Read(ref generation)' in server
-assert 'i < 4 && !EditorApplication.isCompiling && !EditorApplication.isUpdating' in server
+assert 'i < 4 && (i==0||slice.Elapsed.TotalMilliseconds<8) && !EditorApplication.isCompiling && !EditorApplication.isUpdating' in server
 assert 'awaiting_asset_import' in imports and 'TotalSeconds >= 15' in imports
 assert 'prior.Value<string>("sha256")' in imports and 'nextAssetCheck' in imports
 logs=(pkg/'Editor/BridgeLogs.cs').read_text(encoding="utf-8")
@@ -358,7 +358,7 @@ for needle in ['IPAddress.IsLoopback(remote)','"127.0.0.1" + suffix','"localhost
 assert guard.index('IsLoopback') < guard.index('BrowserOrigin;') < guard.index('HostMismatch;')
 assert 'EditorWake.Request();' in server and 'EditorWake.Initialize(() => { TickServer(); DrainQueue("wake"); PumpAutomation(); PumpDeferred(); })' in server
 assert server.index('Queue.Enqueue(work);') < server.index('EditorWake.Request();',server.index('Queue.Enqueue(work);'))
-assert 'if (draining) return;' in server and 'finally { draining = false; }' in server
+assert 'if (shuttingDown || draining || pumpingAutomation || pumpingDeferred) return;' in server and 'finally { draining = false; }' in server
 assert server.count('Rpc.Handle(work.Message)') == 1  # one execution path shared by update and wake
 assert 'Interlocked.Increment(ref canceledBeforeStart)' in server and 'Interlocked.Increment(ref unknownAfterStart)' in server
 assert "\"127.0.0.1:\" + port" not in server  # host policy lives in RequestGuard

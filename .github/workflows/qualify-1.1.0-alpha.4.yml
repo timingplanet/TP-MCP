@@ -1,4 +1,4 @@
-name: Qualify TP-MCP 1.1.0-alpha.4
+name: Qualify TP-MCP 1.1.0-alpha.4 (bounded dispatch)
 on:
   push:
     branches: [main]
