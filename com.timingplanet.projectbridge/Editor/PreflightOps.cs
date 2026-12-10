@@ -25,6 +25,7 @@ namespace TimingPlanet.ProjectBridge
                 var spawns=new SerializedObject(descriptor).FindProperty("spawns");if(spawns==null||!spawns.isArray)Issue("warning","spawn_schema_unknown","SDK spawn field unavailable; inspect manually",descriptor.gameObject);
                 else{if(spawns.arraySize==0)Issue("warning","no_spawns","No explicit spawns configured; verify SDK fallback",descriptor.gameObject);var seen=new System.Collections.Generic.HashSet<int>();for(int i=0;i<spawns.arraySize;i++){var t=spawns.GetArrayElementAtIndex(i).objectReferenceValue as Transform;if(t==null)Issue("error","missing_spawn","Null spawn reference at index "+i,descriptor.gameObject);else if(t.gameObject.scene!=scene)Issue("error","external_spawn","Spawn points outside active scene",descriptor.gameObject);else if(!seen.Add(t.GetInstanceID()))Issue("warning","duplicate_spawn","Repeated spawn reference",descriptor.gameObject);}}
             }else{
+                if(descriptor.GetComponent<Animator>()==null)Issue("error","avatar_animator_missing","Avatar root Animator missing",descriptor.gameObject);
                 var audit=VrcCreation.AuditExpressions(descriptor);
                 foreach(var item in (JArray)audit["issues"])Issue("warning",item.Value<string>("code"),item.ToString(Newtonsoft.Json.Formatting.None),descriptor.gameObject);
                 if(audit.Value<bool>("truncated"))Issue("warning","expression_audit_truncated","Expression menu traversal capped; inspect remaining menus",descriptor.gameObject);

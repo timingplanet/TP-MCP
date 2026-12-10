@@ -133,6 +133,8 @@ namespace TimingPlanet.ProjectBridge
             ["vrchat_avatar.blendshapes"]="id target_id",
             ["vrchat_avatar.set_blendshape"]="id target_id name|index value",
             ["vrchat_avatar.assign_layer"]="id layer path",
+            ["vrchat_avatar.set_blendshapes"]="id target_id weights",
+            ["vrchat_avatar.dynamics"]="id",
             ["animation.binding_audit"]="path root_id",
             ["animation.add_transition"]="path name destination parameter",
         };

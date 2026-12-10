@@ -87,6 +87,56 @@ namespace TimingPlanet.ProjectBridge
                 var rows=new JArray();for(int i=offset;i<mesh.blendShapeCount && rows.Count<limit;i++)rows.Add(new JObject{["index"]=i,["name"]=mesh.GetBlendShapeName(i),["weight"]=skin.GetBlendShapeWeight(i)});
                 return new JObject{["renderer_id"]=skin.GetInstanceID(),["count"]=mesh.blendShapeCount,["offset"]=offset,["next_offset"]=offset+rows.Count<mesh.blendShapeCount?(JToken)(offset+rows.Count):JValue.CreateNull(),["blendshapes"]=rows};
             }
+            if(action=="set_blendshapes")
+            {
+                var skin=ToolCatalog.ResolveComponent<SkinnedMeshRenderer>(ToolCatalog.RequiredId(a,"target_id"));
+                if(skin.sharedMesh==null)throw new ArgumentException("SkinnedMeshRenderer with mesh required");Relative(root,skin.transform);
+                if(!(a["weights"] is JArray weights)||weights.Count<1||weights.Count>128)throw new ArgumentException("Provide 1–128 blendshape entries");
+                var plan=new Dictionary<int,float>();var mesh=skin.sharedMesh;
+                foreach(var row in weights.OfType<JObject>())
+                {
+                    if(row.Properties().Any(x=>!new[]{"name","index","value"}.Contains(x.Name)))throw new ArgumentException("Unknown blendshape entry field");
+                    string name=row["name"]==null?null:ToolCatalog.Required(row,"name");
+                    if(row["index"]!=null&&row["index"].Type!=JTokenType.Integer)throw new ArgumentException("Integer blendshape index required");
+                    int i=row["index"]==null?(name==null?-1:mesh.GetBlendShapeIndex(name)):row.Value<int>("index");
+                    float value=EditorOps.Number(row["value"]);
+                    if(i<0||i>=mesh.blendShapeCount||(name!=null&&mesh.GetBlendShapeName(i)!=name)||value<0||value>100||plan.ContainsKey(i))
+                        throw new ArgumentException("Invalid or duplicate blendshape selection; inspect exact mesh and weights");
+                    plan.Add(i,value);
+                }
+                if(plan.Count!=weights.Count)throw new ArgumentException("Each blendshape entry must be an object");
+                return EditorOps.Atomic("Set avatar blendshape weights",()=>{
+                    Undo.RecordObject(skin,"Set blendshape weights");
+                    var before=new JArray(plan.Select(x=>new JObject{["index"]=x.Key,["name"]=mesh.GetBlendShapeName(x.Key),["weight"]=skin.GetBlendShapeWeight(x.Key)}));
+                    foreach(var pair in plan)skin.SetBlendShapeWeight(pair.Key,pair.Value);
+                    EditorOps.Dirty(skin);
+                    return new JObject{["renderer_id"]=skin.GetInstanceID(),["before"]=before,["after"]=new JArray(plan.Select(x=>new JObject{["index"]=x.Key,["name"]=mesh.GetBlendShapeName(x.Key),["weight"]=skin.GetBlendShapeWeight(x.Key)}))};
+                });
+            }
+            if(action=="dynamics")
+            {
+                var types=new[]{"VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBone","VRC.SDK3.Dynamics.PhysBone.Components.VRCPhysBoneCollider","VRC.SDK3.Dynamics.Contact.Components.VRCContactSender","VRC.SDK3.Dynamics.Contact.Components.VRCContactReceiver"};
+                var available=types.Select(n=>new{ name=n,type=VrchatTools.FindType(n)}).ToArray();
+                var rows=new JArray();
+                foreach(var entry in available.Where(x=>x.type!=null))
+                    foreach(var c in d.GetComponentsInChildren(entry.type,true).OfType<Component>())
+                    {
+                        var serialized=new SerializedObject(c);var fields=new JObject();
+                        foreach(string key in new[]{"rootTransform","radius","height","shapeType","parameter","collisionTags","colliders","ignoreTransforms","allowSelf","allowOthers","localOnly","receiverType"})
+                        {
+                            var field=serialized.FindProperty(key);if(field==null)continue;
+                            if(field.isArray&&field.propertyType!=SerializedPropertyType.String)
+                            {
+                                var values=new JArray();for(int i=0;i<Math.Min(field.arraySize,64);i++)values.Add(DynamicsValue(field.GetArrayElementAtIndex(i),root));
+                                fields[key]=new JObject{["count"]=field.arraySize,["values"]=values,["truncated"]=field.arraySize>64};
+                            }
+                            else fields[key]=DynamicsValue(field,root);
+                        }
+                        rows.Add(new JObject{["id"]=c.GetInstanceID(),["object_id"]=c.gameObject.GetInstanceID(),["path"]=ToolCatalog.HierarchyPath(c.gameObject),["type"]=entry.name,["active"]=c.gameObject.activeInHierarchy,["enabled"]=c is Behaviour behaviour?new JValue(behaviour.enabled):JValue.CreateNull(),["fields"]=fields});
+                    }
+                int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,50,200);
+                return new JObject{["descriptor_id"]=d.GetInstanceID(),["available_types"]=new JArray(available.Select(x=>new JObject{["type"]=x.name,["available"]=x.type!=null})),["total"]=rows.Count,["offset"]=offset,["components"]=new JArray(rows.Skip(offset).Take(limit)),["note"]="Observed serialized SDK fields only; missing fields are not invented. No runtime collision, permissions or performance-rank assertion."};
+            }
             if(action=="set_blendshape")
             {
                 var skin=ToolCatalog.ResolveComponent<SkinnedMeshRenderer>(ToolCatalog.RequiredId(a,"target_id"));
@@ -113,6 +163,16 @@ namespace TimingPlanet.ProjectBridge
             if(action=="audit")return Audit(d,so);
             throw new ArgumentException("Unsupported avatar action");
         }
+        static JToken DynamicsValue(SerializedProperty p,Transform root)
+        {
+            if(p.propertyType==SerializedPropertyType.ObjectReference)
+            {
+                var o=p.objectReferenceValue;if(o==null)return JValue.CreateNull();
+                var t=o is GameObject go?go.transform:(o as Component)?.transform;
+                return new JObject{["id"]=o.GetInstanceID(),["name"]=o.name,["within_avatar"]=t==null?JValue.CreateNull():new JValue(t==root||t.IsChildOf(root))};
+            }
+            return ToolCatalog.PropertyValue(p);
+        }
         private static JObject Audit(Component d, SerializedObject so)
         {
             var warnings=new JArray(); var transforms=d.GetComponentsInChildren<Transform>(true);
@@ -126,12 +186,12 @@ namespace TimingPlanet.ProjectBridge
             var menu=so.FindProperty("expressionsMenu")?.objectReferenceValue;
             var parameters=so.FindProperty("expressionParameters")?.objectReferenceValue;
             if(so.FindProperty("customExpressions")?.boolValue==true&&(menu==null||parameters==null))warnings.Add("Custom expressions enabled but menu or parameters missing");
-            var controllerNames=new HashSet<string>(StringComparer.Ordinal);
+            var controllerNames=new HashSet<string>(StringComparer.Ordinal);var parameterTypes=new Dictionary<string,HashSet<string>>(StringComparer.Ordinal);var customControllers=new HashSet<RuntimeAnimatorController>();
             foreach(var slot in Slots(so)) if(slot.FindPropertyRelative("isDefault")?.boolValue==false)
             {
                 var c=slot.FindPropertyRelative("animatorController")?.objectReferenceValue as AnimatorController;
                 if(c==null)warnings.Add("Custom playable layer lacks an AnimatorController: "+EnumName(slot.FindPropertyRelative("type")));
-                else foreach(var p in c.parameters)controllerNames.Add(p.name);
+                else {if(!customControllers.Add(c))warnings.Add("Controller reused across custom playable layers: "+c.name);foreach(var p in c.parameters){controllerNames.Add(p.name);if(!parameterTypes.TryGetValue(p.name,out var types)){types=new HashSet<string>(StringComparer.Ordinal);parameterTypes.Add(p.name,types);}types.Add(p.type.ToString());}}
             }
             var mergeNames=new HashSet<string>(StringComparer.Ordinal);var mergeSources=new JArray();
             var mergeType=VrchatTools.FindType("nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator");
@@ -142,9 +202,9 @@ namespace TimingPlanet.ProjectBridge
                 if(controller==null)continue;foreach(var parameter in controller.parameters)mergeNames.Add(parameter.name);
                 mergeSources.Add(new JObject{["component_id"]=merge.GetInstanceID(),["controller"]=Asset(source),["parameters"]=new JArray(controller.parameters.Select(x=>x.name))});
             }
-            var unmatched=new JArray();var suppliedByMerge=new JArray();
-            if(parameters!=null){var array=new SerializedObject(parameters).FindProperty("parameters");if(array!=null&&array.isArray)for(int i=0;i<array.arraySize;i++){string name=array.GetArrayElementAtIndex(i).FindPropertyRelative("name")?.stringValue;if(!string.IsNullOrEmpty(name)&&!controllerNames.Contains(name)){if(mergeNames.Contains(name))suppliedByMerge.Add(name);else unmatched.Add(name);}}}
-            return new JObject{["descriptor_id"]=d.GetInstanceID(),["objects"]=transforms.Length,["renderers"]=renderers.Length,["missing_scripts"]=missing,["warnings"]=warnings,["expression_parameters_not_found_in_custom_controllers"]=new JArray(unmatched.Concat(suppliedByMerge).Select(x=>x.DeepClone())),["expression_parameters_in_authored_merge_sources"]=suppliedByMerge,["expression_parameters_unresolved_in_inspected_sources"]=unmatched,["authored_merge_sources"]=mergeSources,["expression_reference_audit"]=VrcCreation.AuditExpressions(d),["note"]="Advisory checks only; parameters can be intentionally unused or driven by other mechanisms. Not official VRChat performance rank or upload validation."};
+            var unmatched=new JArray();var suppliedByMerge=new JArray();var typeDifferences=new JArray();
+            if(parameters!=null){var array=new SerializedObject(parameters).FindProperty("parameters");if(array!=null&&array.isArray)for(int i=0;i<array.arraySize;i++){var item=array.GetArrayElementAtIndex(i);string name=item.FindPropertyRelative("name")?.stringValue;string kind=EnumName(item.FindPropertyRelative("valueType"));if(!string.IsNullOrEmpty(name)&&kind!=null&&parameterTypes.TryGetValue(name,out var actual)&&actual.Any(t=>t!=kind))typeDifferences.Add(new JObject{["parameter"]=name,["expression_type"]=kind,["controller_types"]=new JArray(actual.OrderBy(x=>x)),["note"]="VRChat may convert mismatched types; review intended behavior"});if(!string.IsNullOrEmpty(name)&&!controllerNames.Contains(name)){if(mergeNames.Contains(name))suppliedByMerge.Add(name);else unmatched.Add(name);}}}
+            return new JObject{["descriptor_id"]=d.GetInstanceID(),["objects"]=transforms.Length,["renderers"]=renderers.Length,["missing_scripts"]=missing,["warnings"]=warnings,["expression_parameters_not_found_in_custom_controllers"]=new JArray(unmatched.Concat(suppliedByMerge).Select(x=>x.DeepClone())),["expression_parameters_in_authored_merge_sources"]=suppliedByMerge,["expression_parameters_unresolved_in_inspected_sources"]=unmatched,["authored_merge_sources"]=mergeSources,["expression_controller_type_differences"]=typeDifferences,["expression_reference_audit"]=VrcCreation.AuditExpressions(d),["note"]="Advisory checks only; parameters can be intentionally unused or driven by other mechanisms. Not official VRChat performance rank or upload validation."};
         }
     }
 }
