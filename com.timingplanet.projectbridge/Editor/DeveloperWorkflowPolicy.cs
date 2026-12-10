@@ -121,7 +121,53 @@ namespace TimingPlanet.ProjectBridge
             ["world_network.configure_pickup"]="id",
             ["performance.artifact_size"]="artifact_path",
             ["editor_code.execute"]="job_id expected_sha256 confirm",
+            ["expressions.compare_parameters"]="path other_path",
+            ["expressions.inspect"]="path",
+            ["expressions.remove"]="path name confirm",
+            ["expressions.upsert_parameter"]="path name kind",
+            ["expressions.upsert_control"]="path name kind",
+            ["expressions.assign"]="id menu_path|parameters_path",
+            ["vrchat_avatar.audit"]="id",
+            ["vrchat_avatar.inventory"]="id",
+            ["vrchat_avatar.playable_controllers"]="id",
+            ["vrchat_avatar.blendshapes"]="id target_id",
+            ["vrchat_avatar.set_blendshape"]="id target_id name|index value",
+            ["vrchat_avatar.assign_layer"]="id layer path",
+            ["animation.binding_audit"]="path root_id",
+            ["animation.add_transition"]="path name destination parameter",
         };
+        internal static JArray CompareExpressionRows(JArray left,JArray right)
+        {
+            var issues=new JArray();
+            for(int i=0;i<Math.Max(left.Count,right.Count);i++)
+            {
+                var l=i<left.Count?left[i]:null;var r=i<right.Count?right[i]:null;
+                var fields=new JArray();
+                if(l==null||r==null)fields.Add("missing_entry");
+                else foreach(string field in new[]{"name","kind","synced","advanced_settings"})
+                    if(!JToken.DeepEquals(l[field],r[field]))fields.Add(field);
+                if(fields.Count>0)issues.Add(new JObject{["index"]=i,["differences"]=fields,["left"]=l?.DeepClone(),["right"]=r?.DeepClone()});
+            }
+            return issues;
+        }
+        internal static bool Reaches(string start,string target,IDictionary<string,string[]> graph)
+        {
+            var pending=new Stack<string>();var visited=new HashSet<string>(StringComparer.Ordinal);pending.Push(start);
+            while(pending.Count>0){string current=pending.Pop();if(current==target)return true;if(!visited.Add(current))continue;
+                if(graph.TryGetValue(current,out var next))foreach(string child in next)pending.Push(child);}
+            return false;
+        }
+        internal static string[] CycleNodes(IDictionary<string,string[]> graph)
+            =>graph.Keys.Where(key=>graph[key].Any(child=>Reaches(child,key,graph))).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+        internal static bool ValidTransitionCondition(string type,string mode,double? threshold)
+        {
+            if(type=="Bool")return (mode=="If"||mode=="IfNot")&&!threshold.HasValue;
+            if(type=="Trigger")return mode=="If"&&!threshold.HasValue;
+            if(!threshold.HasValue||double.IsNaN(threshold.Value)||double.IsInfinity(threshold.Value))return false;
+            if(type=="Float")return mode=="Greater"||mode=="Less";
+            return type=="Int"&&threshold.Value>=-16777216&&threshold.Value<=16777216&&Math.Truncate(threshold.Value)==threshold.Value&&
+                new[]{"Greater","Less","Equals","NotEqual"}.Contains(mode);
+        }
         internal static string[] MissingActionArguments(string tool,string action,JObject args)
         {
             if(!RequiredByAction.TryGetValue(tool+"."+action,out string required))return Array.Empty<string>();

@@ -15,6 +15,40 @@ namespace TimingPlanet.ProjectBridge
             foreach(var b in objects.Take(200)){var row=Binding(b);var keys=AnimationUtility.GetObjectReferenceCurve(clip,b);row["keys"]=new JArray(keys.Take(100).Select(k=>new JObject{["time"]=k.time,["asset"]=k.value==null?null:EditorOps.Info(k.value)}));row["key_count"]=keys.Length;row["kind"]="object_reference";rows.Add(row);}
             var result=EditorOps.Info(clip);result["length"]=clip.length;result["frame_rate"]=clip.frameRate;result["bindings"]=rows;result["binding_count"]=floats.Length+objects.Length;result["truncated"]=floats.Length>200||objects.Length>200;return result;
         }
+        internal static JObject AuditBindings(JObject a)
+        {
+            var clip=EditorOps.Load<AnimationClip>(a,"path");var root=ToolCatalog.FindObject(ToolCatalog.RequiredId(a,"root_id"));
+            var floats=AnimationUtility.GetCurveBindings(clip);var refs=AnimationUtility.GetObjectReferenceCurveBindings(clip);
+            var bindings=floats.Concat(refs).ToArray();if(bindings.Length>10000)throw new ArgumentException("Clip exceeds binding audit bound");
+            var rows=new JArray();int unresolved=0,uncertain=0;
+            foreach(var b in bindings)
+            {
+                var row=Binding(b);Transform target=root.transform;string status="resolved_target";
+                foreach(string part in string.IsNullOrEmpty(b.path)?Array.Empty<string>():b.path.Split('/'))
+                {
+                    var matches=target.Cast<Transform>().Where(t=>t.name==part).Take(2).ToArray();
+                    if(matches.Length!=1){status=matches.Length==0?"missing_path":"ambiguous_path";target=null;break;}target=matches[0];
+                }
+                if(target!=null&&b.type!=typeof(GameObject))
+                {
+                    var components=typeof(Component).IsAssignableFrom(b.type)?target.GetComponents(b.type):Array.Empty<Component>();
+                    if(components.Length!=1)status=components.Length==0?"missing_or_special_component":"ambiguous_component";
+                    else if(b.propertyName.StartsWith("blendShape.",StringComparison.Ordinal))
+                    {
+                        var skin=components[0] as SkinnedMeshRenderer;if(skin==null||skin.sharedMesh==null||skin.sharedMesh.GetBlendShapeIndex(b.propertyName.Substring(11))<0)status="missing_blendshape";
+                    }
+                    else if(b.propertyName.StartsWith("m_Materials.Array.data[",StringComparison.Ordinal))
+                    {
+                        var renderer=components[0] as Renderer;string index=b.propertyName.Substring("m_Materials.Array.data[".Length).TrimEnd(']');
+                        if(renderer==null||!int.TryParse(index,out int slot)||slot<0||slot>=renderer.sharedMaterials.Length)status="missing_material_slot";
+                    }
+                }
+                if(status=="missing_or_special_component")uncertain++;else if(status!="resolved_target")unresolved++;
+                row["status"]=status;row["target_id"]=target==null?JValue.CreateNull():new JValue(target.gameObject.GetInstanceID());rows.Add(row);
+            }
+            int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,100,300);
+            return new JObject{["path"]=AssetDatabase.GetAssetPath(clip),["root_id"]=root.GetInstanceID(),["binding_count"]=bindings.Length,["unresolved_count"]=unresolved,["uncertain_count"]=uncertain,["offset"]=offset,["bindings"]=new JArray(rows.Skip(offset).Take(limit)),["note"]="Read-only target path/component audit, not proof of property animation, humanoid binding validity or processed avatar playback."};
+        }
         internal static void RequireEditable(AnimationClip clip){if(!AssetDatabase.IsMainAsset(clip)||!AssetDatabase.GetAssetPath(clip).EndsWith(".anim",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Standalone .anim asset required; imported model clips are read-only");}
         internal static Renderer ResolveRenderer(int id,bool skinnedOnly=false)
         {

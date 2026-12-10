@@ -13,7 +13,7 @@ namespace TimingPlanet.ProjectBridge
     {
         private static Component Descriptor(JObject a)
         {
-            var d = ToolCatalog.FindComponent(a.Value<int>("id"));
+            var d = ToolCatalog.FindComponent(ToolCatalog.RequiredId(a,"id"));
             if (d.GetType().FullName != "VRC.SDK3.Avatars.Components.VRCAvatarDescriptor")
                 throw new ArgumentException("VRChat avatar descriptor component ID required");
             return d;
@@ -104,6 +104,7 @@ namespace TimingPlanet.ProjectBridge
                 string name=ToolCatalog.Required(a,"layer"); var matches=Slots(so).Where(p=>EnumName(p.FindPropertyRelative("type"))==name).ToArray();
                 if(matches.Length!=1) throw new ArgumentException("Playable layer missing or ambiguous; inspect avatar inventory first");
                 var controller=EditorOps.Load<AnimatorController>(a,"path"); var slot=matches[0];
+                if(Slots(so).Any(p=>p.propertyPath!=slot.propertyPath&&p.FindPropertyRelative("isDefault")?.boolValue==false&&p.FindPropertyRelative("animatorController")?.objectReferenceValue==controller))throw new ArgumentException("Controller already assigned to another custom playable slot");
                 var field=slot.FindPropertyRelative("animatorController"); var isDefault=slot.FindPropertyRelative("isDefault"); var custom=so.FindProperty("customizeAnimationLayers");
                 if(field==null||isDefault==null||custom==null)throw new InvalidOperationException("Unsupported SDK playable layer fields");
                 if(field.objectReferenceValue!=null&&field.objectReferenceValue!=controller&&a.Value<bool?>("replace")!=true)throw new InvalidOperationException("Existing controller would be replaced; inspect and explicitly set replace=true");

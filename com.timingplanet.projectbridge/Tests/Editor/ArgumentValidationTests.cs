@@ -10,6 +10,13 @@ namespace TimingPlanet.ProjectBridge.Tests
         static JObject Spec(string json) => JObject.Parse(json);
 
         [Test]
+        public void AvatarActionRequirementsRejectMissingInputs()
+        {
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("expressions",new JObject{["action"]="compare_parameters",["path"]="Assets/A.asset"}));
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("animation",new JObject{["action"]="binding_audit",["path"]="Assets/A.anim"}));
+            Assert.Throws<ArgumentException>(()=>ToolCatalog.ValidateBuiltInCall("expressions",new JObject{["action"]="remove",["path"]="Assets/A.asset",["name"]="A"}));
+        }
+        [Test]
         public void ActionContractsOnlyReferenceDeclaredToolArguments()
         {
             foreach(var rule in DeveloperWorkflowPolicy.ActionRequirements().Properties())

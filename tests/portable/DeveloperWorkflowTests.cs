@@ -6,6 +6,36 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase("Bool","If",null,true)]
+        [TestCase("Bool","Greater",1d,false)]
+        [TestCase("Float","Greater",0.5d,true)]
+        [TestCase("Float","Equals",0.5d,false)]
+        [TestCase("Int","Equals",3d,true)]
+        [TestCase("Int","Equals",3.5d,false)]
+        [TestCase("Int","Less",16777217d,false)]
+        [TestCase("Trigger","If",null,true)]
+        [TestCase("Trigger","IfNot",null,false)]
+        public void TransitionConditionsAreTyped(string type,string mode,double? threshold,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.ValidTransitionCondition(type,mode,threshold));
+        [Test]
+        public void ExpressionComparisonPreservesOrderAndAdvancedSettings()
+        {
+            var a=JArray.Parse("[{\"name\":\"A\",\"kind\":\"Int\",\"synced\":true,\"advanced_settings\":{\"bits\":8}},{\"name\":\"B\",\"kind\":\"Bool\"}]");
+            var b=new JArray(a[1].DeepClone(),a[0].DeepClone());
+            Assert.AreEqual(2,DeveloperWorkflowPolicy.CompareExpressionRows(a,b).Count);
+            Assert.AreEqual(0,DeveloperWorkflowPolicy.CompareExpressionRows(a,(JArray)a.DeepClone()).Count);
+            b=(JArray)a.DeepClone();b[0]["advanced_settings"]["bits"]=4;
+            Assert.AreEqual("advanced_settings",DeveloperWorkflowPolicy.CompareExpressionRows(a,b)[0]["differences"][0].Value<string>());
+            b.RemoveAt(1);Assert.AreEqual(2,DeveloperWorkflowPolicy.CompareExpressionRows(a,b).Count);
+        }
+        [Test]
+        public void MenuGraphDistinguishesSharedChildrenFromCycles()
+        {
+            var g=new System.Collections.Generic.Dictionary<string,string[]>{{"A",new[]{"B","C"}},{"B",new[]{"D"}},{"C",new[]{"D"}},{"D",new string[0]}};
+            Assert.IsEmpty(DeveloperWorkflowPolicy.CycleNodes(g));
+            Assert.IsTrue(DeveloperWorkflowPolicy.Reaches("A","D",g));Assert.IsFalse(DeveloperWorkflowPolicy.Reaches("D","A",g));
+            g["D"]=new[]{"B"};CollectionAssert.AreEqual(new[]{"B","D"},DeveloperWorkflowPolicy.CycleNodes(g));
+        }
         [TestCase("gameobject","delete","{}",2)]
         [TestCase("gameobject","delete","{\"id\":1,\"confirm\":true}",0)]
         [TestCase("gameobject","delete","{\"target_path\":\"Root/Child\",\"confirm\":true}",0)]
