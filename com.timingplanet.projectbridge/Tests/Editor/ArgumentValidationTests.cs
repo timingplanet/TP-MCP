@@ -10,6 +10,17 @@ namespace TimingPlanet.ProjectBridge.Tests
         static JObject Spec(string json) => JObject.Parse(json);
 
         [Test]
+        public void ActionContractsOnlyReferenceDeclaredToolArguments()
+        {
+            foreach(var rule in DeveloperWorkflowPolicy.ActionRequirements().Properties())
+            {
+                string tool=rule.Name.Split('.')[0];
+                foreach(string group in ((JArray)rule.Value).Values<string>())
+                    foreach(string key in group.Split('|'))
+                        Assert.IsTrue(ToolCatalog.HasToolArgument(tool,key.TrimEnd('?')),rule.Name+": "+key);
+            }
+        }
+        [Test]
         public void AcceptsMatchingScalarTypes()
         {
             Assert.DoesNotThrow(() => ToolCatalog.ValidateArgument(new JValue("x"), Spec("{\"type\":\"string\"}"), "s"));

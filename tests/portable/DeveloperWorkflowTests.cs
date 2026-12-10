@@ -6,6 +6,26 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase("gameobject","delete","{}",2)]
+        [TestCase("gameobject","delete","{\"id\":1,\"confirm\":true}",0)]
+        [TestCase("gameobject","delete","{\"target_path\":\"Root/Child\",\"confirm\":true}",0)]
+        [TestCase("gameobject","delete","{\"id\":null,\"confirm\":true}",1)]
+        [TestCase("component","set","{\"id\":1,\"property\":\"m_Material\",\"value\":null}",0)]
+        [TestCase("component","set","{\"id\":1,\"property\":\"m_Material\"}",1)]
+        [TestCase("udonsharp","cleanup","{\"path\":\"Assets/ProjectBridge/Test.cs\",\"confirm\":true}",2)]
+        [TestCase("runtime_test","logs_since","{\"generation\":\"g\",\"sequence\":2147483648}",0)]
+        [TestCase("assets","find","{}",0)]
+        public void ActionContractsDistinguishMissingFromExplicitNull(string tool,string action,string json,int missing)
+            =>Assert.AreEqual(missing,DeveloperWorkflowPolicy.MissingActionArguments(tool,action,JObject.Parse(json)).Length);
+        [Test]
+        public void ActionRequirementsAreScopedAndDiscoverable()
+        {
+            var all=DeveloperWorkflowPolicy.ActionRequirements();
+            Assert.GreaterOrEqual(all.Count,96);
+            var udon=DeveloperWorkflowPolicy.ActionRequirements("udonsharp");
+            Assert.IsNotNull(udon["udonsharp.cleanup"]);
+            Assert.IsNull(udon["gameobject.delete"]);
+        }
         [TestCase("queued",true,false,true)]
         [TestCase("importing",false,false,true)]
         [TestCase("awaiting_asset",true,true,true)]

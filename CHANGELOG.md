@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-alpha.2
+
+**Unpublished development candidate.** Shared argument and batch preflight, asset/scene mutation safeguards, import and compile receipt hardening, and reviewed managed Udon cleanup. Explicit deletion confirmation and source-write permissions for project-wide compilation are intentional compatibility changes. See [release notes](docs/RELEASE-1.1.0-alpha.2.md) for safety limits and native QA.
+
 ## 1.1.0-alpha.1
 
 **Unpublished development candidate.** Stable 1.0.16 remains the public supported release. This checkpoint addresses defects identified in live world creation and adversarial QA; native regression execution is required before declaring these fixes qualified.

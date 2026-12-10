@@ -245,3 +245,8 @@ References: Unity 2022.3 TextureImporterGenerateCubemap and AnimatorController.C
 ## Remaining maturity work
 
 Unpublished alpha, not feature-complete 1.1.0. Safe linked Udon asset teardown and dirty-import-artifact cleanup diagnostics remain for the safety/recovery checkpoint; do not weaken the conservative dependency gate. Avatar SDK, actual Unity semantic compile of this alpha, native fixtures, Udon externs, cubemap face orientation, ProBuilder collider save/reopen/instance, standalone/headset performance, long soak, bake/provider imports remain live qualification tasks. No real multiplayer automation requirement. Keep all project-specific QA details private.
+
+
+### Alpha.2 mutation and discovery contracts
+
+Use project.schema to inspect action_requirements (pipe-separated alternatives; a question mark allows explicit JSON null). Batch preflight rejects missing or malformed arguments before dispatching any item; runtime failures are still not transactional. Confirm scene object deletion explicitly. Project-wide explicit compilation requires source-write permission. Managed Udon cleanup is a reviewed, dependency-aware operation with verified backups; do not treat a clean dependency scan as proof of no dynamic or code references. See [alpha.2 notes](RELEASE-1.1.0-alpha.2.md).

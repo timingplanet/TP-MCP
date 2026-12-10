@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.1'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-alpha.2'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -635,3 +635,16 @@ for file,needles in {
 }.items():
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
+
+# 1.1.0-alpha.2 shared safety boundary and reviewed cleanup regression contracts.
+for name,guards in {
+    'DeveloperWorkflowPolicy.cs':['MissingActionArguments','ActionRequirements','ActiveImportReceipt','SafeAssetSegment','IsExternalCleanupReference'],
+    'ToolCatalog.cs':['MissingActionArguments(name,action,a)','action_requirements','PrefabStageUtility','expected_domain','Undo.RecordObject'],
+    'WorkflowOps.cs':['ValidateBuiltInCall','No calls executed'],
+    'UdonIntegration.cs':['GetSerializedUdonProgramAsset','MoveAssetsToTrash','reported_failed_paths','reviewed_code_references','partial_or_unknown','RequireCompilerPermission'],
+    'EditorOps.cs':['dirty_classification','AssetWorkflow.Backup','expected_revision'],
+    'UdonTools.cs':['source_written_import_unconfirmed'],
+    'ScriptImports.cs':['ActiveImportReceipt','native_bake','prefab_stage'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source, (name,guard)
