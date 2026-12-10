@@ -48,9 +48,9 @@ namespace TimingPlanet.ProjectBridge
         }
         internal static JObject Stats(IEnumerable<double> values)
         {
-            var v=values.Where(x=>x>=0&&!double.IsNaN(x)&&!double.IsInfinity(x)).OrderBy(x=>x).ToArray();
+            var v=DeveloperWorkflowPolicy.SortedFiniteSamples(values);
             if(v.Length==0)return new JObject{["samples"]=0,["available"]=false};
-            double Percentile(double q)=>v[Math.Max(0,(int)Math.Ceiling(q*v.Length)-1)];
+            double Percentile(double q)=>DeveloperWorkflowPolicy.NearestRank(v,q);
             return new JObject{["samples"]=v.Length,["available"]=true,["mean"]=v.Average(),["p50"]=Percentile(.5),["p95"]=Percentile(.95),["p99"]=Percentile(.99),["max"]=v[v.Length-1]};
         }
         static JObject Measurements()=>new JObject{["frame_interval_ms"]=Stats(delta),["cpu_frame_ms"]=Stats(cpu),["gpu_frame_ms"]=Stats(gpu),["cpu_main_thread_ms"]=Stats(main),["cpu_render_thread_ms"]=Stats(render),["draw_calls_count"]=Stats(draws),["batches_count"]=Stats(batches),["editor_allocated_bytes"]=Profiler.GetTotalAllocatedMemoryLong(),["editor_reserved_bytes"]=Profiler.GetTotalReservedMemoryLong(),["mean_sampled_fps"]=delta.Count==0?JValue.CreateNull():new JValue(1000/delta.Average())};

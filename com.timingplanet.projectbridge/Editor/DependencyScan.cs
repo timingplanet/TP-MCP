@@ -27,6 +27,7 @@ namespace TimingPlanet.ProjectBridge
                 return job;
             }
         }
+        static DependencyScan(){EditorApplication.projectChanged+=()=>{if(Active)Finish("interrupted","Project changed during scan; start a fresh scan");};}
         internal static bool Active=>Job.Value<string>("state")=="running"||Job.Value<string>("state")=="queued";
         static void Save()=>SessionState.SetString(Key,Job.ToString(Newtonsoft.Json.Formatting.None));
         static void Finish(string state,string note)
@@ -40,7 +41,8 @@ namespace TimingPlanet.ProjectBridge
             int offset=Math.Max(0,a.Value<int?>("offset")??0),limit=ToolCatalog.Limit(a,200,1000);
             r["offset"]=offset;r["references"]=new JArray(matches.Skip(offset).Take(limit).Select(x=>x.DeepClone()));
             r["results_available_in_domain"]=matches.Count;r["next_offset"]=offset+r["references"].Count();
-            r["complete"]=r.Value<string>("state")=="completed";
+            r["results_retained"]=r.Value<string>("domain")==BridgeServer.Domain;
+            r["complete"]=r.Value<string>("state")=="completed"&&r.Value<bool>("results_retained");
             r["note_scope"]="Saved direct or transitive Assets dependencies; no package dependents, dirty edits or dynamic references. Not a transactional snapshot. Results retained only in this domain.";
             return r;
         }
@@ -67,7 +69,8 @@ namespace TimingPlanet.ProjectBridge
             if(ticking||!Active)return;
             EditorWake.RequestDeferred();
             if(EditorApplication.timeSinceStartup-started>180){Finish("timed_out","Scan exceeded 180 seconds; partial results only");return;}
-            if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending)return;
+            if(EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending){Finish("interrupted","Play Mode transition");return;}
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating)return;
             ticking=true;
             try
             {

@@ -61,20 +61,22 @@ namespace TimingPlanet.ProjectBridge
             if(objects.Length>50000)throw new InvalidOperationException("Inventory exceeds 50000 objects; select a subtree");
             var renderers=objects.SelectMany(go=>go.GetComponents<Renderer>()).Where(r=>r!=null&&(!activeOnly||r.enabled)).ToArray();
             var meshes=renderers.Select(MeshOf).Where(m=>m!=null).Distinct().ToArray();
+            var triangleCache=meshes.ToDictionary(m=>m,Triangles);
+            long RendererTriangles(Renderer r){var m=MeshOf(r);return m==null?0:triangleCache.TryGetValue(m,out long n)?n:Triangles(m);}
             var materials=renderers.SelectMany(r=>r.sharedMaterials).Where(m=>m!=null).Distinct().ToArray();
             var textures=new HashSet<Texture>();
             foreach(var m in materials)if(m.shader!=null)foreach(string prop in m.GetTexturePropertyNames()){var t=m.GetTexture(prop);if(t!=null)textures.Add(t);}
             var textureRows=textures.Select(t=>TextureRow(t,platform)).OrderByDescending(t=>t.Value<long>("editor_native_bytes")).ToArray();
-            var meshRows=meshes.Select(m=>{var row=Row(m);row["triangles"]=Triangles(m);row["vertices"]=m.vertexCount;row["submeshes"]=m.subMeshCount;row["readable"]=m.isReadable;return row;}).OrderByDescending(x=>x.Value<long>("editor_native_bytes")).ToArray();
+            var meshRows=meshes.Select(m=>{var row=Row(m);row["triangles"]=triangleCache[m];row["vertices"]=m.vertexCount;row["submeshes"]=m.subMeshCount;row["readable"]=m.isReadable;return row;}).OrderByDescending(x=>x.Value<long>("editor_native_bytes")).ToArray();
             var shaderRows=materials.GroupBy(m=>m.shader==null?"<missing>":m.shader.name).Select(g=>new JObject{["shader"]=g.Key,["materials"]=g.Count(),["material_pass_count_sum"]=g.Sum(m=>m.passCount),["editor_supported"]=g.All(m=>m.shader!=null&&m.shader.isSupported),["transparent_materials"]=g.Count(m=>m.renderQueue>=3000),["instancing_enabled_materials"]=g.Count(m=>m.enableInstancing)}).OrderByDescending(x=>x.Value<int>("materials")).ToArray();
             var lods=objects.SelectMany(o=>o.GetComponents<LODGroup>()).Where(g=>g!=null).ToArray();
-            var lodRows=lods.Select(g=>new JObject{["path"]=ToolCatalog.HierarchyPath(g.gameObject),["enabled"]=g.enabled,["levels"]=new JArray(g.GetLODs().Select((l,i)=>new JObject{["index"]=i,["transition_height"]=l.screenRelativeTransitionHeight,["triangle_instances"]= (l.renderers??Array.Empty<Renderer>()).Where(r=>r!=null).Distinct().Sum(r=>Triangles(MeshOf(r)))}))}).ToArray();
+            var lodRows=lods.Select(g=>new JObject{["path"]=ToolCatalog.HierarchyPath(g.gameObject),["enabled"]=g.enabled,["levels"]=new JArray(g.GetLODs().Select((l,i)=>new JObject{["index"]=i,["transition_height"]=l.screenRelativeTransitionHeight,["triangle_instances"]= (l.renderers??Array.Empty<Renderer>()).Where(r=>r!=null).Distinct().Sum(RendererTriangles)}))}).ToArray();
             var lightmaps=new HashSet<Texture>();
             foreach(var l in LightmapSettings.lightmaps??Array.Empty<LightmapData>()){if(l==null)continue;foreach(var t in new[]{l.lightmapColor,l.lightmapDir,l.shadowMask})if(t!=null)lightmaps.Add(t);}
             var lightingRows=lightmaps.Select(t=>TextureRow(t,platform)).OrderByDescending(t=>t.Value<long>("editor_native_bytes")).ToArray();
             var lights=objects.SelectMany(o=>o.GetComponents<Light>()).Where(l=>l!=null&&(!activeOnly||l.enabled)).ToArray();
             var cameras=objects.SelectMany(o=>o.GetComponents<Camera>()).Where(c=>c!=null).ToArray();
-            long triangleInstances=renderers.Sum(r=>Triangles(MeshOf(r)));
+            long triangleInstances=renderers.Sum(RendererTriangles);
             var notes=new JArray();
             void Finding(string code,string severity,string msg)=>notes.Add(new JObject{["code"]=code,["severity"]=severity,["message"]=msg});
             if(platform=="android")
@@ -88,7 +90,7 @@ namespace TimingPlanet.ProjectBridge
             if(materials.Length>100)Finding("material_count_review","advisory","Review material reuse, batching and shader pass counts; no universal draw-call limit inferred.");
             if(lods.Any(g=>g.GetLODs().Length==0))Finding("empty_lod","warning","One or more LODGroups contain no levels.");
             var result=new JObject{
-                ["platform_review"]=platform,["kind"]=kind,["active_build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["evidence"]="editor_static_inventory",["scope"]=root==null?"active_scene":ToolCatalog.HierarchyPath(root),["objects"]=objects.Length,["renderers"]=renderers.Length,
+                ["platform_review"]=platform,["kind"]=kind,["active_build_target"]=EditorUserBuildSettings.activeBuildTarget.ToString(),["evidence"]="editor_static_inventory",["scope"]=root==null?"active_scene":ToolCatalog.HierarchyPath(root),["active_only"]=activeOnly,["objects"]=objects.Length,["renderers"]=renderers.Length,
                 ["triangle_instances_all_lods"]=triangleInstances,["unique_meshes"]=meshes.Length,["unique_materials"]=materials.Length,["unique_textures"]=textures.Count,["mesh_editor_native_bytes"]=meshRows.Sum(r=>r.Value<long>("editor_native_bytes")),["texture_editor_native_bytes"]=textureRows.Sum(r=>r.Value<long>("editor_native_bytes")),
                 ["top_meshes"]=new JArray(meshRows.Take(limit)),["top_textures"]=new JArray(textureRows.Take(limit)),["shaders"]=new JArray(shaderRows.Take(limit)),["lod_group_count"]=lods.Length,["lod_groups"]=new JArray(lodRows.Take(limit)),["lights"]=lights.Length,["non_baked_lights"]=lights.Count(l=>l.lightmapBakeType!=LightmapBakeType.Baked),["shadow_lights"]=lights.Count(l=>l.shadows!=LightShadows.None),
                 ["loaded_lightmap_textures"]=lightmaps.Count,["loaded_lightmap_editor_native_bytes"]=lightingRows.Sum(r=>r.Value<long>("editor_native_bytes")),["top_loaded_lightmaps"]=new JArray(lightingRows.Take(limit)),["lightmap_scope"]="Currently loaded LightmapSettings; not restricted to selected subtree",["occluder_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccluderStatic)!=0),["occludee_static_objects"]=objects.Count(o=>(GameObjectUtility.GetStaticEditorFlags(o)&StaticEditorFlags.OccludeeStatic)!=0),["occlusion_enabled_cameras"]=cameras.Count(c=>c.useOcclusionCulling),["occlusion_bake_verified"]=false,["findings"]=notes,["official_sdk_validation"]=false,["note"]="Unique native editor allocations by category; categories can overlap. Not GPU resident memory, compressed build size, actual draw calls, or device FPS. LOD counts include inactive levels; shader support is for current editor, not target."

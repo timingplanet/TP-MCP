@@ -141,3 +141,35 @@ Source/portable tests and packaging CI are distinct from live Unity 2022.3 and S
 ## Qualification and limitations
 
 CI checks source syntax, portable policies, packaging and integrity; Unity compilation, native prefab round trips, SDK interaction dispatch and real headset behavior require live qualification. Reverse dependency pages are saved AssetDatabase observations, not a transactional whole-project snapshot. Direct edits reject ambiguous prefab identities, including duplicate object names/component types and unverifiable serialized references; nested prefab source mutation is not implicit. Reference inspection is bounded and does not prove arbitrary runtime or string-based reference correctness. Optional Unity Edit Mode fixtures cover native prefab round trips, LODs, interaction argument mapping and confirmation; run them in a disposable saved project. Portable tests exercise plan identity, override paths and LOD range policy. VPM mutations and real multiplayer automation remain outside this release. Back up projects and close Unity before updating.
+
+
+# TP-MCP 1.0.15 — Performance and upload readiness
+
+## Prefab and asset reliability
+
+- Prefab hierarchy inspection safely handles objects without a LODGroup.
+- Direct asset mutations require saved scenes and clean target/relevant authored dependencies, rather than a globally clean Assets inventory. Only narrowly identified importer-generated shader/font outputs are exempted as dependencies; dirty target assets and importer settings still block. Unrelated dirty assets are not saved or modified.
+- Read-only collider audit inspects the saved prefab asset without loading editable contents or requiring writes or clean scenes; repair rechecks its mutation safeguards.
+- Explicit allow_instance_override enables scene-only LODGroup changes on prefab instances with Undo and prefab override recording. No source prefab save.
+- Prefab override actions accept exact target_path or target_global_id and source mismatch errors identify the actual source.
+- New reverse_scan_start/status/cancel actions scan saved reverse dependencies in bounded editor-thread slices and report progress, partial results, timeout and cancellation. Old paged reverse_dependencies remains available. Results are domain-local and scans stop on project changes.
+
+## Performance inventory
+
+- Inspect unique mesh/texture editor-native memory, vertex/triangle counts, target texture importer configuration, material/shader groups, transparency and instancing indicators.
+- Inspect LOD levels and their triangle instances, loaded lightmaps, non-baked and shadow-casting lights, static occlusion flags and camera settings.
+- Read-only Play Mode benchmark: bounded sampling interval, CPU and GPU frame timing when available, main/render thread timing, frame intervals, FPS estimate, draw and batch counters, percentile summaries and editor memory. Stop on changed scene/domain, pause or exit. Unsupported counters report unavailable.
+- Preserve previous performance.audit and performance.texture behaviors.
+
+## Upload readiness
+
+- Combined active-scene report with local preflight, PC/Android review findings, saved dependency source file inventory and installed SDK public API availability.
+- Inspect the byte size of an explicit existing project-local .vrcw/.vrca artifact. No SDK build, upload, platform switch, or scene mutation is performed.
+- Android advice distinguishes world guidance from avatar component/shader restrictions, and links to current VRChat documentation.
+- Source file totals are not compressed download estimates; editor memory and Play Mode timings are not headset results. Official SDK validation, bundle platform/scene provenance, actual compressed size estimates and headset testing remain separate requirements.
+
+## Qualification
+
+Portable tests cover dirty-scope policy and percentile calculations. Optional Unity Edit Mode fixtures cover absent LOD groups and unavailable timing summaries. Full Unity compilation and live workflow qualification are required before claiming native functionality is validated.
+
+References: Unity 2022.3 FrameTiming API (https://docs.unity3d.com/2022.3/Documentation/ScriptReference/FrameTiming.html), VRChat Android optimization (https://creators.vrchat.com/platforms/android/quest-content-optimization/), Android limitations (https://creators.vrchat.com/platforms/android/quest-content-limitations/) and public SDK API (https://creators.vrchat.com/sdk/public-sdk-api/).

@@ -3,10 +3,10 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.14'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.0.15'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
-files=list((pkg/'Editor').glob('*.cs')); assert len(files)==48  # 1.0.4: bounded operation receipt journal
+files=list((pkg/'Editor').glob('*.cs')); assert len(files)==51  # 1.0.4: bounded operation receipt journal
 # Strip strings, chars and comments before checking delimiters (not a C# parser).
 lex=re.compile(r'//[^\n]*|/\*.*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',re.S)
 for f in files:
@@ -570,3 +570,16 @@ for file,needles in {
     source=(pkg/'Editor'/file).read_text(encoding='utf-8')
     for needle in needles: assert needle in source,(file,needle)
 assert (pkg/'Tests/Editor/AssetWorkflowTests.cs').is_file()
+
+# 1.0.15 reliability and evidence separation.
+for file,needles in {
+    'PrefabWorkflow.cs':['TryGetComponent<LODGroup>','lodInfo','Actual outer source','AssetWorkflow.StableInspection()','mutation_preconditions_checked'],
+    'EditorOps.cs':['DirtyAssetScope','GeneratedDirty','TrueTypeFontImporter','RelevantDirtyBlocks'],
+    'AssetWorkflow.cs':['Clean(string path','DirtyAssetScope(path)','reverse_scan_'],
+    'LodWorkflow.cs':['allow_instance_override','source_prefab_unchanged'],
+    'DependencyScan.cs':['projectChanged','GetDependencies','Elapsed.TotalMilliseconds<8','results_retained','timed_out'],
+    'RuntimeBenchmark.cs':['FrameTimingManager.GetLatestTimings','frameStartTimestamp','ProfilerRecorder','SortedFiniteSamples','NearestRank','available','DisposeRecorders'],
+    'PerformanceInventory.cs':['loaded_lightmap_editor_native_bytes','occlusion_bake_verified','GetPlatformTextureSettings','triangle_instances_all_lods','source_asset_file_bytes','official_sdk_validation','existing_local_file_size'],
+}.items():
+    source=(pkg/'Editor'/file).read_text(encoding='utf-8')
+    for needle in needles: assert needle in source,(file,needle)

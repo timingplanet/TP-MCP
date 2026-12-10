@@ -14,6 +14,27 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void PrefabWithoutLodCanBeInspected()
+        {
+            string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");
+            Assert.IsFalse(string.IsNullOrEmpty(AssetDatabase.CreateFolder("Assets",folder.Substring(7))));
+            var scene=EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var root=new GameObject("Root");SceneManager.MoveGameObjectToScene(root,scene);
+                var saved=PrefabUtility.SaveAsPrefabAsset(root,folder+"/NoLod.prefab",out bool ok);
+                Assert.IsTrue(ok);Assert.IsNotNull(saved);
+                Assert.AreEqual(JTokenType.Null,PrefabWorkflow.Row(saved,saved)["lod_group"].Type);
+            }
+            finally{EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
+        }
+        [Test]
+        public void EmptyRuntimeTimingReportMarksCounterUnavailable()
+        {
+            var row=RuntimeBenchmark.Stats(Array.Empty<double>());
+            Assert.AreEqual(0,row.Value<int>("samples"));Assert.IsFalse(row.Value<bool>("available"));Assert.IsNull(row["p95"]);
+        }
+        [Test]
         public void PrefabSaveRetainsExistingLocalIdsAndObservedReferences()
         {
             string folder="Assets/TPMCP_Test_"+Guid.NewGuid().ToString("N");

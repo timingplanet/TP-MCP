@@ -95,6 +95,38 @@ namespace TimingPlanet.ProjectBridge.Tests
             Assert.AreEqual(expected,DeveloperWorkflowPolicy.AllowedOverridePath(path));
         }
 
+        [TestCase(true,false,false,true)]
+        [TestCase(false,true,false,true)]
+        [TestCase(false,false,false,false)]
+        [TestCase(true,false,true,false)]
+        [TestCase(false,true,true,false)]
+        public void ImporterOutputsOnlyExcludeGeneratedObjects(bool shader,bool font,bool settings,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.IsImporterGeneratedDirty(shader,font,settings));
+        [TestCase(true,true,true,true)]
+        [TestCase(true,false,false,true)]
+        [TestCase(false,true,false,true)]
+        [TestCase(false,true,true,false)]
+        [TestCase(false,false,false,false)]
+        [TestCase(false,false,true,false)]
+        public void ScopedDirtyGateBlocksOnlyTargetAndRelevantAuthoredDependencies(bool target,bool dependency,bool generated,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.RelevantDirtyBlocks(target,dependency,generated));
+        [Test]
+        public void FrameSamplesRejectNonFiniteAndNegativeValues()
+        {
+            var result=DeveloperWorkflowPolicy.SortedFiniteSamples(new[]{3.0,double.NaN,-1.0,0.0,double.PositiveInfinity,1.0});
+            CollectionAssert.AreEqual(new[]{0.0,1.0,3.0},result);
+        }
+        [TestCase(0.0,1.0)]
+        [TestCase(.5,2.0)]
+        [TestCase(.95,4.0)]
+        [TestCase(.99,4.0)]
+        [TestCase(1.0,4.0)]
+        public void FramePercentilesUseNearestRank(double q,double expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.NearestRank(new[]{1.0,2.0,3.0,4.0},q));
+        [Test]
+        public void EmptyTimingSamplesDoNotInventPercentiles()
+            =>Assert.Throws<System.ArgumentException>(()=>DeveloperWorkflowPolicy.NearestRank(new double[0],.95));
+
         [TestCase(true,"https://packages.unity.com",true)]
         [TestCase(false,"https://packages.unity.com",false)]
         [TestCase(true,"http://packages.unity.com",false)]

@@ -4,6 +4,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace TimingPlanet.ProjectBridge
 {
@@ -60,6 +61,13 @@ namespace TimingPlanet.ProjectBridge
             =>!importerSettings&&(shaderOutput||fontAtlas);
         internal static bool RelevantDirtyBlocks(bool target,bool dependency,bool generated)
             =>target||(dependency&&!generated);
+        internal static double[] SortedFiniteSamples(IEnumerable<double> values)
+            =>values.Where(x=>x>=0&&!double.IsNaN(x)&&!double.IsInfinity(x)).OrderBy(x=>x).ToArray();
+        internal static double NearestRank(double[] sorted,double fraction)
+        {
+            if(sorted==null||sorted.Length==0||double.IsNaN(fraction)||fraction<0||fraction>1)throw new ArgumentException("Invalid percentile input");
+            return sorted[Math.Max(0,(int)Math.Ceiling(fraction*sorted.Length)-1)];
+        }
         internal static bool IsOfficialRegistry(bool isDefault,string url)
         {
             return isDefault&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&uri.Scheme=="https"&&
