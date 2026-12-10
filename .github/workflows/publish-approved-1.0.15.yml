@@ -1,0 +1,167 @@
+name: Publish approved TP-MCP 1.0.15
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-approved-1.0.15.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tp-mcp-stable-draft
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'timingplanet/TP-MCP'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VALIDATION_RUN: "48447385186"
+      APPROVED_SHA256: "311fe51b969d00ba765c0e27f4bdf65fbf084eacb38f32c33ecc8e83b00b0556"
+      APPROVED_COMMIT: 60c04d5bd684449f930938e11e62210a61d52f91
+      ASSET: com.timingplanet.projectbridge-1.0.15.zip
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact successful source CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VALIDATION_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" > "$RUNNER_TEMP/tp-validation.json"
+          python - <<'PY'
+          import json, os, pathlib
+          run = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'tp-validation.json').read_text())
+          assert run['head_sha'] == 'd9790235b17d6001d0e68c93729fa419dbcf4562', 'Unexpected implementation workflow source'
+          assert run['event'] == 'push' and run['head_branch'] == 'main', 'Use a main push run'
+          assert run['status'] == 'completed' and run['conclusion'] == 'success', 'CI has not passed'
+          assert run['path'] == '.github/workflows/qualify-1.0.15.yml', 'Unexpected workflow'
+          assert run['repository']['full_name'].lower() == os.environ['GITHUB_REPOSITORY'].lower(), 'Unexpected repository'
+          PY
+          gh run download "$VALIDATION_RUN" --repo "$GITHUB_REPOSITORY" --name "tp-mcp-package-$APPROVED_COMMIT" --dir release-staging
+      - name: Verify candidate source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$APPROVED_COMMIT" HEAD -- com.timingplanet.projectbridge tools/verify_release_candidate.py tools/verify_published_listing.py docs/RELEASE-1.0.15.md
+      - name: Verify downloaded package and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/verify_release_candidate.py --expected-tag v1.0.15 --directory release-staging --output "$RUNNER_TEMP/tp-tag.txt"
+          [[ "$APPROVED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(sha256sum release-staging/com.timingplanet.projectbridge-1.0.15.zip | cut -d ' ' -f 1)" == "$APPROVED_SHA256" ]]
+      - name: Upload verified package to a new stable draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(cat "$RUNNER_TEMP/tp-tag.txt")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "Tag already exists; refusing to reuse it."
+            exit 1
+          else
+            code=$?
+            [[ "$code" == 2 ]] || exit "$code"
+          fi
+          # A draft may exist without a Git tag. Fail closed rather than create duplicates.
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.15") | .id')"
+          if [[ -n "$existing" ]]; then
+            echo "Stable release or draft already exists; refusing to create a duplicate."
+            exit 1
+          fi
+          # Do not edit or replace an existing release, even a draft.
+          draft_url="$(gh release create "$tag" "release-staging/com.timingplanet.projectbridge-${tag#v}.zip" release-staging/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$APPROVED_COMMIT" --title "TP-MCP ${tag#v}" \
+            --draft --notes-file docs/RELEASE-1.0.15.md)"
+          printf '%s\n' "$draft_url" > "$RUNNER_TEMP/draft-url.txt"
+          echo "Draft created; checking uploaded assets before approved publication." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify draft assets before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v1.0.15")' > "$RUNNER_TEMP/draft.json"
+            if [[ -s "$RUNNER_TEMP/draft.json" ]]; then break; fi
+            sleep 3
+          done
+          test -s "$RUNNER_TEMP/draft.json"
+          python - <<'PY'
+          import hashlib, json, os, pathlib
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])
+          r=json.loads((p/'draft.json').read_text())
+          assert r['draft'] is True and r['prerelease'] is False
+          assert r['tag_name']=='v1.0.15' and r['target_commitish']==os.environ['APPROVED_COMMIT']
+          files={f.name:f for f in pathlib.Path('release-staging').iterdir()}
+          assert len(r['assets'])==len(files)==2
+          assert {a['name'] for a in r['assets']}==set(files)
+          for a in r['assets']:
+              b=files[a['name']].read_bytes()
+              assert a['state']=='uploaded' and a['size']==len(b)
+              assert a['digest']=='sha256:'+hashlib.sha256(b).hexdigest()
+          (p/'release-id.txt').write_text(str(r['id']))
+          PY
+      - name: Publish approved stable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          id="$(cat "$RUNNER_TEMP/release-id.txt")"
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=true > "$RUNNER_TEMP/published.json"
+          python - <<'PY'
+          import json, os, pathlib
+          r=json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'published.json').read_text())
+          assert r['tag_name']=='v1.0.15' and r['draft'] is False and r['prerelease'] is False
+          PY
+          echo "Published TP-MCP 1.0.15; approved ZIP SHA-256 $APPROVED_SHA256" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify public package and prepare stable VCC listing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p published-release listing-staging
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.0.15" > published-release/release.json
+          gh release download v1.0.15 --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir published-release
+          [[ "$(sha256sum "published-release/$ASSET" | cut -d ' ' -f 1)" == "$APPROVED_SHA256" ]]
+          test -f docs/index.json
+          python tools/verify_published_listing.py --archive "published-release/$ASSET" --metadata published-release/release.json --tag v1.0.15 --channel stable --previous-listing docs/index.json --author-email "$(cat docs/vpm-author-email.txt)" --output listing-staging/index.proposed.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-vcc-listing-proposal
+          path: listing-staging/index.proposed.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Update stable listing and source manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/main | cut -f1)"
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path('docs/index.json')
+          old=json.loads(p.read_text(encoding='utf-8'))
+          new=json.loads(pathlib.Path('listing-staging/index.proposed.json').read_text(encoding='utf-8'))
+          key='com.timingplanet.projectbridge'
+          before=old['packages'][key]['versions']
+          after=new['packages'][key]['versions']
+          assert set(after)==set(before)|{'1.0.15'}
+          assert all(after[v]==row for v,row in before.items())
+          assert after['1.0.15']['zipSHA256']=='311fe51b969d00ba765c0e27f4bdf65fbf084eacb38f32c33ecc8e83b00b0556'
+          p.write_bytes(pathlib.Path('listing-staging/index.proposed.json').read_bytes())
+          manifest=pathlib.Path('SHA256SUMS')
+          rows={p:h for h,p in [l.split('  ',1) for l in manifest.read_text(encoding='utf-8').splitlines() if l]}
+          for name in ['docs/index.json','.github/workflows/publish-approved-1.0.15.yml']:
+              rows[name]=hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
+          manifest.write_text(''.join(f'{h}  {p}\n' for p,h in sorted(rows.items())),encoding='utf-8')
+          assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in rows.items())
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add docs/index.json SHA256SUMS
+          git commit -m 'List verified TP-MCP 1.0.15 release in stable VCC repository'
+          git push origin HEAD:main
