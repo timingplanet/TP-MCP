@@ -49,7 +49,7 @@ namespace TimingPlanet.ProjectBridge
             bool target=job.Value<bool>("target_playing");
             bool stable=EditorApplication.isPlaying==EditorApplication.isPlayingOrWillChangePlaymode;
             if(stable&&EditorApplication.isPlaying==target){Finish("completed","Observed requested mode");return;}
-            if(DateTime.TryParse(job.Value<string>("requested_utc"),out var start)&&(DateTime.UtcNow-start.ToUniversalTime()).TotalSeconds>60){Finish("timed_out","Requested mode not observed; inspect Unity Console before retrying");return;}
+            if(DeveloperWorkflowPolicy.TryUtcTimestamp(job.Value<string>("requested_utc"),out var start)&&(DateTime.UtcNow-start.ToUniversalTime()).TotalSeconds>60){Finish("timed_out","Requested mode not observed; inspect Unity Console before retrying");return;}
             if(job.Value<string>("state")!="queued")return;
             if(!stable||EditorApplication.isCompiling||EditorApplication.isUpdating)return;
             try

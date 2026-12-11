@@ -745,3 +745,10 @@ policy8=(pkg/'Editor'/'DeveloperWorkflowPolicy.cs').read_text(encoding='utf-8')
 assert 'DateTimeStyles.RoundtripKind' in policy8 and 'outputs_observed_unchanged' in policy8
 runner8=(pkg/'Editor'/'TestRunnerOps.cs').read_text(encoding='utf-8').split('if(action=="acknowledge")',1)[1].split('if(action!="run")',1)[0]
 assert 'AdvancedCode.Available' not in runner8 and 'BridgeServer.AllowWrites' in runner8
+
+# Follow-up audit: bound unstable evidence and finish timestamp migration.
+assert "VolumeObservationCeiling=600" in lighting and "if(ready&&volumeFirstReadyAt<0)" in lighting
+assert "expired,ceilingExpired)" in lighting and "ceilingExpired?\"output_unverified\"" in policy8
+for timestamp_file in ["DeveloperPackages.cs","RuntimeOps.cs"]:
+    timestamp_source=(pkg/"Editor"/timestamp_file).read_text(encoding="utf-8")
+    assert "DeveloperWorkflowPolicy.TryUtcTimestamp(" in timestamp_source and "DateTime.TryParse(" not in timestamp_source

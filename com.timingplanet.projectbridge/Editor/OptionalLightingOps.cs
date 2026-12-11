@@ -41,8 +41,8 @@ namespace TimingPlanet.ProjectBridge
         // Unknown receipts prevent replay but do not freeze unrelated scene editing.
         static bool VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeObserving;
         static JObject lastVolumeObservation;
-        static double volumeStableSince,volumeNextPoll;
-        const double VolumeObservationTimeout=120;
+        static double volumeStableSince,volumeNextPoll,volumeFirstReadyAt=-1;
+        const double VolumeObservationTimeout=120,VolumeObservationCeiling=600;
         static void SaveVolume(){string data=volumeJob.ToString(Newtonsoft.Json.Formatting.None);SessionState.SetString(VolumeKey,data);EditorPrefs.SetString(VolumeDurableKey,data);}
         static void FinishVolume(string state,string note){volumeJob["state"]=state;volumeJob["note"]=note;volumeJob["state_utc"]=DateTime.UtcNow.ToString("o");SaveVolume();}
         static EventInfo finishEvent;
@@ -705,10 +705,14 @@ namespace TimingPlanet.ProjectBridge
                 // Ready outputs take precedence over the timeout: a long editor import
                 // may have prevented all observations until this poll.
                 bool ready=VolumeOutputsReady(snapshot,shadows,targets.Length);
+                // Start the ceiling only on the first valid observation, not vendor
+                // return; a long import before that sample cannot consume its settle window.
+                if(ready&&volumeFirstReadyAt<0)volumeFirstReadyAt=now;
+                bool ceilingExpired=volumeFirstReadyAt>=0&&now-volumeFirstReadyAt>=VolumeObservationCeiling;
                 if(!ready){lastVolumeObservation=null;}
                 else if(!JToken.DeepEquals(lastVolumeObservation,evidence)){lastVolumeObservation=evidence;volumeStableSince=now;}
                 bool expired=ScriptImports.Expired(volumeJob.Value<string>("vendor_returned_utc"),DateTime.UtcNow,VolumeObservationTimeout);
-                string next=DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,ready?now-volumeStableSince:0,expired);
+                string next=DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,ready?now-volumeStableSince:0,expired,ceilingExpired);
                 if(next=="observing_outputs")return;
                 volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
                 if(next=="outputs_observed")
@@ -716,7 +720,7 @@ namespace TimingPlanet.ProjectBridge
                 else if(next=="outputs_observed_unchanged")
                     FinishVolume(next,"Persistent outputs remain valid and stable but unchanged. New output generation or vendor completion is not established; no acknowledgement required.");
                 else
-                    FinishVolume(next,"No adequate persistent output observation within polling window. Inspect assets; acknowledge through API before another direct bake. No replay.");
+                    FinishVolume(next,ceilingExpired?"Output evidence did not settle within the observation ceiling. Inspect assets; acknowledge through API before another direct bake. No replay.":"No adequate persistent output observation within polling window. Inspect assets; acknowledge through API before another direct bake. No replay.");
             }
             catch(Exception e)
             {
@@ -788,7 +792,7 @@ namespace TimingPlanet.ProjectBridge
                 volumeJob["dispatch_utc"]=DateTime.UtcNow.ToString("o");FinishVolume("dispatching","Vendor call entering; do not replay.");
                 method.Invoke(null,new[]{argument});
                 volumeJob["vendor_returned_utc"]=DateTime.UtcNow.ToString("o");
-                lastVolumeObservation=null;volumeStableSince=0;volumeNextPoll=0;
+                lastVolumeObservation=null;volumeStableSince=0;volumeNextPoll=0;volumeFirstReadyAt=-1;
                 FinishVolume("observing_outputs","Vendor returned void; polling actual persistent output references. No success inferred from return alone.");
             }
             catch(Exception e)

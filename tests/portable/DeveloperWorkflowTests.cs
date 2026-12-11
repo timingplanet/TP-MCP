@@ -20,6 +20,15 @@ namespace TimingPlanet.ProjectBridge.Tests
         {
             Assert.AreEqual(expected,DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,stable,expired));
         }
+        [TestCase(true,true,false,0,true,true,"output_unverified")]
+        [TestCase(true,false,false,14.99,true,true,"output_unverified")]
+        [TestCase(true,true,false,3,true,true,"outputs_observed")]
+        [TestCase(true,false,false,15,true,true,"outputs_observed_unchanged")]
+        [TestCase(true,true,false,0,true,false,"observing_outputs")]
+        public void VolumeObservationCeilingBoundsUnstableEvidence(bool ready,bool changed,bool shadows,double stable,bool expired,bool ceilingExpired,string expected)
+        {
+            Assert.AreEqual(expected,DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,stable,expired,ceilingExpired));
+        }
         [TestCase("th-TH")]
         [TestCase("ar-SA")]
         [TestCase("en-US")]

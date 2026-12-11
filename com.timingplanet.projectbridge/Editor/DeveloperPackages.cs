@@ -175,7 +175,7 @@ namespace TimingPlanet.ProjectBridge
                     if(ScriptImports.Expired(Job.Value<string>("accepted_utc"),DateTime.UtcNow,60)){Finish("canceled_before_dispatch","Package plan expired before dispatch");return;}
                     if(EditorApplication.isCompiling||EditorApplication.isUpdating)return;
                     Permit(true);if(Job.Value<string>("snapshot")!=Snapshot())throw new InvalidOperationException("Package graph changed before dispatch");
-                    if(!DateTime.TryParse(Job.Value<string>("accepted_utc"),out var accepted)||(DateTime.UtcNow-accepted.ToUniversalTime()).TotalSeconds<1)return;
+                    if(!DeveloperWorkflowPolicy.TryUtcTimestamp(Job.Value<string>("accepted_utc"),out var accepted)||(DateTime.UtcNow-accepted.ToUniversalTime()).TotalSeconds<1)return;
                     var name=Job.Value<string>("package");if(Protected(name))throw new InvalidOperationException("Protected package");
                     if(Job.Value<string>("operation")=="remove")ValidateRemove(name);
                     // Local recovery copies; never include manifest contents or credentials in RPC output.

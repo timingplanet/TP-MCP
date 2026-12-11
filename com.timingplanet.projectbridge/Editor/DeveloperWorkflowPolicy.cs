@@ -18,11 +18,11 @@ namespace TimingPlanet.ProjectBridge
             DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out result);
         // Evidence, not vendor completion. Missing outputs may time out, but an
         // available observation must get its full settling window even after a long import.
-        internal static string VolumeObservationDecision(bool ready,bool changed,bool shadows,double stableSeconds,bool expired)
+        internal static string VolumeObservationDecision(bool ready,bool changed,bool shadows,double stableSeconds,bool expired,bool ceilingExpired=false)
         {
             if(!ready)return expired?"output_unverified":"observing_outputs";
             double settle=changed||shadows?3:15;
-            if(stableSeconds<settle)return "observing_outputs";
+            if(stableSeconds<settle)return ceilingExpired?"output_unverified":"observing_outputs";
             return changed?"outputs_observed":"outputs_observed_unchanged";
         }
         // Required argument presence, shared by discovery, direct calls and batch preflight.
