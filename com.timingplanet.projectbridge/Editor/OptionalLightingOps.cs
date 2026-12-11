@@ -527,7 +527,7 @@ namespace TimingPlanet.ProjectBridge
         }
         // Exact public editor API; no arbitrary caller-controlled reflection.
         // Restrict direct output mutations to the version targeted for native QA.
-        static MethodInfo VolumeMethod(bool shadows)
+        internal static MethodInfo VolumeMethod(bool shadows)
         {
             if(PackageVersion(VolumePackage)!="3.0.1")return null;
             try

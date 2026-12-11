@@ -14,6 +14,21 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void InstalledLightVolumesOutputApisResolveWithoutInvocation()
+        {
+            var package=UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name=="red.sim.lightvolumes");
+            if(package==null||package.version!="3.0.1")Assert.Ignore("Requires Light Volumes 3.0.1");
+            foreach(bool shadows in new[]{false,true})
+            {
+                var method=OptionalLightingOps.VolumeMethod(shadows);
+                Assert.IsNotNull(method,shadows?"Shadow API":"Atlas API");
+                Assert.IsTrue(method.IsPublic&&method.IsStatic);
+                Assert.AreEqual(typeof(void),method.ReturnType);
+                Assert.AreEqual(1,method.GetParameters().Length);
+                Assert.AreEqual(shadows?"BakeShadowMaps":"GenerateAtlas",method.Name);
+            }
+        }
+        [Test]
         public void InstalledUdonSdkSelectsNonGenericProgramVariableGetter()
         {
             var type=VrchatTools.FindType("VRC.Udon.UdonBehaviour");

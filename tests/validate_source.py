@@ -724,3 +724,5 @@ for name,guards in {
     source=(pkg/'Editor'/name).read_text(encoding='utf-8')
     for guard in guards: assert guard in source,(name,guard)
 assert 'PrefabWorkflow.AuthoredProBuilderPaths(saved)' in fixture
+
+assert "InstalledLightVolumesOutputApisResolveWithoutInvocation" in fixture
