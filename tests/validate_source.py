@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.6'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.7'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -733,3 +733,5 @@ assert 'case "bakery_status":return a.Value<bool?>("acknowledge")==true?Acknowle
 assert 'VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeObserving' in lighting
 for recovery_file in ['DeveloperPackages.cs','TestRunnerOps.cs']:
     assert 'EditorUtility.DisplayDialog' not in (pkg/'Editor'/recovery_file).read_text(encoding='utf-8')
+
+assert "VolumeOutputEvidenceRequiresPersistentIdentifiedTextures" in fixture

@@ -14,6 +14,20 @@ namespace TimingPlanet.ProjectBridge.Tests
     public class AssetWorkflowTests
     {
         [Test]
+        public void VolumeOutputEvidenceRequiresPersistentIdentifiedTextures()
+        {
+            var tex=new JObject{["persistent"]=true,["identity_observed"]=true,["width"]=5,["height"]=5,["path"]="Assets/Fixture.asset"};
+            var atlas=new JObject{["atlas_base"]=tex.DeepClone(),["atlas"]=tex.DeepClone()};
+            Assert.IsTrue(OptionalLightingOps.VolumeOutputsReady(atlas,false,1));
+            atlas["atlas"]["identity_observed"]=false;
+            Assert.IsFalse(OptionalLightingOps.VolumeOutputsReady(atlas,false,1));
+            var shadow=new JObject{["target_textures"]=new JObject{["1"]=tex.DeepClone()}};
+            Assert.IsTrue(OptionalLightingOps.VolumeOutputsReady(shadow,true,1));
+            Assert.IsFalse(OptionalLightingOps.VolumeOutputsReady(shadow,true,2));
+            shadow["target_textures"]["1"]["persistent"]=false;
+            Assert.IsFalse(OptionalLightingOps.VolumeOutputsReady(shadow,true,1));
+        }
+        [Test]
         public void InstalledLightVolumesOutputApisResolveWithoutInvocation()
         {
             var package=UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name=="red.sim.lightvolumes");

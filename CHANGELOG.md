@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.7
+
+**Unpublished qualification candidate.** Remove mandatory human review dialogs from remote package/test recovery and normal direct Light Volumes output workflows. Observe persistent outputs automatically; support non-modal exact-job acknowledgement for uncertain lighting jobs. Retain permissions, input checks and no-replay semantics. See [beta.7 notes](docs/RELEASE-1.1.0-beta.7.md).
+
 ## 1.1.0-beta.6
 
 **Unpublished qualification candidate.** Enable guarded direct Light Volumes atlas and shadow dispatch for 3.0.1, with a durable local completion-review lock. Retain beta.5 prefab, bake and callback fixes. Remove obsolete development handoff notes from the current tree. Native verification required. See [beta.6 notes](docs/RELEASE-1.1.0-beta.6.md).
