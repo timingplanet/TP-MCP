@@ -1,6 +1,6 @@
 # Read-only local release gate. No project writes, credentials, bakes, or package changes.
 # Windows PowerShell 5.1+; run against the exact package under qualification.
-param([string]$ExpectedVersion = "1.1.0-beta.8", [int]$ExpectedBuiltIns = 43)
+param([string]$ExpectedVersion = "1.1.0", [int]$ExpectedBuiltIns = 43)
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
     $ExpectedVersion = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../com.timingplanet.projectbridge/package.json') | ConvertFrom-Json).version

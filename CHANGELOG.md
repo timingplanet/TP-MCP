@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+Stable release candidate promoted from native-qualified beta.8 without functional changes. Expanded world and avatar authoring, responsive recoverable editor workflows, safer prefab and Udon editing, and autonomous Light Volumes output observation. See [1.1.0 release notes](docs/RELEASE-1.1.0.md) for validation scope and remaining limitations.
+
 ## 1.1.0-beta.8
 
 **Unpublished qualification candidate.** Fix Light Volumes settle/timeout ordering and background observation, report unchanged valid outputs without a recovery click, decouple terminal Bakery receipts from Light Volumes, and remove trusted C# permission from test receipt acknowledgement. Parse relevant timestamps using invariant culture. Retire obsolete one-off workflows and update release documentation. See [beta.8 notes](docs/RELEASE-1.1.0-beta.8.md).

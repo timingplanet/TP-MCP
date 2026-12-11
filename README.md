@@ -32,7 +32,7 @@ Requires Unity 2022.3 LTS. Install the VRChat SDK for VRChat-specific features.
 
 ## Project status
 
-[TP-MCP 1.0.16](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.16) is the current published stable version. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) and [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remain separate; see the installation guide. The next 1.1.0 release is in qualification. Beta.7 cumulative native action coverage reached 331/333 passing with no confirmed failures; beta.8 includes source-audit corrections requiring targeted native verification. Unity 2022 bake cancellation can remain indeterminate, and VRChat artifact-size qualification requires a genuine locally built artifact.
+[TP-MCP 1.0.16](https://github.com/timingplanet/TP-MCP/releases/tag/v1.0.16) is the current published stable version. The [stable VCC repository](https://timingplanet.github.io/TP-MCP/index.json) and [preview repository](https://timingplanet.github.io/TP-MCP/preview/index.json) remain separate; see the installation guide. The 1.1.0 release candidate is prepared from the native-qualified beta.8 implementation. Cumulative native action coverage is 331/333 passing with no confirmed failures, one partial and one environment-blocked action. Final version/package smoke and maintainer publication approval remain pending. Unity 2022 bake cancellation can remain indeterminate, and VRChat artifact-size qualification requires a genuine locally built artifact.
 
 Some integrations have limitations; see the [lighting guide](docs/LIGHTING.md) and [technical documentation](docs/TECHNICAL.md).
 
