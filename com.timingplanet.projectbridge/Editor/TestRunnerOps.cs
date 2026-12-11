@@ -91,11 +91,15 @@ namespace TimingPlanet.ProjectBridge
             if(a.Value<bool?>("confirm")!=true)throw new ArgumentException("Confirm selected project tests");
             if(!(a["test_names"] is JArray names)||names.Count<1||names.Count>32||names.Any(n=>n.Type!=JTokenType.String||string.IsNullOrWhiteSpace(n.Value<string>())||n.Value<string>().Length>512)||names.Values<string>().Distinct(StringComparer.Ordinal).Count()!=names.Count)throw new ArgumentException("Provide 1–32 unique exact full test names");
             Require("TestRunnerApi");Require("Filter");Require("ExecutionSettings");Require("ICallbacks");
+            // Retire the preceding callback before a new job becomes visible. Even if
+            // Unity's unregister fails, an old proxy must never act on the new job.
+            Cleanup();
             job=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["domain"]=BridgeServer.Domain,["state"]="queued",["requested_utc"]=Stamp(),["test_names"]=names.DeepClone()};
             Save();EditorWake.RequestDeferred();return View();
         }
         static void Cleanup()
         {
+            if(callback is TestCallbackProxy proxy)proxy.Callback=null;
             if(api!=null&&callback!=null&&callbackType!=null)
                 try{api.GetType().GetMethods().Single(m=>m.Name=="UnregisterCallbacks"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==1).MakeGenericMethod(callbackType).Invoke(api,new[]{callback});}catch(Exception e){Debug.LogWarning("TP-MCP test callback cleanup: "+e.GetBaseException().Message);}
             if(api!=null)UnityEngine.Object.DestroyImmediate(api);api=null;callback=null;callbackType=null;
@@ -144,7 +148,8 @@ namespace TimingPlanet.ProjectBridge
                 api=ScriptableObject.CreateInstance(apiType);
                 var create=typeof(DispatchProxy).GetMethods(BindingFlags.Public|BindingFlags.Static).Single(m=>m.Name=="Create"&&m.IsGenericMethodDefinition&&m.GetGenericArguments().Length==2&&m.GetParameters().Length==0);
                 callback=create.MakeGenericMethod(callbackType,typeof(TestCallbackProxy)).Invoke(null,null);
-                ((TestCallbackProxy)callback).Callback=OnCallback;
+                string callbackJobId=Job.Value<string>("job_id");
+                ((TestCallbackProxy)callback).Callback=(eventName,result)=>{if(Job.Value<string>("job_id")==callbackJobId)OnCallback(eventName,result);};
                 var register=apiType.GetMethods().Single(m=>m.Name=="RegisterCallbacks"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==2);
                 var execute=apiType.GetMethod("Execute",new[]{settingsType})??throw new InvalidOperationException("TestRunnerApi.Execute unavailable");
                 register.MakeGenericMethod(callbackType).Invoke(api,new object[]{callback,0});

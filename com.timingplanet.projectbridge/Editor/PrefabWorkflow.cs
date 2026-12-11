@@ -67,6 +67,10 @@ namespace TimingPlanet.ProjectBridge
         // Check observable serialized component object references, not arbitrary script state.
         // Structural links are covered separately by identity verification; preview scene handles
         // and Unity prefab bookkeeping are not comparable to persisted asset objects.
+        internal static HashSet<string> AuthoredProBuilderPaths(GameObject root)
+        {
+            return new HashSet<string>(root.GetComponentsInChildren<Transform>(true).Where(t=>ProBuilderOps.HasAuthoredMesh(t.gameObject)).Select(t=>Relative(root,t.gameObject)),StringComparer.Ordinal);
+        }
         internal static Dictionary<string,string> ReferenceSnapshot(GameObject root,ISet<string> probuilderPaths=null)
         {
             var map=new Dictionary<string,string>(StringComparer.Ordinal);int visited=0;
@@ -384,6 +388,10 @@ namespace TimingPlanet.ProjectBridge
                 foreach(string selectedPath in probuilderPaths){var target=Resolve(source,selectedPath);if(ColliderSkip(source,target,out _,out var geo)!=null||geo==null)throw new ArgumentException("Explicit collision mesh requires eligible ProBuilder target: "+selectedPath);}
                 if(probuilderPaths.Count>0)foreach(var t in source.GetComponentsInChildren<Transform>(true))if(ProBuilderOps.HasAuthoredMesh(t.gameObject))probuilderPaths.Add(Relative(source,t.gameObject));
             }
+            // Ordinary prefab edits do not change authored mesh topology. Use the same
+            // narrowly scoped generated-render-mesh policy as collision repair, with
+            // exact authored geometry fingerprints checked through every load/save.
+            if(!collider)probuilderPaths=AuthoredProBuilderPaths(source);
             var originalReferences=ReferenceSnapshot(source,probuilderPaths);
             string revision=identity.Value<string>("revision");
             var root=PrefabUtility.LoadPrefabContents(path);
@@ -392,7 +400,7 @@ namespace TimingPlanet.ProjectBridge
                 if(!SameReferences(originalReferences,ReferenceSnapshot(root,probuilderPaths)))throw new InvalidOperationException("Loaded prefab references differ from the source; no save attempted");
                 string token=Plan(a,revision,collider?"collider":"edit");
                 if(!preview&&!collider&&a.Value<string>("plan_token")!=token)throw new ArgumentException("Reviewed edit plan_token required");
-                var changes=Edit(root,a,collider);CheckNames(root);var expectedReferences=ReferenceSnapshot(root,probuilderPaths);identity["changes"]=changes;identity["plan_token"]=token;identity["reference_count_checked"]=expectedReferences.Count;
+                var changes=Edit(root,a,collider);CheckNames(root);var expectedReferences=ReferenceSnapshot(root,probuilderPaths);if(originalReferences.Where(p=>p.Key.StartsWith("probuilder_geometry|",StringComparison.Ordinal)).Any(p=>!expectedReferences.TryGetValue(p.Key,out string observed)||observed!=p.Value))throw new InvalidOperationException("Authored ProBuilder geometry changed during edit; no save attempted");identity["changes"]=changes;identity["plan_token"]=token;identity["reference_count_checked"]=expectedReferences.Count;
                 if(preview){identity["saved"]=false;return identity;}
                 if(AssetWorkflow.Revision(path)!=revision)throw new InvalidOperationException("Asset changed during edit; no save attempted");
                 string backup=AssetWorkflow.Backup(path);identity["backup_directory"]=backup;

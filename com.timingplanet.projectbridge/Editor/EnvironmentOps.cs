@@ -15,33 +15,73 @@ namespace TimingPlanet.ProjectBridge
         const string BakeKey="TimingPlanet.ProjectBridge.BakeJob";
         static JObject bake;
         static DateTime idleSince=DateTime.MinValue;
+        static bool cancellationEventAvailable;
         static EnvironmentOps()
         {
             try{bake=JObject.Parse(SessionState.GetString(BakeKey,"{}"));}catch{bake=new JObject();}
             if(ActiveJob){bake["state"]="interrupted";bake["note"]="Domain reloaded before outcome could be verified; inspect Unity Lighting window.";Persist();}
             Lightmapping.bakeStarted+=OnBakeStarted;Lightmapping.bakeCompleted+=OnBakeCompleted;EditorApplication.update+=TrackBake;
+            // Unity 2022 has no documented public cancellation event; later editors may.
+            // Probe only the exact public Action event; never use internal editor APIs.
+            try
+            {
+                var evt=typeof(Lightmapping).GetEvent("bakeCancelled",System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static);
+                if(evt!=null&&evt.EventHandlerType==typeof(Action)){evt.AddEventHandler(null,(Action)OnBakeCancelled);cancellationEventAvailable=true;}
+            }
+            catch(Exception){cancellationEventAvailable=false;}
         }
         internal static bool NativeBakePending=>ActiveJob;
         static bool ActiveJob=>new[]{"queued","running","cancel_requested"}.Contains(bake.Value<string>("state"));
         static string LightingPath()=>AssetDatabase.GetAssetPath(Lightmapping.lightingDataAsset)??"";
         static void Persist()=>SessionState.SetString(BakeKey,bake.ToString(Newtonsoft.Json.Formatting.None));
+        static JToken OutputIdentity(UnityEngine.Object obj)
+        {
+            if(obj==null)return JValue.CreateNull();
+            string path=AssetDatabase.GetAssetPath(obj);
+            bool known=AssetDatabase.TryGetGUIDAndLocalFileIdentifier(obj,out string guid,out long local);
+            return new JObject{["path"]=path,["guid"]=known?guid:null,["local_file_id_exact"]=known?DeveloperWorkflowPolicy.ExactFileId(local):null};
+        }
+        static JObject OutputSnapshot()
+        {
+            // Identity observations, not a content hash or proof that assets were untouched.
+            var maps=LightmapSettings.lightmaps??Array.Empty<LightmapData>();
+            return new JObject{["scene"]=SceneManager.GetActiveScene().path,["lighting_data"]=OutputIdentity(Lightmapping.lightingDataAsset),
+                ["lightmap_count"]=maps.Length,["lightmaps"]=new JArray(maps.Take(256).Select(m=>new JObject{["color"]=OutputIdentity(m?.lightmapColor),["direction"]=OutputIdentity(m?.lightmapDir),["shadow_mask"]=OutputIdentity(m?.shadowMask)})),
+                ["truncated"]=maps.Length>256,["scene_dirty"]=SceneManager.GetActiveScene().isDirty};
+        }
+        static JObject SafeOutputSnapshot()
+        {
+            try{return OutputSnapshot();}catch(Exception e){return new JObject{["error"]=e.GetBaseException().Message};}
+        }
         static void Finish(string state)
         {
             bake["state"]=state;bake["finished_utc"]=DateTime.UtcNow.ToString("o");
-            if(SceneManager.GetActiveScene().path==bake.Value<string>("scene")){bake["lighting_data_after"]=LightingPath();bake["lighting_guid_after"]=AssetDatabase.AssetPathToGUID(LightingPath());bake["lightmap_count_after"]=LightmapSettings.lightmaps?.Length??0;bake["scene_dirty_after"]=SceneManager.GetActiveScene().isDirty;}
+            if(SceneManager.GetActiveScene().path==bake.Value<string>("scene")){bake["lighting_data_after"]=LightingPath();bake["lighting_guid_after"]=AssetDatabase.AssetPathToGUID(LightingPath());bake["lightmap_count_after"]=LightmapSettings.lightmaps?.Length??0;bake["scene_dirty_after"]=SceneManager.GetActiveScene().isDirty;bake["outputs_after"]=SafeOutputSnapshot();}
             bake["note"]="Unity may create or modify baked assets even on cancellation. A completion event alone does not prove usable lightmaps.";Persist();
         }
         static void OnBakeStarted(){if(ActiveJob&&bake.Value<string>("state")!="cancel_requested"){bake["state"]="running";bake["started_utc"]=DateTime.UtcNow.ToString("o");Persist();}}
-        static void OnBakeCompleted(){if(ActiveJob)Finish(bake.Value<string>("state")=="cancel_requested"?"cancelled_or_completed":"completion_event_observed");}
+        static void OnBakeCompleted()
+        {
+            if(!ActiveJob)return;
+            bake["completion_event_observed"]=true;
+            if(bake.Value<string>("state")=="cancel_requested"){Persist();return;}
+            Finish("completion_event_observed");
+        }
+        static void OnBakeCancelled()
+        {
+            if(!ActiveJob)return;
+            bake["cancellation_event_observed"]=true;Persist();
+        }
         static void TrackBake()
         {
             if(!ActiveJob)return;
             if(Lightmapping.isRunning){idleSince=DateTime.MinValue;if(bake.Value<string>("state")=="queued")OnBakeStarted();return;}
             if(bake.Value<string>("state")=="queued"&&DateTime.TryParse(bake.Value<string>("requested_utc"),null,System.Globalization.DateTimeStyles.RoundtripKind,out var requested)&&DateTime.UtcNow-requested.ToUniversalTime()<TimeSpan.FromSeconds(10))return;
             if(idleSince==DateTime.MinValue){idleSince=DateTime.UtcNow;return;}if(DateTime.UtcNow-idleSince<TimeSpan.FromSeconds(1))return;
-            Finish(bake.Value<string>("state")=="cancel_requested"?"cancelled_or_completed":"idle_without_completion_event");
+            Finish(bake.Value<bool?>("cancellation_event_observed")==true?"cancellation_event_observed":
+                bake.Value<string>("state")=="cancel_requested"?"cancel_outcome_unknown":"idle_without_completion_event");
         }
-        static JObject BakeStatus(){TrackBake();var result=Snapshot();result["job"]=bake.DeepClone();result["progress"]=Lightmapping.isRunning?(JToken)new JValue(Lightmapping.buildProgress):JValue.CreateNull();return result;}
+        static JObject BakeStatus(){TrackBake();var result=Snapshot();result["job"]=bake.DeepClone();result["cancellation_event_available"]=cancellationEventAvailable;result["progress"]=Lightmapping.isRunning?(JToken)new JValue(Lightmapping.buildProgress):JValue.CreateNull();return result;}
         static float Value(JObject a,string key,float fallback,float min,float max){if(a[key]==null)return fallback;float value=EditorOps.Number(a[key]);if(value<min||value>max)throw new ArgumentException(key+" out of range");return value;}
         static T Choice<T>(JObject a,string key,T fallback) where T:struct{if(a[key]==null)return fallback;string value=ToolCatalog.Required(a,key);if(!Enum.GetNames(typeof(T)).Contains(value))throw new ArgumentException("Invalid "+key+": "+value);return (T)Enum.Parse(typeof(T),value);}
         static Color Tint(JObject a,string key,Color fallback)=>a[key]==null?fallback:EditorOps.ColorValue(a[key]);
@@ -50,7 +90,7 @@ namespace TimingPlanet.ProjectBridge
         internal static JObject Run(string action,JObject a)
         {
             if(action=="inspect")return Snapshot();if(action=="bake_status")return BakeStatus();Check(a);
-            if(action=="cancel_bake"){if(!Lightmapping.isRunning)return new JObject{["cancel_requested"]=false,["note"]="No running bake"};if(!ActiveJob||bake.Value<string>("scene")!=SceneManager.GetActiveScene().path)throw new InvalidOperationException("Only a tracked TP-MCP bake can be cancelled; use Unity Lighting window for other bakes");bake["state"]="cancel_requested";Persist();Lightmapping.Cancel();return BakeStatus();}
+            if(action=="cancel_bake"){if(!Lightmapping.isRunning)return new JObject{["cancel_requested"]=false,["note"]="No running bake"};if(!ActiveJob||bake.Value<string>("scene")!=SceneManager.GetActiveScene().path)throw new InvalidOperationException("Only a tracked TP-MCP bake can be cancelled; use Unity Lighting window for other bakes");bake["state"]="cancel_requested";bake["cancel_requested_utc"]=DateTime.UtcNow.ToString("o");bake["outputs_at_cancel"]=SafeOutputSnapshot();Persist();Lightmapping.Cancel();return BakeStatus();}
             if(Lightmapping.isRunning)throw new InvalidOperationException("A lighting bake is already running");
             if(action=="start_bake"){
                 var scenes=ToolCatalog.EditorScenes();var active=SceneManager.GetActiveScene();
@@ -68,7 +108,7 @@ namespace TimingPlanet.ProjectBridge
                 string outputFolder=System.IO.Path.ChangeExtension(SceneManager.GetActiveScene().path,null);
                 if((!string.IsNullOrEmpty(LightingPath())||(LightmapSettings.lightmaps?.Length??0)>0||(AssetDatabase.IsValidFolder(outputFolder)&&AssetDatabase.FindAssets("",new[]{outputFolder}).Length>0))&&a.Value<bool?>("allow_existing_lighting")!=true)throw new InvalidOperationException("Existing lighting data or scene output folder may be overwritten; use a disposable scene or back it up and explicitly set allow_existing_lighting=true");
                 if(ActiveJob)throw new InvalidOperationException("Previous bake job is not terminal; poll bake_status");
-                idleSince=DateTime.MinValue;bake=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="queued",["scene"]=SceneManager.GetActiveScene().path,["requested_utc"]=DateTime.UtcNow.ToString("o"),["lighting_data_before"]=LightingPath(),["lightmap_count_before"]=LightmapSettings.lightmaps?.Length??0};Persist();
+                idleSince=DateTime.MinValue;bake=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="queued",["scene"]=SceneManager.GetActiveScene().path,["requested_utc"]=DateTime.UtcNow.ToString("o"),["lighting_data_before"]=LightingPath(),["lightmap_count_before"]=LightmapSettings.lightmaps?.Length??0,["outputs_before"]=SafeOutputSnapshot(),["cancellation_event_available"]=cancellationEventAvailable};Persist();
                 try{if(!Lightmapping.BakeAsync())throw new InvalidOperationException("Unity declined the bake request; inspect Lighting window");}catch{Finish("request_failed");throw;}var result=BakeStatus();result["accepted"]=true;return result;
             }
             if(action=="detach_bake_data"){

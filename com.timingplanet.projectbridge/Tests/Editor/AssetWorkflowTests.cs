@@ -215,7 +215,25 @@ namespace TimingPlanet.ProjectBridge.Tests
                 var saved=PrefabUtility.SaveAsPrefabAsset(go,folder+"/Fixture.prefab",out bool ok);Assert.IsTrue(ok);Assert.IsNotNull(saved);
                 var actual=ProBuilderOps.ReadCollisionGeometry(saved);Assert.IsNotNull(actual);Assert.AreEqual(expected.Fingerprint,actual.Fingerprint);
                 Assert.IsNull(PrefabWorkflow.ColliderSkip(saved,saved,out _));
-                var mesh=new Mesh();try{mesh.vertices=actual.Vertices;mesh.triangles=actual.Triangles;Assert.IsTrue(actual.Matches(mesh));}finally{Object.DestroyImmediate(mesh);}
+                var mesh=new Mesh();mesh.vertices=actual.Vertices;mesh.triangles=actual.Triangles;Assert.IsTrue(actual.Matches(mesh));
+                AssetDatabase.CreateAsset(mesh,folder+"/Collision.asset");
+                var child=new GameObject("TPMCP_Collision_ProBuilderFixture");SceneManager.MoveGameObjectToScene(child,scene);child.transform.SetParent(go.transform,false);child.AddComponent<MeshCollider>().sharedMesh=mesh;
+                saved=PrefabUtility.SaveAsPrefabAsset(go,folder+"/Fixture.prefab",out ok);Assert.IsTrue(ok);Assert.IsNotNull(saved);
+                var paths=PrefabWorkflow.AuthoredProBuilderPaths(saved);Assert.IsTrue(paths.Contains("."));
+                var before=PrefabWorkflow.ReferenceSnapshot(saved,paths);var ids=PrefabWorkflow.FileIds(saved);
+                var loaded=PrefabUtility.LoadPrefabContents(folder+"/Fixture.prefab");
+                try
+                {
+                    Assert.IsTrue(PrefabWorkflow.SameReferences(before,PrefabWorkflow.ReferenceSnapshot(loaded,paths)));
+                    loaded.SetActive(false);loaded.transform.GetChild(0).localPosition=Vector3.right*.125f;
+                    Assert.IsTrue(PrefabWorkflow.SameReferences(before,PrefabWorkflow.ReferenceSnapshot(loaded,paths)));
+                    var after=PrefabUtility.SaveAsPrefabAsset(loaded,folder+"/Fixture.prefab",out ok);Assert.IsTrue(ok);Assert.IsNotNull(after);
+                    Assert.IsTrue(DeveloperWorkflowPolicy.PreservesIdentities(ids,PrefabWorkflow.FileIds(after)));
+                    Assert.IsTrue(PrefabWorkflow.SameReferences(before,PrefabWorkflow.ReferenceSnapshot(after,paths)));
+                    Assert.AreSame(mesh,after.transform.GetChild(0).GetComponent<MeshCollider>().sharedMesh);
+                    Assert.IsFalse(after.activeSelf);
+                }
+                finally{PrefabUtility.UnloadPrefabContents(loaded);}
             }finally{if(go!=null&&go.scene!=scene)Object.DestroyImmediate(go);EditorSceneManager.ClosePreviewScene(scene);AssetDatabase.DeleteAsset(folder);}
         }
         [Test]
