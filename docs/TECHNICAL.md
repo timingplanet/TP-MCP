@@ -280,3 +280,8 @@ See [beta.3 notes](RELEASE-1.1.0-beta.3.md). project.context includes udon_compi
 ### Beta.4 regression contract
 
 See [beta.4 notes](RELEASE-1.1.0-beta.4.md). Expression revisions now combine live serialized state and physical asset revision; treat them as opaque and refresh after mutations, saves or reloads. Existing stock parameters accept valid legacy default edits; customized representations remain Inspector-only. Same-kind controls preserve omitted values.
+
+
+### Beta.5 recovery evidence
+
+See [beta.5 notes](RELEASE-1.1.0-beta.5.md). Generated ProBuilder render references remain narrowly scoped and fingerprinted; persistent references remain strict. Native bake cancellation may end in cancel_outcome_unknown if event evidence cannot resolve cancellation versus completion. Output identities are not hashes. Test callbacks are scoped to their original job; global attribution ambiguity still requires review.

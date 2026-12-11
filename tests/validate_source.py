@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.4'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.5'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -712,3 +712,13 @@ for guard in ['EditorJsonUtility.ToJson(asset,false)','expression-live-revision-
     assert guard in expressions,guard
 assert expressions.index('RequireExpressionRevision(obj,a.Value<string>("expected_revision"))') < expressions.index('Undo.RegisterCompleteObjectUndo(obj,"Edit expression asset")')
 for name in ['InstalledExpressionRevisionDetectsUnsavedNativeEdits','InstalledStockExpressionDefaultCanBeUpdated','InstalledMenuControlRetainsValueOnOmittedUpdate']: assert name in fixture
+
+# Beta.5: preserve narrow ProBuilder reference verification and explicit recovery evidence.
+for name,guards in {
+ 'PrefabWorkflow.cs':['AuthoredProBuilderPaths(source)','Authored ProBuilder geometry changed during edit','generated_probuilder:','serialized_references_match'],
+ 'EnvironmentOps.cs':['cancel_outcome_unknown','cancellation_event_observed','outputs_before','outputs_at_cancel','outputs_after','completion_event_observed','cancellation_event_available'],
+ 'TestRunnerOps.cs':['proxy.Callback=null','callbackJobId','Job.Value<string>("job_id")==callbackJobId'],
+}.items():
+    source=(pkg/'Editor'/name).read_text(encoding='utf-8')
+    for guard in guards: assert guard in source,(name,guard)
+assert 'PrefabWorkflow.AuthoredProBuilderPaths(saved)' in fixture

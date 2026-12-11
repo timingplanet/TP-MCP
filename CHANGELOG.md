@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.5
+
+**Unpublished qualification candidate.** Extend narrow generated ProBuilder reference verification to ordinary reviewed prefab edits, record explicit bake cancellation evidence and isolate consecutive test callback jobs. See [beta.5 notes](docs/RELEASE-1.1.0-beta.5.md) for remaining native verification.
+
 ## 1.1.0-beta.4
 
 **Unpublished feature-frozen candidate.** Detect unsaved expression revision conflicts, permit ordinary SDK parameter default edits while guarding customized representations, preserve omitted same-kind menu values, and clarify duplicate puppet axis errors. See [beta.4 notes](docs/RELEASE-1.1.0-beta.4.md) for native retest requirements.
