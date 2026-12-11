@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.6
+
+**Unpublished qualification candidate.** Enable guarded direct Light Volumes atlas and shadow dispatch for 3.0.1, with a durable local completion-review lock. Retain beta.5 prefab, bake and callback fixes. Remove obsolete development handoff notes from the current tree. Native verification required. See [beta.6 notes](docs/RELEASE-1.1.0-beta.6.md).
+
 ## 1.1.0-beta.5
 
 **Unpublished qualification candidate.** Extend narrow generated ProBuilder reference verification to ordinary reviewed prefab edits, record explicit bake cancellation evidence and isolate consecutive test callback jobs. See [beta.5 notes](docs/RELEASE-1.1.0-beta.5.md) for remaining native verification.

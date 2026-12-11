@@ -285,3 +285,8 @@ See [beta.4 notes](RELEASE-1.1.0-beta.4.md). Expression revisions now combine li
 ### Beta.5 recovery evidence
 
 See [beta.5 notes](RELEASE-1.1.0-beta.5.md). Generated ProBuilder render references remain narrowly scoped and fingerprinted; persistent references remain strict. Native bake cancellation may end in cancel_outcome_unknown if event evidence cannot resolve cancellation versus completion. Output identities are not hashes. Test callbacks are scoped to their original job; global attribution ambiguity still requires review.
+
+
+### Direct Light Volumes output tracking
+
+Beta.6 enables guarded dispatch for installed Light Volumes 3.0.1. The existing lighting_status action reports the separate durable volume_output_job receipt. Local review is mandatory because vendor void calls do not certify completion; no automatic replay or success inference. See [lighting documentation](LIGHTING.md).
