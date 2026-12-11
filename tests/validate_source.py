@@ -417,7 +417,7 @@ assert "asset_dependency_hash" in lighting and "RunVolumeOutput" in lighting
 # Direct output actions queue only; the guarded main-thread pump invokes a public vendor method.
 volume_output=lighting.split('static JObject RunVolumeOutput(',1)[1].split('internal static JToken Run',1)[0]
 assert 'method.Invoke' not in volume_output and 'EditorWake.RequestDeferred()' in volume_output
-for volume_guard in ['VolumeMethod(false)!=null','VolumeMethod(true)!=null','red.sim.LightVolumesEditor','VolumeRegistry','VolumeTargets','VolumeEditorIdle','VolumeNeedsReview','VolumeBlocks','awaiting_local_review','ReviewVolumeLocally','interrupted_unknown','method.Invoke(null,new[]{argument})','VolumeDurableKey','outputs_before','outputs_after_review']:
+for volume_guard in ['VolumeMethod(false)!=null','VolumeMethod(true)!=null','red.sim.LightVolumesEditor','VolumeRegistry','VolumeTargets','VolumeEditorIdle','VolumeNeedsReview','VolumeBlocks','observing_outputs','ObserveVolume','VolumeOutputsReady','AcknowledgeVolume','ReviewVolumeLocally','interrupted_unknown','method.Invoke(null,new[]{argument})','VolumeDurableKey','outputs_before','outputs_after_review']:
     assert volume_guard in lighting,volume_guard
 assert 'ReviewVolumeLocally()' in dash
 
@@ -726,3 +726,10 @@ for name,guards in {
 assert 'PrefabWorkflow.AuthoredProBuilderPaths(saved)' in fixture
 
 assert "InstalledLightVolumesOutputApisResolveWithoutInvocation" in fixture
+
+# Non-modal recovery: actual output observation, no human click in remote acknowledge paths.
+assert 'case "lighting_status":return a.Value<bool?>("acknowledge")==true?AcknowledgeVolume(a):Capability()' in lighting
+assert 'case "bakery_status":return a.Value<bool?>("acknowledge")==true?AcknowledgeBakery(a):Status()' in lighting
+assert 'VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeObserving' in lighting
+for recovery_file in ['DeveloperPackages.cs','TestRunnerOps.cs']:
+    assert 'EditorUtility.DisplayDialog' not in (pkg/'Editor'/recovery_file).read_text(encoding='utf-8')

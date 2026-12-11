@@ -113,9 +113,9 @@ namespace TimingPlanet.ProjectBridge
                 Permit(true);
                 if((add!=null&&!add.IsCompleted)||(remove!=null&&!remove.IsCompleted))throw new InvalidOperationException("UPM request still active; wait for completion");
                 if(Job.Value<string>("state")!="interrupted_unknown"||Job.Value<string>("job_id")!=ToolCatalog.Required(a,"job_id")||a.Value<bool?>("confirm")!=true)throw new ArgumentException("Inspect the exact interrupted job and acknowledge with confirm=true");
-                if(!EditorUtility.DisplayDialog("Review interrupted package change","Inspect Unity Package Manager, installed versions and Console first. Acknowledge unknown outcome? No request will be replayed.","Reviewed","Cancel"))throw new InvalidOperationException("Review canceled");
+                // The authenticated client has supplied the exact job and confirmation; no modal UI.
                 add=null;remove=null;
-                Finish("reviewed_unknown","Operator acknowledged observed package state; no success inferred.");return View();
+                Finish("reviewed_unknown","Client acknowledged observed package state; no success inferred.");return View();
             }
             if(action=="search"||action=="plan_remove")
             {

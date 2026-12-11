@@ -83,8 +83,9 @@ namespace TimingPlanet.ProjectBridge
             if(action=="acknowledge")
             {
                 if(!Unknown||a.Value<string>("job_id")!=Job.Value<string>("job_id")||a.Value<bool?>("confirm")!=true)throw new ArgumentException("Require exact interrupted job and confirmation");
-                if(!EditorUtility.DisplayDialog("Review unknown test run","Inspect Unity Test Runner and Console, and confirm no tests are still running.","Reviewed","Cancel"))throw new InvalidOperationException("Review canceled");
-                Cleanup();Finish("reviewed_unknown","Local operator reviewed outcome; no success inferred.");return View();
+                if(!BridgeServer.AllowWrites||!AdvancedCode.Available||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Require idle Edit Mode and trusted test permission");
+                // Exact confirmed API acknowledgement replaces the modal dialog.
+                Cleanup();Finish("reviewed_unknown","Client acknowledged uncertain outcome; no success inferred.");return View();
             }
             if(action!="run")throw new ArgumentException("Unknown test runner action");
             Permit();if(Active||Unknown)throw new InvalidOperationException("Inspect existing test run first");

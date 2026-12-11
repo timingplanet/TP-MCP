@@ -35,8 +35,13 @@ namespace TimingPlanet.ProjectBridge
         static string VolumeDurableKey=>VolumeKey+"."+Application.dataPath;
         static bool VolumeQueued=>volumeJob?.Value<string>("state")=="queued";
         static bool VolumeDispatching=>volumeJob?.Value<string>("state")=="dispatching";
-        internal static bool VolumeNeedsReview=>volumeJob?.Value<string>("state")=="awaiting_local_review"||volumeJob?.Value<string>("state")=="interrupted_unknown";
-        static bool VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeNeedsReview;
+        static bool VolumeObserving=>volumeJob?.Value<string>("state")=="observing_outputs";
+        internal static bool VolumeNeedsReview=>new[]{"awaiting_local_review","interrupted_unknown","output_unverified"}.Contains(volumeJob?.Value<string>("state"));
+        // Unknown receipts prevent replay but do not freeze unrelated scene editing.
+        static bool VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeObserving;
+        static JObject lastVolumeObservation;
+        static double volumeStableSince,volumeNextPoll;
+        const double VolumeSettleSeconds=3,VolumeObservationTimeout=120;
         static void SaveVolume(){string data=volumeJob.ToString(Newtonsoft.Json.Formatting.None);SessionState.SetString(VolumeKey,data);EditorPrefs.SetString(VolumeDurableKey,data);}
         static void FinishVolume(string state,string note){volumeJob["state"]=state;volumeJob["note"]=note;volumeJob["state_utc"]=DateTime.UtcNow.ToString("o");SaveVolume();}
         static EventInfo finishEvent;
@@ -66,7 +71,7 @@ namespace TimingPlanet.ProjectBridge
             try{volumeJob=JObject.Parse(SessionState.GetString(VolumeKey,"{}"));if(volumeJob.Count==0)volumeJob=JObject.Parse(EditorPrefs.GetString(VolumeDurableKey,"{}"));}
             catch{volumeJob=new JObject();}
             if(VolumeQueued)FinishVolume("canceled_before_dispatch","Reload canceled undispatched volume request; no replay.");
-            else if(VolumeDispatching||VolumeNeedsReview)FinishVolume("interrupted_unknown","Editor reload or restart; inspect vendor operation and output assets locally before releasing write lock. Never replay.");
+            else if(VolumeDispatching||VolumeObserving||volumeJob.Value<string>("state")=="awaiting_local_review")FinishVolume("interrupted_unknown","Editor reload or upgrade; inspect output assets and Console. Never replay an uncertain request.");
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += Unsubscribe;
         }
@@ -103,7 +108,7 @@ namespace TimingPlanet.ProjectBridge
             try { return ReadStatic(RendererType(),"bakeInProgress") is bool b ? (bool?)b : null; }
             catch { return null; }
         }
-        internal static bool BlocksWrites() => VolumeBlocks || Pending || NeedsReview || Busy()==true;
+        internal static bool BlocksWrites() => VolumeBlocks || Pending || Busy()==true;
         static string PackageVersion(string id) => UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name==id)?.version;
         static bool AudioInstalled()=>PackageVersion("com.llealloo.audiolink")!=null;
         static bool VolumeInstalled()=>PackageVersion(VolumePackage)!=null;
@@ -125,7 +130,7 @@ namespace TimingPlanet.ProjectBridge
                 ["scene_readiness"]=SceneReadiness(),
                 ["components"]=new JArray(Types.Select(x=>new JObject{["kind"]=x.Key,["type"]=x.Value,["available"]=ComponentType(x.Key)!=null&&(!IsVolume(x.Key)||VolumeInstalled())})),
                 ["direct_atlas_enabled"]=VolumeMethod(false)!=null,["direct_shadow_enabled"]=VolumeMethod(true)!=null,["volume_output_job"]=VolumeStatus(),
-                ["note"]="Optional authoring and Bakery dispatch. Progressive volume outputs were live-tested on Light Volumes 3.0.1. Direct atlas and shadow dispatch requires the supported public API, clean saved scene and local completion review. Runtime AudioLink remains unqualified."
+                ["note"]="Optional authoring and Bakery dispatch. Progressive volume outputs were live-tested on Light Volumes 3.0.1. Direct atlas and shadow dispatch observes output automatically; uncertain outcomes may be acknowledged through the API. Runtime AudioLink remains unqualified."
             };
         }
         static JObject SceneReadiness()
@@ -460,6 +465,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static void Tick()
         {
+            ObserveVolume();
             if(!Pending)return;
             var previous=job.Value<string>("state");
             var busy=Busy();double elapsed=EditorApplication.timeSinceStartup-(previous=="queued"?queuedAt:requestedAt);
@@ -468,16 +474,17 @@ namespace TimingPlanet.ProjectBridge
             if(next==previous)return;
             if(next=="canceled_before_dispatch")End(next,"Bakery dispatch expired before invocation; no vendor render invoked. Check project.health editor_wake and local editor dialogs before retrying.");
             else if(next=="completion_event_observed")End(next,"Inspect generated assets and console; completion event is not proof of success.");
-            else End(next,"Bakery outcome is uncertain; inspect locally before allowing further edits or bakes.");
+            else End(next,"Bakery outcome is uncertain; inspect outputs and console before the next bake. No automatic replay.");
         }
         static JObject Status()
         {
             Tick();var busy=Busy();
-            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=NeedsReview,["expected_job_id_required"]=job.Value<string>("state")!=null,["scene_token"]=BridgeServer.SceneToken,["note"]="No automatic cancellation or success inference. Completion is observation only. Bakery may reopen the scene; wait for terminal status and resolve paths before further edits."};
+            return new JObject{["backend"]="bakery",["job"]=job.DeepClone(),["busy"]=busy.HasValue?(JToken)new JValue(busy.Value):JValue.CreateNull(),["unity_busy"]=Lightmapping.isRunning,["local_review_required"]=false,["acknowledgement_required"]=NeedsReview,["expected_job_id_required"]=job.Value<string>("state")!=null,["scene_token"]=BridgeServer.SceneToken,["note"]="No automatic cancellation or success inference. Completion is observation only. Bakery may reopen the scene; wait for terminal status and resolve paths before further edits."};
         }
         static JObject Start(JObject a)
         {
             CheckEdit(a,true);
+            if(NeedsReview)throw new InvalidOperationException("Inspect bakery_status; acknowledge the uncertain job through bakery_status with acknowledge=true, confirm=true and expected_job_id before the next Bakery bake.");
             var scene=SceneManager.GetActiveScene();
             // Both backends operate on loaded scenes. Do not close, ignore or mutate other scenes.
             var scenes=ToolCatalog.EditorScenes();
@@ -639,7 +646,7 @@ namespace TimingPlanet.ProjectBridge
         static JObject VolumeStatus()
         {
             var view=(JObject)(volumeJob??new JObject()).DeepClone();
-            if(VolumeNeedsReview&&view.Value<string>("scene")==SceneManager.GetActiveScene().path&&view.Value<string>("domain")==BridgeServer.Domain)
+            if((VolumeNeedsReview||VolumeObserving)&&view.Value<string>("scene")==SceneManager.GetActiveScene().path&&view.Value<string>("domain")==BridgeServer.Domain)
             {
                 try
                 {
@@ -651,9 +658,93 @@ namespace TimingPlanet.ProjectBridge
                 }
                 catch(Exception e){view["output_inspection_error"]=e.GetBaseException().Message;}
             }
-            view["local_review_required"]=VolumeNeedsReview;
+            view["local_review_required"]=false;
+            view["acknowledgement_required"]=VolumeNeedsReview;
             view["write_lock"]=VolumeBlocks;
             return view;
+        }
+        static bool PersistentOutput(JToken value)
+        {
+            return value is JObject row&&row.Value<bool?>("persistent")==true&&row.Value<bool?>("identity_observed")==true&&
+                row.Value<int?>("width")>0&&row.Value<int?>("height")>0&&!string.IsNullOrEmpty(row.Value<string>("path"));
+        }
+        internal static bool VolumeOutputsReady(JObject snapshot,bool shadows,int count)
+        {
+            if(snapshot==null||count<1)return false;
+            if(!shadows)return PersistentOutput(snapshot["atlas_base"])&&PersistentOutput(snapshot["atlas"]);
+            var rows=snapshot["target_textures"] as JObject;
+            return rows!=null&&rows.Count==count&&rows.Properties().All(p=>PersistentOutput(p.Value));
+        }
+        static JObject VolumeEvidence(JObject snapshot)
+        {
+            if(snapshot==null)return null;
+            var copy=(JObject)snapshot.DeepClone();copy.Remove("scene_dirty");
+            foreach(var row in copy.Descendants().OfType<JObject>())row.Remove("dirty");
+            return copy;
+        }
+        static void ObserveVolume()
+        {
+            if(!VolumeObserving)return;
+            double now=EditorApplication.timeSinceStartup;
+            if(now<volumeNextPoll)return;volumeNextPoll=now+.5;
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||Lightmapping.isRunning||Busy()==true)
+            {lastVolumeObservation=null;return;}
+            try
+            {
+                if(volumeJob.Value<string>("domain")!=BridgeServer.Domain||volumeJob.Value<string>("scene")!=SceneManager.GetActiveScene().path||
+                    volumeJob.Value<int>("scene_handle")!=SceneManager.GetActiveScene().handle)
+                {FinishVolume("interrupted_unknown","Scene or domain changed; inspect output before another direct operation.");return;}
+                var manager=ToolCatalog.FindComponent(volumeJob.Value<int>("manager_id"));
+                var targets=((JArray)volumeJob["target_ids"]).Values<int>().Select(ToolCatalog.FindComponent).ToArray();
+                bool shadows=volumeJob.Value<bool>("shadows");
+                var snapshot=VolumeOutputs(manager,shadows,targets);var evidence=VolumeEvidence(snapshot);
+                bool changed=!JToken.DeepEquals(VolumeEvidence(volumeJob["outputs_before"] as JObject),evidence);
+                // For atlas packing, require a real output identity/hash change. Shadow baking
+                // may reuse an existing texture; vendor return and valid outputs are evidence,
+                // not proof of new texture contents. Record unchanged output explicitly.
+                bool ready=VolumeOutputsReady(snapshot,shadows,targets.Length)&&(changed||shadows);
+                if(!ready){lastVolumeObservation=null;}
+                else if(!JToken.DeepEquals(lastVolumeObservation,evidence)){lastVolumeObservation=evidence;volumeStableSince=now;}
+                else if(now-volumeStableSince>=VolumeSettleSeconds)
+                {
+                    volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
+                    FinishVolume("outputs_observed","Persistent outputs observed and stable; no vendor completion callback or scene-save guarantee. Save/reopen and verify if needed.");return;
+                }
+                if(ScriptImports.Expired(volumeJob.Value<string>("vendor_returned_utc"),DateTime.UtcNow,VolumeObservationTimeout))
+                {
+                    volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
+                    FinishVolume("output_unverified","No conclusive new output observation within polling window. Inspect assets; acknowledge through API before another direct bake. No replay.");
+                }
+            }
+            catch(Exception e)
+            {
+                volumeJob["output_inspection_error"]=e.GetBaseException().Message;
+                FinishVolume("interrupted_unknown","Output inspection interrupted; inspect assets before another direct bake.");
+            }
+        }
+        static void RequireRemoteReview(JObject a,JObject receipt)
+        {
+            if(!BridgeServer.AllowWrites||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||
+                Lightmapping.isRunning||EnvironmentOps.NativeBakePending||Busy()==true||Pending||VolumeBlocks)
+                throw new InvalidOperationException("Wait for idle Edit Mode and enable writes before acknowledging a receipt");
+            if(a.Value<bool?>("confirm")!=true||string.IsNullOrEmpty(a.Value<string>("expected_job_id"))||a.Value<string>("expected_job_id")!=receipt.Value<string>("job_id"))
+                throw new ArgumentException("Inspect the exact uncertain job and supply expected_job_id and confirm=true");
+        }
+        static JObject AcknowledgeVolume(JObject a)
+        {
+            if(!VolumeNeedsReview)throw new InvalidOperationException("No uncertain volume job to acknowledge");
+            RequireRemoteReview(a,volumeJob);
+            var evidence=VolumeStatus();
+            volumeJob["outputs_after_review"]=evidence["outputs_observed"]?.DeepClone();
+            volumeJob["output_snapshot_changed"]=evidence["output_snapshot_changed"]?.DeepClone();
+            FinishVolume("reviewed_unknown","Client acknowledged uncertain vendor outcome; no success inferred or replay.");
+            return Capability();
+        }
+        static JObject AcknowledgeBakery(JObject a)
+        {
+            if(!NeedsReview)throw new InvalidOperationException("No uncertain Bakery job to acknowledge");
+            RequireRemoteReview(a,job);job["reviewed_state"]=job.Value<string>("state");
+            End("reviewed_unknown","Client acknowledged uncertain Bakery outcome; no success inferred or replay.");return Status();
         }
         internal static void ReviewVolumeLocally()
         {
@@ -695,19 +786,21 @@ namespace TimingPlanet.ProjectBridge
                 volumeJob["dispatch_utc"]=DateTime.UtcNow.ToString("o");FinishVolume("dispatching","Vendor call entering; do not replay.");
                 method.Invoke(null,new[]{argument});
                 volumeJob["vendor_returned_utc"]=DateTime.UtcNow.ToString("o");
-                FinishVolume("awaiting_local_review","Vendor returned void. Atlas may still be packing; inspect output and Console, then review in Control Center > Lighting. No success inferred.");
+                lastVolumeObservation=null;volumeStableSince=0;volumeNextPoll=0;
+                FinishVolume("observing_outputs","Vendor returned void; polling actual persistent output references. No success inferred from return alone.");
             }
             catch(Exception e)
             {
                 bool invoked=VolumeDispatching;
                 volumeJob["error"]=e.GetBaseException().Message;
-                FinishVolume(invoked?"interrupted_unknown":"canceled_before_dispatch",invoked?"Partial effects possible; local review required.":"Validation failed before invocation; no vendor call.");
+                FinishVolume(invoked?"interrupted_unknown":"canceled_before_dispatch",invoked?"Partial effects possible; inspect output and Console before another lighting operation.":"Validation failed before invocation; no vendor call.");
             }
         }
         static JObject RunVolumeOutput(JObject a,bool shadows)
         {
             CheckEdit(a,true);
             if(!VolumeEditorIdle())throw new InvalidOperationException("Wait for idle scripts, tests, packages and bakes");
+            if(VolumeNeedsReview)throw new InvalidOperationException("Inspect lighting_status; acknowledge the uncertain job using acknowledge=true, confirm=true and expected_job_id before another direct volume operation.");
             if(a.Value<bool?>("allow_lighting_changes")!=true||a.Value<bool?>("allow_existing_lighting")!=true)
                 throw new ArgumentException("Back up lighting assets first; allow_lighting_changes and allow_existing_lighting must both be true");
             if(volumeJob.Value<string>("state")!=null&&a.Value<string>("expected_job_id")!=volumeJob.Value<string>("job_id"))
@@ -718,7 +811,7 @@ namespace TimingPlanet.ProjectBridge
             volumeJob=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="queued",["domain"]=BridgeServer.Domain,["scene"]=scene.path,["scene_handle"]=scene.handle,
                 ["manager_id"]=manager.GetInstanceID(),["shadows"]=shadows,["action"]=shadows?"lighting_bake_shadows":"lighting_generate_atlas",["target_ids"]=new JArray(targets.Select(c=>c.GetInstanceID())),
                 ["target_count"]=targets.Length,["outputs_before"]=before,["requested_utc"]=DateTime.UtcNow.ToString("o"),
-                ["note"]="Queued public vendor call. Poll lighting_status; local completion review required. Generated assets may be overwritten; no Undo."};
+                ["note"]="Queued public vendor call. Poll lighting_status; output observation is automatic. Generated assets may be overwritten; no Undo."};
             SaveVolume();BridgeServer.InvalidateSceneToken();EditorWake.RequestDeferred();return VolumeStatus();
         }
 
@@ -726,7 +819,7 @@ namespace TimingPlanet.ProjectBridge
         {
             switch(action)
             {
-                case "lighting_status":return Capability();
+                case "lighting_status":return a.Value<bool?>("acknowledge")==true?AcknowledgeVolume(a):Capability();
                 case "lighting_components":
                     var rows=ComponentsIn(SceneManager.GetActiveScene()).ToArray();int offset=Math.Max(0,a.Value<int?>("offset")??0);
                     return new JObject{["total"]=rows.Length,["offset"]=offset,["items"]=new JArray(rows.Skip(offset).Take(ToolCatalog.Limit(a,50,200)).Select(Inspect))};
@@ -737,7 +830,7 @@ namespace TimingPlanet.ProjectBridge
                 case "lighting_bind_audiolink":return BindAudio(a);
                 case "lighting_generate_atlas":return RunVolumeOutput(a,false);
                 case "lighting_bake_shadows":return RunVolumeOutput(a,true);
-                case "bakery_status":return Status();
+                case "bakery_status":return a.Value<bool?>("acknowledge")==true?AcknowledgeBakery(a):Status();
                 case "bakery_start":return Start(a);
                 default:throw new ArgumentException("Unknown optional lighting action");
             }
