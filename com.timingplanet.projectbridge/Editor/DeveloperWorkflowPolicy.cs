@@ -13,6 +13,18 @@ namespace TimingPlanet.ProjectBridge
     internal static class DeveloperWorkflowPolicy
     {
         internal const int ImportQueueSchema=2;
+        // All stored receipt timestamps are ISO-8601 UTC round-trip values.
+        internal static bool TryUtcTimestamp(string value,out DateTime result) =>
+            DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out result);
+        // Evidence, not vendor completion. Missing outputs may time out, but an
+        // available observation must get its full settling window even after a long import.
+        internal static string VolumeObservationDecision(bool ready,bool changed,bool shadows,double stableSeconds,bool expired)
+        {
+            if(!ready)return expired?"output_unverified":"observing_outputs";
+            double settle=changed||shadows?3:15;
+            if(stableSeconds<settle)return "observing_outputs";
+            return changed?"outputs_observed":"outputs_observed_unchanged";
+        }
         // Required argument presence, shared by discovery, direct calls and batch preflight.
         // "|" denotes alternatives, "?" permits explicit JSON null (e.g. clearing a reference).
         static readonly Dictionary<string,string> RequiredByAction=new Dictionary<string,string>(StringComparer.Ordinal)

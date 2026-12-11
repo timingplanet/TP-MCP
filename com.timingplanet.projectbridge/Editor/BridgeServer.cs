@@ -65,7 +65,7 @@ namespace TimingPlanet.ProjectBridge
         {
             var result = JObject.Parse(Volatile.Read(ref healthJson));
             result["play_transition_last_observed"] = JObject.Parse(Volatile.Read(ref transitionJson));
-            double? age = DateTime.TryParse(result.Value<string>("heartbeat_utc"), out var heartbeat) ? (double?)Math.Max(0,(DateTime.UtcNow-heartbeat.ToUniversalTime()).TotalSeconds) : null;
+            double? age = DeveloperWorkflowPolicy.TryUtcTimestamp(result.Value<string>("heartbeat_utc"), out var heartbeat) ? (double?)Math.Max(0,(DateTime.UtcNow-heartbeat.ToUniversalTime()).TotalSeconds) : null;
             result["heartbeat_age_seconds"] = age.HasValue ? new JValue(age.Value) : JValue.CreateNull();
             result["snapshot_stale"] = !age.HasValue || age.Value > 3;
             result["transport_reachable"] = true; result["queue_pending_now"] = Volatile.Read(ref pending);

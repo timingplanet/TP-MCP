@@ -6,6 +6,36 @@ namespace TimingPlanet.ProjectBridge.Tests
 {
     public class DeveloperWorkflowTests
     {
+        [TestCase(false,false,false,0,false,"observing_outputs")]
+        [TestCase(false,false,false,0,true,"output_unverified")]
+        [TestCase(true,true,false,0,true,"observing_outputs")]
+        [TestCase(true,true,false,2.99,true,"observing_outputs")]
+        [TestCase(true,true,false,3,true,"outputs_observed")]
+        [TestCase(true,false,false,0,true,"observing_outputs")]
+        [TestCase(true,false,false,14.99,true,"observing_outputs")]
+        [TestCase(true,false,false,15,false,"outputs_observed_unchanged")]
+        [TestCase(true,false,true,3,false,"outputs_observed_unchanged")]
+        [TestCase(true,true,true,3,false,"outputs_observed")]
+        public void VolumeObservationSettlesBeforeTimeout(bool ready,bool changed,bool shadows,double stable,bool expired,string expected)
+        {
+            Assert.AreEqual(expected,DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,stable,expired));
+        }
+        [TestCase("th-TH")]
+        [TestCase("ar-SA")]
+        [TestCase("en-US")]
+        public void ReceiptTimestampUsesInvariantCalendar(string culture)
+        {
+            var prior=System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture=new System.Globalization.CultureInfo(culture);
+                Assert.IsTrue(DeveloperWorkflowPolicy.TryUtcTimestamp("2026-12-11T19:21:30.0000000Z",out var parsed));
+                Assert.AreEqual(new System.DateTime(2026,12,11,19,21,30,System.DateTimeKind.Utc),parsed);
+                Assert.AreEqual(System.DateTimeKind.Utc,parsed.Kind);
+                Assert.IsFalse(DeveloperWorkflowPolicy.TryUtcTimestamp("invalid",out _));
+            }
+            finally{System.Threading.Thread.CurrentThread.CurrentCulture=prior;}
+        }
         sealed class OverloadedGetter
         {
             public object GetProgramVariable(string name)=>42;

@@ -36,12 +36,13 @@ namespace TimingPlanet.ProjectBridge
         static bool VolumeQueued=>volumeJob?.Value<string>("state")=="queued";
         static bool VolumeDispatching=>volumeJob?.Value<string>("state")=="dispatching";
         static bool VolumeObserving=>volumeJob?.Value<string>("state")=="observing_outputs";
-        internal static bool VolumeNeedsReview=>new[]{"awaiting_local_review","interrupted_unknown","output_unverified"}.Contains(volumeJob?.Value<string>("state"));
+        static readonly HashSet<string> VolumeUnknownStates=new HashSet<string>(StringComparer.Ordinal){"awaiting_local_review","interrupted_unknown","output_unverified"};
+        internal static bool VolumeNeedsReview=>VolumeUnknownStates.Contains(volumeJob?.Value<string>("state"));
         // Unknown receipts prevent replay but do not freeze unrelated scene editing.
         static bool VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeObserving;
         static JObject lastVolumeObservation;
         static double volumeStableSince,volumeNextPoll;
-        const double VolumeSettleSeconds=3,VolumeObservationTimeout=120;
+        const double VolumeObservationTimeout=120;
         static void SaveVolume(){string data=volumeJob.ToString(Newtonsoft.Json.Formatting.None);SessionState.SetString(VolumeKey,data);EditorPrefs.SetString(VolumeDurableKey,data);}
         static void FinishVolume(string state,string note){volumeJob["state"]=state;volumeJob["note"]=note;volumeJob["state_utc"]=DateTime.UtcNow.ToString("o");SaveVolume();}
         static EventInfo finishEvent;
@@ -52,7 +53,7 @@ namespace TimingPlanet.ProjectBridge
         static volatile bool completionObserved;
         static bool sawRunning;
         static Action pendingDispatch;
-        internal static bool NeedsPump => VolumeQueued||(Pending && job.Value<string>("state")!="dispatching");
+        internal static bool NeedsPump => VolumeQueued||VolumeObserving||(Pending && job.Value<string>("state")!="dispatching");
         // Main-thread only, outside RPC dispatch. Take the closure before invocation so
         // reentrant editor callbacks cannot dispatch the same bake twice.
         internal static void Pump()
@@ -75,7 +76,8 @@ namespace TimingPlanet.ProjectBridge
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += Unsubscribe;
         }
-        static bool Pending => new[]{"queued","dispatching","awaiting_activity","running"}.Contains(job.Value<string>("state"));
+        static readonly HashSet<string> BakeryPendingStates=new HashSet<string>(StringComparer.Ordinal){"queued","dispatching","awaiting_activity","running"};
+        static bool Pending => BakeryPendingStates.Contains(job.Value<string>("state"));
         internal static bool NeedsReview => new[]{"interrupted","dispatch_outcome_unknown","idle_without_completion_event","no_activity_observed","busy_state_unknown"}.Contains(job.Value<string>("state"));
         internal static void ReviewUnknownLocally()
         {
@@ -645,6 +647,7 @@ namespace TimingPlanet.ProjectBridge
         }
         static JObject VolumeStatus()
         {
+            ObserveVolume();
             var view=(JObject)(volumeJob??new JObject()).DeepClone();
             if((VolumeNeedsReview||VolumeObserving)&&view.Value<string>("scene")==SceneManager.GetActiveScene().path&&view.Value<string>("domain")==BridgeServer.Domain)
             {
@@ -699,22 +702,21 @@ namespace TimingPlanet.ProjectBridge
                 bool shadows=volumeJob.Value<bool>("shadows");
                 var snapshot=VolumeOutputs(manager,shadows,targets);var evidence=VolumeEvidence(snapshot);
                 bool changed=!JToken.DeepEquals(VolumeEvidence(volumeJob["outputs_before"] as JObject),evidence);
-                // For atlas packing, require a real output identity/hash change. Shadow baking
-                // may reuse an existing texture; vendor return and valid outputs are evidence,
-                // not proof of new texture contents. Record unchanged output explicitly.
-                bool ready=VolumeOutputsReady(snapshot,shadows,targets.Length)&&(changed||shadows);
+                // Ready outputs take precedence over the timeout: a long editor import
+                // may have prevented all observations until this poll.
+                bool ready=VolumeOutputsReady(snapshot,shadows,targets.Length);
                 if(!ready){lastVolumeObservation=null;}
                 else if(!JToken.DeepEquals(lastVolumeObservation,evidence)){lastVolumeObservation=evidence;volumeStableSince=now;}
-                else if(now-volumeStableSince>=VolumeSettleSeconds)
-                {
-                    volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
-                    FinishVolume("outputs_observed","Persistent outputs observed and stable; no vendor completion callback or scene-save guarantee. Save/reopen and verify if needed.");return;
-                }
-                if(ScriptImports.Expired(volumeJob.Value<string>("vendor_returned_utc"),DateTime.UtcNow,VolumeObservationTimeout))
-                {
-                    volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
-                    FinishVolume("output_unverified","No conclusive new output observation within polling window. Inspect assets; acknowledge through API before another direct bake. No replay.");
-                }
+                bool expired=ScriptImports.Expired(volumeJob.Value<string>("vendor_returned_utc"),DateTime.UtcNow,VolumeObservationTimeout);
+                string next=DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows,ready?now-volumeStableSince:0,expired);
+                if(next=="observing_outputs")return;
+                volumeJob["outputs_observed"]=snapshot;volumeJob["output_snapshot_changed"]=changed;
+                if(next=="outputs_observed")
+                    FinishVolume(next,"Changed persistent outputs observed and stable; no vendor completion callback or scene-save guarantee.");
+                else if(next=="outputs_observed_unchanged")
+                    FinishVolume(next,"Persistent outputs remain valid and stable but unchanged. New output generation or vendor completion is not established; no acknowledgement required.");
+                else
+                    FinishVolume(next,"No adequate persistent output observation within polling window. Inspect assets; acknowledge through API before another direct bake. No replay.");
             }
             catch(Exception e)
             {
@@ -758,7 +760,7 @@ namespace TimingPlanet.ProjectBridge
             FinishVolume("reviewed_unknown","Operator reviewed vendor activity and released lock. Inspect observed assets; no automatic success or replay.");
         }
         static bool VolumeEditorIdle()=>!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!PlayTransitions.Pending&&
-            !Lightmapping.isRunning&&!EnvironmentOps.NativeBakePending&&!Pending&&!NeedsReview&&Busy()!=true&&!DeveloperPackages.BlocksWrites&&
+            !Lightmapping.isRunning&&!EnvironmentOps.NativeBakePending&&!Pending&&Busy()!=true&&!DeveloperPackages.BlocksWrites&&
             !ScriptImports.HasPending&&!BridgeLogs.NeedsPump&&!UdonIntegration.CompileScheduled&&!TestRunnerOps.BlocksRemote&&!ScenarioOps.Active;
         static void PumpVolume()
         {

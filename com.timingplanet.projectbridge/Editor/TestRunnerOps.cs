@@ -83,7 +83,7 @@ namespace TimingPlanet.ProjectBridge
             if(action=="acknowledge")
             {
                 if(!Unknown||a.Value<string>("job_id")!=Job.Value<string>("job_id")||a.Value<bool?>("confirm")!=true)throw new ArgumentException("Require exact interrupted job and confirmation");
-                if(!BridgeServer.AllowWrites||!AdvancedCode.Available||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode)throw new InvalidOperationException("Require idle Edit Mode and trusted test permission");
+                if(!BridgeServer.AllowWrites||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||PlayTransitions.Pending)throw new InvalidOperationException("Require idle Edit Mode and scene write permission");
                 // Exact confirmed API acknowledgement replaces the modal dialog.
                 Cleanup();Finish("reviewed_unknown","Client acknowledged uncertain outcome; no success inferred.");return View();
             }

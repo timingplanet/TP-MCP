@@ -126,7 +126,7 @@ namespace TimingPlanet.ProjectBridge
             Save(jobs); pending = true; EditorWake.RequestDeferred();
             return Status(path);
         }
-        internal static bool Expired(string timestamp, DateTime now, double seconds) => !DateTime.TryParse(timestamp,out var since) || (now-since.ToUniversalTime()).TotalSeconds>=seconds;
+        internal static bool Expired(string timestamp, DateTime now, double seconds) => !DeveloperWorkflowPolicy.TryUtcTimestamp(timestamp,out var since) || (now-since.ToUniversalTime()).TotalSeconds>=seconds;
         internal static bool HasPending { get { Sweep();return Load().Properties().Any(p=>new[]{"queued","importing","awaiting_asset","compile_requested"}.Contains(p.Value.Value<string>("state")) && new[]{"import_queued","importing","awaiting_asset_import","awaiting_domain_reload","inspection_failed"}.Contains(SafeStatus(p.Name).Value<string>("status"))); } }
         internal static bool NeedsPump => pending || Load().Properties().Any(p=>new[]{"queued","awaiting_asset"}.Contains(p.Value.Value<string>("state")));
         internal static JObject Diagnostics(){Sweep();return new JObject{["compiler_scope_warning"]=DeveloperWorkflowPolicy.CompilerScopeWarning,["queued"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="queued"),["awaiting_asset"]=Load().Properties().Count(p=>p.Value.Value<string>("state")=="awaiting_asset"),["pump_pending"]=NeedsPump,["domain"]=Domain,["pump_attempts"]=pumpAttempts,["dispatches"]=dispatches,["last_pump_utc"]=lastPumpUtc,["last_dispatch_utc"]=lastDispatchUtc,["last_blocker"]=lastBlocker,["retired"]=Load().Properties().Count(p=>new[]{"upgrade_retired","upgrade_interrupted","queue_expired","import_interrupted"}.Contains(p.Value.Value<string>("state")))};}
@@ -163,7 +163,7 @@ namespace TimingPlanet.ProjectBridge
                     string full = UdonTools.Resolve(waiting.Name, true);
                     if (!File.Exists(full) || new FileInfo(full).Length > 524288 || UdonTools.Hash(File.ReadAllBytes(full)) != waitingJob.Value<string>("sha256")) throw new InvalidOperationException("Source changed while waiting for import");
                     if (AssetDatabase.LoadAssetAtPath<MonoScript>(waiting.Name) != null) RequestCompile(jobs, waitingJob, waiting.Name);
-                    else if (!DateTime.TryParse(waitingJob.Value<string>("asset_wait_utc"), out var since) || (DateTime.UtcNow - since.ToUniversalTime()).TotalSeconds >= 15) throw new InvalidOperationException("Targeted import did not produce a MonoScript after waiting; inspect Unity import restrictions and script folder.");
+                    else if (!DeveloperWorkflowPolicy.TryUtcTimestamp(waitingJob.Value<string>("asset_wait_utc"), out var since) || (DateTime.UtcNow - since.ToUniversalTime()).TotalSeconds >= 15) throw new InvalidOperationException("Targeted import did not produce a MonoScript after waiting; inspect Unity import restrictions and script folder.");
                 }
                 catch (Exception e) { waitingJob["state"] = "failed"; waitingJob["error"] = e.GetBaseException().Message; Save(jobs); }
                 return;
@@ -178,7 +178,7 @@ namespace TimingPlanet.ProjectBridge
             catch(Exception e){job["state"]="failed";job["error"]="Could not inspect queued source: "+e.GetBaseException().Message;Save(jobs);return;}
             if(Expired(job.Value<string>("requested_utc"),DateTime.UtcNow,120)){job["state"]="failed";job["error"]="Undispatched import expired; inspect status and explicitly reimport the current source.";Save(jobs);return;}
             // Give the source-write RPC response time to leave the editor before importing.
-            if (DateTime.TryParse(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
+            if (DeveloperWorkflowPolicy.TryUtcTimestamp(job.Value<string>("requested_utc"), out var queuedAt) && (DateTime.UtcNow - queuedAt.ToUniversalTime()).TotalSeconds < 1) return;
             job["state"] = "importing"; job["domain"]=Domain; job["dispatch_utc"] = Stamp(); dispatches++;lastDispatchUtc=Stamp(); Save(jobs);
             try
             {
@@ -219,7 +219,7 @@ namespace TimingPlanet.ProjectBridge
             bool reload = job != null && job.Value<string>("domain") != Domain;
             bool busy = EditorApplication.isCompiling || EditorApplication.isUpdating;
             var compilation=BridgeLogs.Compilation();
-            bool observedAfterRequest = DateTime.TryParse(job?.Value<string>("dispatch_utc"),out var dispatch) && DateTime.TryParse(compilation.Value<string>("observed_utc"),out var observed) && observed.ToUniversalTime()>=dispatch.ToUniversalTime() && compilation.Value<string>("state")=="finished";
+            bool observedAfterRequest = DeveloperWorkflowPolicy.TryUtcTimestamp(job?.Value<string>("dispatch_utc"),out var dispatch) && DeveloperWorkflowPolicy.TryUtcTimestamp(compilation.Value<string>("observed_utc"),out var observed) && observed.ToUniversalTime()>=dispatch.ToUniversalTime() && compilation.Value<string>("state")=="finished";
             bool compilerErrors=(compilation.Value<int?>("error_count") ?? 0) > 0 || (compilation["diagnostics"] as JArray??new JArray()).Any(d=>d.Value<string>("type")=="Error");
             if(DeveloperWorkflowPolicy.CompletedFailedImport(state,same,!reload,busy,observedAfterRequest,compilerErrors))
             {

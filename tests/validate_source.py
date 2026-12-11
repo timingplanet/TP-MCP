@@ -735,3 +735,13 @@ for recovery_file in ['DeveloperPackages.cs','TestRunnerOps.cs']:
     assert 'EditorUtility.DisplayDialog' not in (pkg/'Editor'/recovery_file).read_text(encoding='utf-8')
 
 assert "VolumeOutputEvidenceRequiresPersistentIdentifiedTextures" in fixture
+
+# Beta.8: wake-driven observation, settle before timeout, non-modal recovery with no C# execution permission.
+assert 'NeedsPump => VolumeQueued||VolumeObserving' in lighting
+assert 'static JObject VolumeStatus()\n        {\n            ObserveVolume();' in lighting
+assert 'DeveloperWorkflowPolicy.VolumeObservationDecision(ready,changed,shadows' in lighting
+assert '!Pending&&Busy()!=true&&!DeveloperPackages.BlocksWrites' in lighting
+policy8=(pkg/'Editor'/'DeveloperWorkflowPolicy.cs').read_text(encoding='utf-8')
+assert 'DateTimeStyles.RoundtripKind' in policy8 and 'outputs_observed_unchanged' in policy8
+runner8=(pkg/'Editor'/'TestRunnerOps.cs').read_text(encoding='utf-8').split('if(action=="acknowledge")',1)[1].split('if(action!="run")',1)[0]
+assert 'AdvancedCode.Available' not in runner8 and 'BridgeServer.AllowWrites' in runner8

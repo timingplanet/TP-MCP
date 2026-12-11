@@ -107,9 +107,9 @@ namespace TimingPlanet.ProjectBridge
         internal static void PumpExplicit()
         {
             if(explicitJob.Value<string>("state")!="queued"){TrackExplicit();return;}
-            if(System.DateTime.TryParse(explicitJob.Value<string>("requested_utc"),out var created)&&(System.DateTime.UtcNow-created.ToUniversalTime()).TotalSeconds>=120){FinishExplicit("queue_expired");return;}
+            if(DeveloperWorkflowPolicy.TryUtcTimestamp(explicitJob.Value<string>("requested_utc"),out var created)&&(System.DateTime.UtcNow-created.ToUniversalTime()).TotalSeconds>=120){FinishExplicit("queue_expired");return;}
             // Leave the scheduling response time to reach its client before compilation.
-            if(System.DateTime.TryParse(explicitJob.Value<string>("requested_utc"),out var queuedAt) && (System.DateTime.UtcNow-queuedAt.ToUniversalTime()).TotalSeconds<1)return;
+            if(DeveloperWorkflowPolicy.TryUtcTimestamp(explicitJob.Value<string>("requested_utc"),out var queuedAt) && (System.DateTime.UtcNow-queuedAt.ToUniversalTime()).TotalSeconds<1)return;
             try{ToolCatalog.Write();if(!BridgeServer.AllowSourceWrites)throw new System.InvalidOperationException("Source permission revoked before compilation");if(TestRunnerOps.BlocksRemote||ScriptImports.HasPending||UdonIntegration.CompileScheduled||Lightmapping.isRunning||EnvironmentOps.NativeBakePending||PlayTransitions.Pending||EditorApplication.isCompiling||EditorApplication.isUpdating)return;MarkRequested();explicitJob["state"]="dispatched";explicitJob["dispatched_utc"]=System.DateTime.UtcNow.ToString("o");SaveExplicit();CompilationPipeline.RequestScriptCompilation();}
             catch(System.Exception e){explicitJob["error"]=Trim(e.GetBaseException().Message,1000);FinishExplicit("request_failed");}
         }
@@ -117,7 +117,7 @@ namespace TimingPlanet.ProjectBridge
         {
             if(!ExplicitPending||EditorApplication.isCompiling||EditorApplication.isUpdating)return;
             string stamp=explicitJob.Value<string>("dispatched_utc")??explicitJob.Value<string>("requested_utc");
-            if(System.DateTime.TryParse(stamp,out var since)&&(System.DateTime.UtcNow-since.ToUniversalTime()).TotalSeconds>=30)FinishExplicit("idle_without_terminal_event");
+            if(DeveloperWorkflowPolicy.TryUtcTimestamp(stamp,out var since)&&(System.DateTime.UtcNow-since.ToUniversalTime()).TotalSeconds>=30)FinishExplicit("idle_without_terminal_event");
         }
         internal static void MarkRequested() { Diagnostics.Clear(); errorCount = warningCount = 0; Store("requested"); }
         private static void Store(string state) => SessionState.SetString(CompileKey, new JObject { ["state"] = state, ["observed_utc"] = System.DateTime.UtcNow.ToString("o"), ["diagnostics"] = Diagnostics.DeepClone(), ["error_count"] = errorCount, ["warning_count"] = warningCount, ["possibly_truncated"] = errorCount + warningCount > Diagnostics.Count }.ToString(Newtonsoft.Json.Formatting.None));
