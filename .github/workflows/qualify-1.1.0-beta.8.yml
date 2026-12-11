@@ -1,9 +1,9 @@
-name: Qualify TP-MCP 1.1.0-beta.4
+name: Qualify TP-MCP 1.1.0-beta.8
 on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/qualify-1.1.0-beta.4.yml'
+      - '.github/workflows/qualify-1.1.0-beta.8.yml'
 permissions:
   contents: read
 jobs:
@@ -27,18 +27,19 @@ jobs:
           import pathlib,hashlib,subprocess
           manifest=pathlib.Path('SHA256SUMS')
           rows={p:h for h,p in (l.split('  ',1) for l in manifest.read_text(encoding='utf-8').splitlines() if l)}
-          for p in [".github/workflows/qualify-1.1.0-beta.4.yml","CHANGELOG.md","com.timingplanet.projectbridge/Editor/BridgeServer.cs","com.timingplanet.projectbridge/Editor/DeveloperWorkflowPolicy.cs","com.timingplanet.projectbridge/Editor/ToolCatalog.cs","com.timingplanet.projectbridge/Editor/VrcCreation.cs","com.timingplanet.projectbridge/Tests/Editor/AssetWorkflowTests.cs","com.timingplanet.projectbridge/package.json","docs/INSTALL.md","docs/RELEASE-1.1.0-beta.4.md","docs/TECHNICAL.md","tests/Test-ReleaseSmoke.ps1","tests/portable/DeveloperWorkflowTests.cs","tests/validate_source.py","tools/archive-stamps.json"]:
+          for p in [".github/workflows/draft-preview-release.yml",".github/workflows/implement-1.0.11.yml",".github/workflows/implement-1.0.12.yml",".github/workflows/public-notes-cleanup.yml",".github/workflows/publish-approved-1.0.0.yml",".github/workflows/publish-approved-1.0.1.yml",".github/workflows/publish-approved-1.0.10.yml",".github/workflows/publish-approved-1.0.11.yml",".github/workflows/publish-approved-1.0.12.yml",".github/workflows/publish-approved-1.0.13.yml",".github/workflows/publish-approved-1.0.14.yml",".github/workflows/publish-approved-1.0.15.yml",".github/workflows/publish-approved-1.0.16.yml",".github/workflows/publish-approved-1.0.2.yml",".github/workflows/publish-approved-1.0.3.yml",".github/workflows/publish-approved-1.0.4.yml",".github/workflows/publish-approved-1.0.5.yml",".github/workflows/publish-approved-1.0.6.yml",".github/workflows/publish-approved-1.0.7.yml",".github/workflows/publish-approved-1.0.8.yml",".github/workflows/publish-approved-1.0.9.yml",".github/workflows/qualify-1.0.12.yml",".github/workflows/qualify-1.0.13.yml",".github/workflows/qualify-1.0.14.yml",".github/workflows/qualify-1.0.15.yml",".github/workflows/qualify-1.0.16.yml",".github/workflows/qualify-1.1.0-alpha.1.yml",".github/workflows/qualify-1.1.0-alpha.2.yml",".github/workflows/qualify-1.1.0-alpha.3.yml",".github/workflows/qualify-1.1.0-alpha.4.yml",".github/workflows/qualify-1.1.0-beta.1.yml",".github/workflows/qualify-1.1.0-beta.2.yml",".github/workflows/qualify-1.1.0-beta.3.yml",".github/workflows/qualify-1.1.0-beta.4.yml",".github/workflows/qualify-1.1.0-beta.5.yml",".github/workflows/qualify-1.1.0-beta.6.yml",".github/workflows/qualify-1.1.0-beta.7.yml","tools/implement_1_0_12.py"]: rows.pop(p,None)
+          for p in [".github/workflows/qualify-1.1.0-beta.8.yml","CHANGELOG.md","PUBLISHING.md","README.md","com.timingplanet.projectbridge/Editor/BridgeLogs.cs","com.timingplanet.projectbridge/Editor/BridgeServer.cs","com.timingplanet.projectbridge/Editor/DeveloperWorkflowPolicy.cs","com.timingplanet.projectbridge/Editor/OptionalLightingOps.cs","com.timingplanet.projectbridge/Editor/ScriptImports.cs","com.timingplanet.projectbridge/Editor/TestRunnerOps.cs","com.timingplanet.projectbridge/package.json","docs/INSTALL.md","docs/LIGHTING.md","docs/RELEASE-1.1.0-beta.8.md","docs/TECHNICAL.md","tests/Test-ReleaseSmoke.ps1","tests/portable/DeveloperWorkflowTests.cs","tests/validate_source.py","tools/archive-stamps.json"]:
               rows[p]=hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
           manifest.write_text(''.join(f'{h}  {p}\n' for p,h in sorted(rows.items())),encoding='utf-8')
           assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in rows.items())
           PY
           python tests/validate_source.py
-          git diff --exit-code 5be0c694664f56dc3af363d92b0afda3187947da -- docs/index.json docs/preview/index.json
+          git diff --exit-code 45ecc7eda4ab6f589016356f9274b62c825fa7ac -- docs/index.json docs/preview/index.json
           git diff --check
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add SHA256SUMS
-          git commit -m 'Seal hardened TP-MCP 1.1.0-beta.4 candidate'
+          git commit -m 'Seal hardened TP-MCP 1.1.0-beta.8 candidate'
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git push origin HEAD:main
   validate:
@@ -65,7 +66,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet test tests/portable/TPMCP.Portable.Tests.csproj --configuration Release
-      - run: python tools/prepare_release.py --tag v1.1.0-beta.4 --output dist
+      - run: python tools/prepare_release.py --tag v1.1.0-beta.8 --output dist
       - name: Parse Windows smoke script
         if: runner.os == 'Windows'
         shell: pwsh
@@ -78,7 +79,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p qa-kit
-          cp docs/BETA-1.1.0-LIVE-QA.md docs/RELEASE-1.1.0-alpha.{1,2,3,4}.md docs/RELEASE-1.1.0-beta.1.md docs/RELEASE-1.1.0-beta.2.md docs/RELEASE-1.1.0-beta.3.md docs/RELEASE-1.1.0-beta.4.md tests/Test-ReleaseSmoke.ps1 tests/Test-Responsiveness.ps1 qa-kit/
+          cp docs/BETA-1.1.0-LIVE-QA.md docs/RELEASE-1.1.0-alpha.{1,2,3,4}.md docs/RELEASE-1.1.0-beta.1.md docs/RELEASE-1.1.0-beta.2.md docs/RELEASE-1.1.0-beta.3.md docs/RELEASE-1.1.0-beta.4.md docs/RELEASE-1.1.0-beta.5.md docs/RELEASE-1.1.0-beta.6.md docs/RELEASE-1.1.0-beta.7.md docs/RELEASE-1.1.0-beta.8.md tests/Test-ReleaseSmoke.ps1 tests/Test-Responsiveness.ps1 qa-kit/
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -91,3 +92,5 @@ jobs:
           name: tp-mcp-package-${{ needs.seal.outputs.sha }}
           path: dist/
           if-no-files-found: error
+
+# Qualification retry: isolate direct-volume validation loop variable.

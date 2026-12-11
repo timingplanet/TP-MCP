@@ -289,9 +289,11 @@ See [beta.5 notes](RELEASE-1.1.0-beta.5.md). Generated ProBuilder render referen
 
 ### Direct Light Volumes output tracking
 
-Beta.6 enables guarded dispatch for installed Light Volumes 3.0.1. The existing lighting_status action reports the separate durable volume_output_job receipt. Local review is mandatory because vendor void calls do not certify completion; no automatic replay or success inference. See [lighting documentation](LIGHTING.md).
+Beta.6 enables guarded dispatch for installed Light Volumes 3.0.1. The existing lighting_status action reports the separate durable volume_output_job receipt. Vendor void calls do not certify completion. The former mandatory review lock was superseded in beta.7; no automatic replay or success inference. See [lighting documentation](LIGHTING.md).
 
 
 ### Non-modal operation recovery
 
 Beta.7 observes persistent Light Volumes outputs automatically, releases the normal operation lock on stable evidence and preserves honest unknown outcomes. Use integrations lighting_status or bakery_status with acknowledge=true, confirm=true and exact expected_job_id for uncertain jobs. Package and test acknowledgement no longer display a modal dialog. No automatic replay; actual observed active operations and local permissions still gate writes. See [lighting documentation](LIGHTING.md).
+
+Beta.8 advances volume observation through status polling and the deferred wake pump. Valid outputs receive their full settling period even when the missing-output timeout has elapsed. Identical persistent outputs settle as `outputs_observed_unchanged`, not proof of new generation. An uncertain, non-running Bakery receipt does not block Light Volumes. Acknowledging an unknown test run requires scene write permission and idle Edit Mode, not trusted C# execution. Receipt timestamp parsing uses invariant culture in import, compile and heartbeat paths.

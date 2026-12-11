@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.8
+
+**Unpublished qualification candidate.** Fix Light Volumes settle/timeout ordering and background observation, report unchanged valid outputs without a recovery click, decouple terminal Bakery receipts from Light Volumes, and remove trusted C# permission from test receipt acknowledgement. Parse relevant timestamps using invariant culture. Retire obsolete one-off workflows and update release documentation. See [beta.8 notes](docs/RELEASE-1.1.0-beta.8.md).
+
 ## 1.1.0-beta.7
 
 **Unpublished qualification candidate.** Remove mandatory human review dialogs from remote package/test recovery and normal direct Light Volumes output workflows. Observe persistent outputs automatically; support non-modal exact-job acknowledgement for uncertain lighting jobs. Retain permissions, input checks and no-replay semantics. See [beta.7 notes](docs/RELEASE-1.1.0-beta.7.md).
