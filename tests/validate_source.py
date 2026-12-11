@@ -414,10 +414,12 @@ assert "DispatchTimeoutSeconds" in lighting and "dispatch expired before invocat
 assert "lighting_generate_atlas" in catalog and "lighting_bake_shadows" in catalog
 assert "asset_dependency_hash" in lighting and "RunVolumeOutput" in lighting
 
-# Disabled direct volume-output actions cannot invoke vendor mutations.
+# Direct output actions queue only; the guarded main-thread pump invokes a public vendor method.
 volume_output=lighting.split('static JObject RunVolumeOutput(',1)[1].split('internal static JToken Run',1)[0]
-assert 'throw new InvalidOperationException' in volume_output and 'method.Invoke' not in volume_output
-assert '["direct_atlas_enabled"]=false' in lighting and '["direct_shadow_enabled"]=false' in lighting
+assert 'method.Invoke' not in volume_output and 'EditorWake.RequestDeferred()' in volume_output
+for guard in ['VolumeMethod(false)!=null','VolumeMethod(true)!=null','red.sim.LightVolumesEditor','VolumeRegistry','VolumeTargets','VolumeEditorIdle','VolumeNeedsReview','VolumeBlocks','awaiting_local_review','ReviewVolumeLocally','interrupted_unknown','method.Invoke(null,new[]{argument})','VolumeDurableKey','outputs_before','outputs_after_review']:
+    assert guard in lighting,guard
+assert 'ReviewVolumeLocally()' in dash
 
 # Preview users see their channel by default; both future VCC addresses are explicit.
 assert 'IsPreviewVersion(BridgeServer.Version)' in updates and 'PreviewListing' in updates

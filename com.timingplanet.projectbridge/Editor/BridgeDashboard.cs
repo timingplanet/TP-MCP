@@ -421,8 +421,10 @@ namespace TimingPlanet.ProjectBridge
                 +" | Bake-enabled volumes missing textures: "+readiness.Value<int>("bake_enabled_volumes_missing_textures"));
             c=Card(body,"Bakery bake tracking");var bakery=(JObject)OptionalLightingOps.Run("bakery_status",new JObject());
             Text(c,"Tracked Bakery job: "+(bakery["job"]?.Value<string>("state")??"None"));
-            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Progressive bakes can generate volumes and an atlas. Direct atlas and shadow actions are disabled pending safe lifecycle qualification.",true);
+            Text(c,"Use integrations lighting_status and lighting_components to inspect supported APIs; Bakery bake dispatch is experimental. Progressive bakes can generate volumes and an atlas. Direct atlas and shadow actions use supported Light Volumes 3.0.1 public APIs and require local completion review.",true);
             if(OptionalLightingOps.NeedsReview){Text(c,"Bakery outcome uncertain; inspect the vendor UI before acknowledging.",true);c.Add(ButtonOf("Review unknown Bakery outcome",()=>{OptionalLightingOps.ReviewUnknownLocally();RefreshPage();}));}
+            c=Card(body,"Light Volumes output tracking");Text(c,"Tracked job: "+(lighting["volume_output_job"]?.Value<string>("state")??"None"));Text(c,"Atlas API: "+lighting.Value<bool>("direct_atlas_enabled")+" | Shadow API: "+lighting.Value<bool>("direct_shadow_enabled"));
+            if(OptionalLightingOps.VolumeNeedsReview)c.Add(ButtonOf("Review Light Volumes output",()=>{OptionalLightingOps.ReviewVolumeLocally();RefreshPage();}));
             c=Card(body,"Documentation");c.Add(ButtonOf("Bakery manual",()=>Application.OpenURL("https://geom.io/bakery/wiki/index.php?title=Manual")));
             c.Add(ButtonOf("VRC Light Volumes documentation",()=>Application.OpenURL("https://github.com/REDSIM/VRCLightVolumes")));
         }

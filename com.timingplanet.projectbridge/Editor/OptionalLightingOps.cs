@@ -30,6 +30,15 @@ namespace TimingPlanet.ProjectBridge
             {"volume_audiolink","VRCLightVolumes.LightVolumeAudioLink"}
         };
         static JObject job;
+        static JObject volumeJob;
+        const string VolumeKey="TimingPlanet.ProjectBridge.VolumeOutput.v1";
+        static string VolumeDurableKey=>VolumeKey+"."+Application.dataPath;
+        static bool VolumeQueued=>volumeJob?.Value<string>("state")=="queued";
+        static bool VolumeDispatching=>volumeJob?.Value<string>("state")=="dispatching";
+        internal static bool VolumeNeedsReview=>volumeJob?.Value<string>("state")=="awaiting_local_review"||volumeJob?.Value<string>("state")=="interrupted_unknown";
+        static bool VolumeBlocks=>VolumeQueued||VolumeDispatching||VolumeNeedsReview;
+        static void SaveVolume(){string data=volumeJob.ToString(Newtonsoft.Json.Formatting.None);SessionState.SetString(VolumeKey,data);EditorPrefs.SetString(VolumeDurableKey,data);}
+        static void FinishVolume(string state,string note){volumeJob["state"]=state;volumeJob["note"]=note;volumeJob["state_utc"]=DateTime.UtcNow.ToString("o");SaveVolume();}
         static EventInfo finishEvent;
         static EventHandler finishHandler;
         const double DispatchTimeoutSeconds = 30;
@@ -38,12 +47,13 @@ namespace TimingPlanet.ProjectBridge
         static volatile bool completionObserved;
         static bool sawRunning;
         static Action pendingDispatch;
-        internal static bool NeedsPump => Pending && job.Value<string>("state")!="dispatching";
+        internal static bool NeedsPump => VolumeQueued||(Pending && job.Value<string>("state")!="dispatching");
         // Main-thread only, outside RPC dispatch. Take the closure before invocation so
         // reentrant editor callbacks cannot dispatch the same bake twice.
         internal static void Pump()
         {
             Tick();
+            if(VolumeQueued){PumpVolume();return;}
             if(job.Value<string>("state")!="queued")return;
             var dispatch=pendingDispatch;pendingDispatch=null;
             if(dispatch==null){End("canceled_before_dispatch","Bakery queued dispatch was lost; no vendor render invoked.");return;}
@@ -53,6 +63,10 @@ namespace TimingPlanet.ProjectBridge
         {
             try { job = JObject.Parse(SessionState.GetString(Key,"{}")); if(job.Count==0)job=JObject.Parse(EditorPrefs.GetString(DurableKey,"{}")); } catch { job = new JObject(); }
             if (Pending) { job["state"]=job.Value<string>("state")=="queued"?"canceled_before_dispatch":"interrupted"; job["note"]="Domain changed; queued dispatch canceled, or active outcome unknown."; Save(); }
+            try{volumeJob=JObject.Parse(SessionState.GetString(VolumeKey,"{}"));if(volumeJob.Count==0)volumeJob=JObject.Parse(EditorPrefs.GetString(VolumeDurableKey,"{}"));}
+            catch{volumeJob=new JObject();}
+            if(VolumeQueued)FinishVolume("canceled_before_dispatch","Reload canceled undispatched volume request; no replay.");
+            else if(VolumeDispatching||VolumeNeedsReview)FinishVolume("interrupted_unknown","Editor reload or restart; inspect vendor operation and output assets locally before releasing write lock. Never replay.");
             EditorApplication.update += Tick;
             AssemblyReloadEvents.beforeAssemblyReload += Unsubscribe;
         }
@@ -89,7 +103,7 @@ namespace TimingPlanet.ProjectBridge
             try { return ReadStatic(RendererType(),"bakeInProgress") is bool b ? (bool?)b : null; }
             catch { return null; }
         }
-        internal static bool BlocksWrites() => Pending || NeedsReview || Busy()==true;
+        internal static bool BlocksWrites() => VolumeBlocks || Pending || NeedsReview || Busy()==true;
         static string PackageVersion(string id) => UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(p=>p.name==id)?.version;
         static bool AudioInstalled()=>PackageVersion("com.llealloo.audiolink")!=null;
         static bool VolumeInstalled()=>PackageVersion(VolumePackage)!=null;
@@ -110,8 +124,8 @@ namespace TimingPlanet.ProjectBridge
                 ["audiolink_version"]=PackageVersion("com.llealloo.audiolink"),
                 ["scene_readiness"]=SceneReadiness(),
                 ["components"]=new JArray(Types.Select(x=>new JObject{["kind"]=x.Key,["type"]=x.Value,["available"]=ComponentType(x.Key)!=null&&(!IsVolume(x.Key)||VolumeInstalled())})),
-                ["direct_atlas_enabled"]=false,["direct_shadow_enabled"]=false,
-                ["note"]="Optional authoring and Bakery dispatch. Progressive volume outputs were live-tested on Light Volumes 3.0.1. Direct atlas and shadow actions are disabled in this preview. Runtime AudioLink remains unqualified."
+                ["direct_atlas_enabled"]=VolumeMethod(false)!=null,["direct_shadow_enabled"]=VolumeMethod(true)!=null,["volume_output_job"]=VolumeStatus(),
+                ["note"]="Optional authoring and Bakery dispatch. Progressive volume outputs were live-tested on Light Volumes 3.0.1. Direct atlas and shadow dispatch requires the supported public API, clean saved scene and local completion review. Runtime AudioLink remains unqualified."
             };
         }
         static JObject SceneReadiness()
@@ -511,36 +525,201 @@ namespace TimingPlanet.ProjectBridge
             }
             catch(Exception e){End("dispatch_outcome_unknown","Bakery API threw; partial effects may remain: "+e.GetBaseException().Message);}
         }
-        // The vendor calls are synchronous and may return silently. Report assigned outputs and
-        // their imported hashes so callers can distinguish new evidence from existing data.
-        static JObject VolumeOutputs(Component manager, bool shadows)
+        // Exact public editor API; no arbitrary caller-controlled reflection.
+        // Restrict direct output mutations to the version targeted for native QA.
+        static MethodInfo VolumeMethod(bool shadows)
         {
-            var outputs=new JObject();
-            var components=shadows
-                ? ComponentsIn(manager.gameObject.scene).Where(c=>Kind(c)=="point_light_volume").ToArray()
-                : new[]{manager};
-            foreach(var component in components)
+            if(PackageVersion(VolumePackage)!="3.0.1")return null;
+            try
             {
-                var data=Inspect(component);
-                var textures=data["generated_textures"] as JObject;
-                if(textures==null)continue;
-                foreach(var entry in textures.Properties())
-                {
-                    if(!(entry.Value is JObject texture))continue;
-                    string path=texture.Value<string>("asset_path");
-                    if(!string.IsNullOrEmpty(path))texture["asset_dependency_hash"]=AssetDatabase.GetAssetDependencyHash(path).ToString();
-                }
-                outputs[component.GetInstanceID().ToString()]=textures;
+                var managerType=ComponentType("volume_manager");
+                var context=managerType?.GetProperty("Editor",InstancePublic)?.PropertyType;
+                var assembly=AppDomain.CurrentDomain.GetAssemblies().SingleOrDefault(x=>x.GetName().Name=="red.sim.LightVolumesEditor");
+                if(assembly==null||managerType==null)return null;
+                string name=shadows?"BakeShadowMaps":"GenerateAtlas";
+                var methods=assembly.GetExportedTypes().Where(t=>t.Namespace!=null&&t.Namespace.StartsWith("VRCLightVolumes",StringComparison.Ordinal))
+                    .SelectMany(t=>t.GetMethods(StaticPublic|BindingFlags.DeclaredOnly))
+                    .Where(m=>m.Name==name&&!m.IsGenericMethod&&m.ReturnType==typeof(void)&&m.GetParameters().Length==1).ToArray();
+                var facade=context!=null&&context.FullName!=null&&context.FullName.StartsWith("VRCLightVolumes.",StringComparison.Ordinal)&&context.Name=="LightVolumeManagerEditorContext"
+                    ?methods.Where(m=>m.GetParameters()[0].ParameterType==context).ToArray():Array.Empty<MethodInfo>();
+                if(facade.Length==1)return facade[0];
+                if(facade.Length!=0)return null;
+                var legacy=methods.Where(m=>m.GetParameters()[0].ParameterType==managerType).ToArray();
+                return legacy.Length==1?legacy[0]:null;
             }
-            return outputs;
+            catch{return null;}
         }
-        // Vendor atlas generation may continue after the public API returns.
-        // Preserve action names but reject mutation until lifecycle safety is qualified.
-        static JObject RunVolumeOutput(JObject a, bool shadows)
+        static Component[] VolumeRegistry(Component manager,bool shadows)
         {
-            throw new InvalidOperationException((shadows?"Direct shadow baking":"Direct atlas generation")+
-                " is not enabled in this preview. Use the installed Light Volumes Inspector while TP-MCP is idle. "+
-                "For baked volume output use Unity Progressive; inspect textures with lighting_inspect.");
+            using(var so=new SerializedObject(manager))
+            {
+                var p=so.FindProperty(shadows?"PointLightVolumeInstances":"LightVolumeInstances");
+                if(p==null||!p.isArray||p.arraySize>128)throw new InvalidOperationException("Unsupported or oversized Light Volumes registry; use Inspector");
+                var rows=new List<Component>();
+                for(int i=0;i<p.arraySize;i++)
+                {
+                    var element=p.GetArrayElementAtIndex(i);
+                    if(element.propertyType!=SerializedPropertyType.ObjectReference)throw new InvalidOperationException("Unsupported registry layout");
+                    if(element.objectReferenceValue==null){if(element.objectReferenceInstanceIDValue!=0)throw new InvalidOperationException("Unresolved registry reference");continue;}
+                    var c=element.objectReferenceValue as Component;
+                    if(c==null||Kind(c)!=(shadows?"point_light_volume":"light_volume")||c.gameObject.scene!=manager.gameObject.scene||rows.Contains(c))
+                        throw new InvalidOperationException("Invalid or duplicate registered volume");
+                    using(var v=new SerializedObject(c))
+                        if(v.FindProperty("LightVolumeManager")?.objectReferenceValue!=manager)throw new InvalidOperationException("Registered volume points to another manager");
+                    rows.Add(c);
+                }
+                return rows.ToArray();
+            }
+        }
+        static bool VolumeBool(SerializedObject so,string field)
+        {
+            var p=so.FindProperty(field);
+            if(p==null||p.propertyType!=SerializedPropertyType.Boolean)throw new InvalidOperationException("Unsupported Light Volumes field: "+field);
+            return p.boolValue;
+        }
+        static Component[] VolumeTargets(Component manager,bool shadows)
+        {
+            var selected=new List<Component>();
+            foreach(var c in VolumeRegistry(manager,shadows))
+            {
+                using(var so=new SerializedObject(c))
+                {
+                    if(shadows)
+                    {
+                        if(VolumeBool(so,"Shadows")&&VolumeBool(so,"RebakeShadows"))selected.Add(c);
+                    }
+                    else
+                    {
+                        var reserve=so.FindProperty("ReserveUVSpace");
+                        bool reserved=reserve!=null&&reserve.propertyType==SerializedPropertyType.Boolean&&reserve.boolValue&&!VolumeBool(so,"Bake");
+                        if(!reserved&&new[]{"Texture0","Texture1","Texture2"}.Any(n=>!(so.FindProperty(n)?.objectReferenceValue is Texture3D t)||!EditorUtility.IsPersistent(t)))
+                            throw new InvalidOperationException("Registered regular volume lacks persistent baked source textures: "+ToolCatalog.HierarchyPath(c.gameObject));
+                        selected.Add(c);
+                    }
+                }
+            }
+            if(selected.Count==0)throw new InvalidOperationException(shadows?"No registered lights with Shadows and RebakeShadows enabled":"No registered regular volumes");
+            return selected.ToArray();
+        }
+        static Component VolumeManager(int id)
+        {
+            var scene=SceneManager.GetActiveScene();var scenes=ToolCatalog.EditorScenes();var managers=Managers();
+            if(!scene.IsValid()||!scene.isLoaded||scene.isDirty||string.IsNullOrEmpty(scene.path)||scenes.Length!=1||scenes[0]!=scene||
+                EditorSceneManager.IsPreviewScene(scene)||ToolCatalog.IsNdmfPreviewScene(scene)||PrefabStageUtility.GetCurrentPrefabStage()!=null||
+                managers.Length!=1||managers[0].GetInstanceID()!=id||!managers[0].gameObject.activeInHierarchy)
+                throw new InvalidOperationException("Require exactly one active manager in one saved clean normal scene; no additive or prefab stage");
+            return managers[0];
+        }
+        static JToken VolumeTexture(Component c,string field)
+        {
+            using(var so=new SerializedObject(c))
+            {
+                var p=so.FindProperty(field);
+                if(p==null||p.propertyType!=SerializedPropertyType.ObjectReference||!(p.objectReferenceValue is Texture t))return JValue.CreateNull();
+                string path=AssetDatabase.GetAssetPath(t);bool persistent=EditorUtility.IsPersistent(t)&&!string.IsNullOrEmpty(path);
+                string guid=null;long local=0;
+                bool identity=persistent&&AssetDatabase.TryGetGUIDAndLocalFileIdentifier(t,out guid,out local);
+                return new JObject{["path"]=path,["persistent"]=persistent,["width"]=t.width,["height"]=t.height,
+                    ["depth"]=t is Texture3D tex?(JToken)new JValue(tex.depth):JValue.CreateNull(),
+                    ["guid"]=identity?guid:null,["local_file_id_exact"]=identity?local.ToString(System.Globalization.CultureInfo.InvariantCulture):null,
+                    ["asset_dependency_hash"]=persistent?AssetDatabase.GetAssetDependencyHash(path).ToString():null,
+                    ["identity_observed"]=identity,["dirty"]=EditorUtility.IsDirty(t)};
+            }
+        }
+        static JObject VolumeOutputs(Component manager,bool shadows,Component[] targets)
+        {
+            var rows=new JObject();
+            if(shadows)
+            {
+                foreach(var c in targets)rows[c.GetInstanceID().ToString()]=VolumeTexture(c,"ShadowMapTexture");
+                return new JObject{["target_textures"]=rows,["shadow_collection"]=VolumeTexture(manager,"ShadowTextures"),["scene_dirty"]=manager.gameObject.scene.isDirty};
+            }
+            return new JObject{["atlas_base"]=VolumeTexture(manager,"LightVolumeAtlasBase"),["atlas"]=VolumeTexture(manager,"LightVolumeAtlas"),["scene_dirty"]=manager.gameObject.scene.isDirty};
+        }
+        static JObject VolumeStatus()
+        {
+            var view=(JObject)(volumeJob??new JObject()).DeepClone();
+            if(VolumeNeedsReview&&view.Value<string>("scene")==SceneManager.GetActiveScene().path&&view.Value<string>("domain")==BridgeServer.Domain)
+            {
+                try
+                {
+                    var manager=ToolCatalog.FindComponent(view.Value<int>("manager_id"));
+                    var targets=((JArray)view["target_ids"]).Values<int>().Select(ToolCatalog.FindComponent).ToArray();
+                    var after=VolumeOutputs(manager,view.Value<bool>("shadows"),targets);
+                    view["outputs_observed"]=after;
+                    view["output_snapshot_changed"]=!JToken.DeepEquals(view["outputs_before"],after);
+                }
+                catch(Exception e){view["output_inspection_error"]=e.GetBaseException().Message;}
+            }
+            view["local_review_required"]=VolumeNeedsReview;
+            view["write_lock"]=VolumeBlocks;
+            return view;
+        }
+        internal static void ReviewVolumeLocally()
+        {
+            if(!VolumeNeedsReview||Lightmapping.isRunning||EnvironmentOps.NativeBakePending||Busy()==true||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("Review requires idle Edit Mode; inspect the Light Volumes Inspector and Console");
+            if(!EditorUtility.DisplayDialog("Review Light Volumes output","Verify that Light Volumes packing or shadow baking has stopped, inspect Console and generated textures, and save intentionally if appropriate. Only release the lock when no vendor operation is still running. Acknowledgement is not proof of successful output.","Reviewed; release lock","Keep blocked"))return;
+            if(Lightmapping.isRunning||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||Busy()==true)throw new InvalidOperationException("Editor became busy; review not recorded");
+            var evidence=VolumeStatus();
+            volumeJob["outputs_after_review"]=evidence["outputs_observed"]?.DeepClone();
+            volumeJob["output_snapshot_changed"]=evidence["output_snapshot_changed"]?.DeepClone();
+            FinishVolume("reviewed_unknown","Operator reviewed vendor activity and released lock. Inspect observed assets; no automatic success or replay.");
+        }
+        static bool VolumeEditorIdle()=>!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&!PlayTransitions.Pending&&
+            !Lightmapping.isRunning&&!EnvironmentOps.NativeBakePending&&!Pending&&!NeedsReview&&Busy()!=true&&!DeveloperPackages.BlocksWrites&&
+            !ScriptImports.HasPending&&!BridgeLogs.NeedsPump&&!UdonIntegration.CompileScheduled&&!TestRunnerOps.BlocksRemote&&!ScenarioOps.Active;
+        static void PumpVolume()
+        {
+            if(!VolumeQueued)return;
+            if(ScriptImports.Expired(volumeJob.Value<string>("requested_utc"),DateTime.UtcNow,120)){FinishVolume("canceled_before_dispatch","Volume request expired; no vendor invocation.");return;}
+            if(!ScriptImports.Expired(volumeJob.Value<string>("requested_utc"),DateTime.UtcNow,1))return;
+            try
+            {
+                if(!BridgeServer.AllowWrites||!VolumeEditorIdle()||volumeJob.Value<string>("scene")!=SceneManager.GetActiveScene().path||
+                    volumeJob.Value<int>("scene_handle")!=SceneManager.GetActiveScene().handle)throw new InvalidOperationException("Scene, editor state or permission changed");
+                bool shadows=volumeJob.Value<bool>("shadows");var manager=VolumeManager(volumeJob.Value<int>("manager_id"));
+                var method=VolumeMethod(shadows)??throw new InvalidOperationException("Supported public vendor API unavailable");
+                var targets=VolumeTargets(manager,shadows);
+                if(!targets.Select(c=>c.GetInstanceID()).SequenceEqual(((JArray)volumeJob["target_ids"]).Values<int>())||
+                    !JToken.DeepEquals(volumeJob["outputs_before"],VolumeOutputs(manager,shadows,targets)))throw new InvalidOperationException("Targets or output identities changed; inspect again");
+                object argument=manager;
+                if(method.GetParameters()[0].ParameterType!=manager.GetType())
+                {
+                    argument=manager.GetType().GetProperty("Editor",InstancePublic)?.GetValue(manager,null);
+                    if(argument==null||argument.GetType()!=method.GetParameters()[0].ParameterType||
+                        !(argument.GetType().GetProperty("IsValid",InstancePublic)?.GetValue(argument,null) is bool valid)||!valid)
+                        throw new InvalidOperationException("Vendor editor context is invalid");
+                }
+                volumeJob["vendor_method"]=method.DeclaringType.FullName+"."+method.Name;
+                volumeJob["dispatch_utc"]=DateTime.UtcNow.ToString("o");FinishVolume("dispatching","Vendor call entering; do not replay.");
+                method.Invoke(null,new[]{argument});
+                volumeJob["vendor_returned_utc"]=DateTime.UtcNow.ToString("o");
+                FinishVolume("awaiting_local_review","Vendor returned void. Atlas may still be packing; inspect output and Console, then review in Control Center > Lighting. No success inferred.");
+            }
+            catch(Exception e)
+            {
+                bool invoked=VolumeDispatching;
+                volumeJob["error"]=e.GetBaseException().Message;
+                FinishVolume(invoked?"interrupted_unknown":"canceled_before_dispatch",invoked?"Partial effects possible; local review required.":"Validation failed before invocation; no vendor call.");
+            }
+        }
+        static JObject RunVolumeOutput(JObject a,bool shadows)
+        {
+            CheckEdit(a,true);
+            if(!VolumeEditorIdle())throw new InvalidOperationException("Wait for idle scripts, tests, packages and bakes");
+            if(a.Value<bool?>("allow_lighting_changes")!=true||a.Value<bool?>("allow_existing_lighting")!=true)
+                throw new ArgumentException("Back up lighting assets first; allow_lighting_changes and allow_existing_lighting must both be true");
+            if(volumeJob.Value<string>("state")!=null&&a.Value<string>("expected_job_id")!=volumeJob.Value<string>("job_id"))
+                throw new ArgumentException("Inspect lighting_status.volume_output_job and supply the previous expected_job_id");
+            var method=VolumeMethod(shadows)??throw new InvalidOperationException("Requires compatible public Light Volumes 3.0.1 editor API; use vendor Inspector for other versions");
+            var manager=VolumeManager(ToolCatalog.RequiredId(a,"id"));var targets=VolumeTargets(manager,shadows);
+            var before=VolumeOutputs(manager,shadows,targets);var scene=SceneManager.GetActiveScene();
+            volumeJob=new JObject{["job_id"]=Guid.NewGuid().ToString("N"),["state"]="queued",["domain"]=BridgeServer.Domain,["scene"]=scene.path,["scene_handle"]=scene.handle,
+                ["manager_id"]=manager.GetInstanceID(),["shadows"]=shadows,["action"]=shadows?"lighting_bake_shadows":"lighting_generate_atlas",["target_ids"]=new JArray(targets.Select(c=>c.GetInstanceID())),
+                ["target_count"]=targets.Length,["outputs_before"]=before,["requested_utc"]=DateTime.UtcNow.ToString("o"),
+                ["note"]="Queued public vendor call. Poll lighting_status; local completion review required. Generated assets may be overwritten; no Undo."};
+            SaveVolume();BridgeServer.InvalidateSceneToken();EditorWake.RequestDeferred();return VolumeStatus();
         }
 
         internal static JToken Run(string action,JObject a)
