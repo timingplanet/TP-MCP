@@ -3,7 +3,7 @@ import json, re, pathlib, hashlib
 root=pathlib.Path(__file__).resolve().parents[1]
 pkg=root/'com.timingplanet.projectbridge'
 manifest=json.loads((pkg/'package.json').read_text(encoding="utf-8"))
-assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.3'
+assert manifest['name']=='com.timingplanet.projectbridge' and manifest['version']=='1.1.0-beta.4'
 assert manifest['dependencies']=={'com.unity.nuget.newtonsoft-json':'3.0.2'}
 asm=json.loads((pkg/'Editor/ProjectBridge.Editor.asmdef').read_text(encoding="utf-8")); assert asm['includePlatforms']==['Editor']
 files=list((pkg/'Editor').glob('*.cs')); assert len(files)==53  # 1.0.4: bounded operation receipt journal
@@ -706,3 +706,9 @@ for name,guards in {
     for guard in guards: assert guard in source,(name,guard)
 assert 'EditorApplication.delayCall' not in integration
 assert 'InstalledUdonSdkSelectsNonGenericProgramVariableGetter' in fixture
+
+# Beta.4 expression edit safety and stock SDK representation contracts.
+for guard in ['EditorJsonUtility.ToJson(asset,false)','expression-live-revision-v1','RequireExpressionRevision(obj,a.Value<string>("expected_revision"))','result["revision"]=ExpressionRevision(asset)','StockExpressionSettings(actual,AdvancedSettings(entry))','SetControlValue(item,isNew,oldKind,kind,a["value"])','requires distinct sub_parameters']:
+    assert guard in expressions,guard
+assert expressions.index('RequireExpressionRevision(obj,a.Value<string>("expected_revision"))') < expressions.index('Undo.RegisterCompleteObjectUndo(obj,"Edit expression asset")')
+for name in ['InstalledExpressionRevisionDetectsUnsavedNativeEdits','InstalledStockExpressionDefaultCanBeUpdated','InstalledMenuControlRetainsValueOnOmittedUpdate']: assert name in fixture

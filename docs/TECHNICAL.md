@@ -275,3 +275,8 @@ See [beta.2 notes](RELEASE-1.1.0-beta.2.md). Use local_file_id_exact with GUID f
 ### Beta.3 regression contract
 
 See [beta.3 notes](RELEASE-1.1.0-beta.3.md). project.context includes udon_compile_job; dispatch return is not proof of successful SDK compilation. Matching terminal source compilation errors permit reviewed hash-guarded repair without waiting for receipt expiry. Unity 6 and Soba remain future qualification targets, not current compatibility claims.
+
+
+### Beta.4 regression contract
+
+See [beta.4 notes](RELEASE-1.1.0-beta.4.md). Expression revisions now combine live serialized state and physical asset revision; treat them as opaque and refresh after mutations, saves or reloads. Existing stock parameters accept valid legacy default edits; customized representations remain Inspector-only. Same-kind controls preserve omitted values.

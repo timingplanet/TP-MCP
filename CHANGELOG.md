@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-beta.4
+
+**Unpublished feature-frozen candidate.** Detect unsaved expression revision conflicts, permit ordinary SDK parameter default edits while guarding customized representations, preserve omitted same-kind menu values, and clarify duplicate puppet axis errors. See [beta.4 notes](docs/RELEASE-1.1.0-beta.4.md) for native retest requirements.
+
 ## 1.1.0-beta.3
 
 **Unpublished feature-frozen candidate.** Fix Udon variable getter overload resolution, reconcile terminal source compiler errors before reviewed repairs, and route explicit Udon compiler requests through bounded deferred dispatch with session receipts. See [beta.3 notes](docs/RELEASE-1.1.0-beta.3.md) for native retest requirements.
