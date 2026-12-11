@@ -417,8 +417,8 @@ assert "asset_dependency_hash" in lighting and "RunVolumeOutput" in lighting
 # Direct output actions queue only; the guarded main-thread pump invokes a public vendor method.
 volume_output=lighting.split('static JObject RunVolumeOutput(',1)[1].split('internal static JToken Run',1)[0]
 assert 'method.Invoke' not in volume_output and 'EditorWake.RequestDeferred()' in volume_output
-for guard in ['VolumeMethod(false)!=null','VolumeMethod(true)!=null','red.sim.LightVolumesEditor','VolumeRegistry','VolumeTargets','VolumeEditorIdle','VolumeNeedsReview','VolumeBlocks','awaiting_local_review','ReviewVolumeLocally','interrupted_unknown','method.Invoke(null,new[]{argument})','VolumeDurableKey','outputs_before','outputs_after_review']:
-    assert guard in lighting,guard
+for volume_guard in ['VolumeMethod(false)!=null','VolumeMethod(true)!=null','red.sim.LightVolumesEditor','VolumeRegistry','VolumeTargets','VolumeEditorIdle','VolumeNeedsReview','VolumeBlocks','awaiting_local_review','ReviewVolumeLocally','interrupted_unknown','method.Invoke(null,new[]{argument})','VolumeDurableKey','outputs_before','outputs_after_review']:
+    assert volume_guard in lighting,volume_guard
 assert 'ReviewVolumeLocally()' in dash
 
 # Preview users see their channel by default; both future VCC addresses are explicit.

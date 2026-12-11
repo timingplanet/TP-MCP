@@ -92,3 +92,5 @@ jobs:
           name: tp-mcp-package-${{ needs.seal.outputs.sha }}
           path: dist/
           if-no-files-found: error
+
+# Qualification retry: isolate direct-volume validation loop variable.
