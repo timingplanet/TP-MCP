@@ -94,6 +94,66 @@ namespace TimingPlanet.ProjectBridge.Tests
             }
             finally{Object.DestroyImmediate(clip);EditorSceneManager.ClosePreviewScene(scene);}
         }
+        [TestCase(true)]
+        [TestCase(false)]
+        public void InstalledExpressionRevisionDetectsUnsavedNativeEdits(bool menu)
+        {
+            var type=VrchatTools.FindType(menu?"VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu":"VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters");
+            if(type==null)Assert.Ignore("Avatars SDK not installed");
+            string path="Assets/TPMCP_ExpressionRevision_"+Guid.NewGuid().ToString("N")+".asset";
+            var asset=ScriptableObject.CreateInstance(type);
+            try
+            {
+                AssetDatabase.CreateAsset(asset,path);
+                var so=new SerializedObject(asset);var entries=so.FindProperty(menu?"controls":"parameters");
+                entries.arraySize=0;so.ApplyModifiedPropertiesWithoutUndo();AssetDatabase.SaveAssetIfDirty(asset);
+                string before=VrcCreation.ExpressionRevision(asset);Assert.AreEqual(before,VrcCreation.ExpressionRevision(asset));
+                if(menu){so.Update();entries=so.FindProperty("controls");entries.InsertArrayElementAtIndex(0);entries.GetArrayElementAtIndex(0).FindPropertyRelative("name").stringValue="Unsaved";so.ApplyModifiedPropertiesWithoutUndo();}
+                else{VrcCreation.AppendFreshParameter(asset,0);EditorUtility.SetDirty(asset);}
+                string after=VrcCreation.ExpressionRevision(asset);Assert.AreNotEqual(before,after);
+                Assert.Throws<InvalidOperationException>(()=>VrcCreation.RequireExpressionRevision(asset,before));
+                VrcCreation.RequireExpressionRevision(asset,after);
+                so.Update();Assert.AreEqual(1,so.FindProperty(menu?"controls":"parameters").arraySize);
+            }
+            finally{AssetDatabase.DeleteAsset(path);if(asset!=null)Object.DestroyImmediate(asset);}
+        }
+        [TestCase("Bool",1f)]
+        [TestCase("Int",2f)]
+        [TestCase("Float",.5f)]
+        public void InstalledStockExpressionDefaultCanBeUpdated(string kind,float value)
+        {
+            var type=VrchatTools.FindType("VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionParameters");
+            if(type==null)Assert.Ignore("Avatars SDK not installed");
+            var asset=ScriptableObject.CreateInstance(type);
+            try
+            {
+                var so=new SerializedObject(asset);so.FindProperty("parameters").arraySize=0;so.ApplyModifiedPropertiesWithoutUndo();
+                VrcCreation.AppendFreshParameter(asset,0);so.Update();var item=so.FindProperty("parameters").GetArrayElementAtIndex(0);
+                var valueType=item.FindPropertyRelative("valueType");valueType.enumValueIndex=Array.IndexOf(valueType.enumNames,kind);
+                item.FindPropertyRelative("defaultValue").floatValue=0;item.FindPropertyRelative("saved").boolValue=false;item.FindPropertyRelative("networkSynced").boolValue=false;so.ApplyModifiedPropertiesWithoutUndo();so.Update();
+                item=so.FindProperty("parameters").GetArrayElementAtIndex(0);var before=VrcCreation.ParameterRows(asset);
+                VrcCreation.SetParameterDefault(asset,item,kind,value,false);so.ApplyModifiedPropertiesWithoutUndo();so.Update();
+                item=so.FindProperty("parameters").GetArrayElementAtIndex(0);Assert.AreEqual(value,item.FindPropertyRelative("defaultValue").floatValue);
+                Assert.IsFalse(item.FindPropertyRelative("saved").boolValue);Assert.IsTrue(JToken.DeepEquals(before,VrcCreation.ParameterRows(asset)));
+            }
+            finally{Object.DestroyImmediate(asset);}
+        }
+        [Test]
+        public void InstalledMenuControlRetainsValueOnOmittedUpdate()
+        {
+            var type=VrchatTools.FindType("VRC.SDK3.Avatars.ScriptableObjects.VRCExpressionsMenu");
+            if(type==null)Assert.Ignore("Avatars SDK not installed");
+            var asset=ScriptableObject.CreateInstance(type);
+            try
+            {
+                var so=new SerializedObject(asset);var entries=so.FindProperty("controls");entries.arraySize=1;
+                var item=entries.GetArrayElementAtIndex(0);var controlType=item.FindPropertyRelative("type");controlType.enumValueIndex=Array.IndexOf(controlType.enumNames,"Button");
+                VrcCreation.SetControlValue(item,true,"Button","Button",new JValue(2));so.ApplyModifiedPropertiesWithoutUndo();so.Update();
+                item=so.FindProperty("controls").GetArrayElementAtIndex(0);VrcCreation.SetControlValue(item,false,"Button","Button",null);so.ApplyModifiedPropertiesWithoutUndo();so.Update();
+                Assert.AreEqual(2f,so.FindProperty("controls").GetArrayElementAtIndex(0).FindPropertyRelative("value").floatValue);
+            }
+            finally{Object.DestroyImmediate(asset);}
+        }
         [Test]
         public void InstalledAvatarSdkFreshParameterDoesNotClonePreviousEntry()
         {

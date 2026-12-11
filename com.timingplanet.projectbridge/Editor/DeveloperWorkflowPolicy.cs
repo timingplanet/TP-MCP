@@ -203,6 +203,12 @@ namespace TimingPlanet.ProjectBridge
             if(state=="dispatching"&&!sameDomain)return "interrupted_unknown";
             return null;
         }
+        internal static float ControlValue(bool isNew,string oldKind,string kind,float current,float? supplied)
+            =>supplied??(isNew||oldKind!=kind?1f:current);
+        internal static bool ValidLegacyExpressionDefault(string kind,float value)
+            =>!float.IsNaN(value)&&!float.IsInfinity(value)&&(kind=="Bool"?(value==0||value==1):kind=="Int"?(value>=0&&value<=255&&value==Math.Floor(value)):kind=="Float"&&value>=-1&&value<=1);
+        internal static bool StockExpressionSettings(JObject actual,JObject stock)
+            =>actual!=null&&stock!=null&&!actual.Properties().Concat(stock.Properties()).Any(p=>p.Value.Type==JTokenType.String&&p.Value.Value<string>().StartsWith("uninspected:",StringComparison.Ordinal))&&JToken.DeepEquals(actual,stock);
         internal static bool ActiveImportReceipt(string state,bool sameDomain,bool compileExpired)
             =>state=="queued"||state=="importing"||state=="awaiting_asset"||(state=="compile_requested"&&sameDomain&&!compileExpired);
         internal static bool SafeAssetSegment(string value)

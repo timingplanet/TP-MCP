@@ -69,7 +69,8 @@ namespace TimingPlanet.ProjectBridge
             string expressionPath=AssetDatabase.GetAssetPath(obj);
             if(AssetDatabase.LoadMainAssetAtPath(expressionPath)!=obj)throw new ArgumentException("Edit only a main expression asset");
             return EditorOps.Atomic("Edit expression asset",()=>{
-                if(a["expected_revision"]!=null&&a.Value<string>("expected_revision")!=AssetWorkflow.Revision(expressionPath))throw new InvalidOperationException("Expression asset revision changed; inspect again");
+                serialized.Update();list=serialized.FindProperty(menu?"controls":"parameters");
+                RequireExpressionRevision(obj,a.Value<string>("expected_revision"));
                 Undo.RegisterCompleteObjectUndo(obj,"Edit expression asset");
                 string name=ToolCatalog.Required(a,"name");var matches=Enumerable.Range(0,list.arraySize).Where(i=>list.GetArrayElementAtIndex(i).FindPropertyRelative("name")?.stringValue==name).ToArray();
                 int index=matches.Length==1?matches[0]:-1;
@@ -95,12 +96,13 @@ namespace TimingPlanet.ProjectBridge
                         if(axes==0&&kind!="Toggle"&&kind!="Button"&&kind!="SubMenu")throw new ArgumentException("Supported controls: Toggle, Button, SubMenu, RadialPuppet, TwoAxisPuppet, FourAxisPuppet");
                         SetEnum(RequiredField(item,"type"),kind);
                         var parameter=RequiredField(RequiredField(item,"parameter"),"name");parameter.stringValue=kind=="Toggle"||kind=="Button"?ToolCatalog.Required(a,"parameter"):(a.Value<string>("parameter")??"");
-                        RequiredField(item,"value").floatValue=a["value"]==null?1:EditorOps.Number(a["value"]);
+                        SetControlValue(item,isNew,oldKind,kind,a["value"]);
                         var sub=RequiredField(item,"subMenu");sub.objectReferenceValue=null;
                         if(kind=="SubMenu"){var submenu=AssetDatabase.LoadAssetAtPath(EditorOps.AssetPath(a,"menu_path",".asset"),menuType);if(submenu==null||submenu==obj)throw new ArgumentException("Invalid submenu");var graph=MenuGraph(submenu,out bool complete);if(!complete||DeveloperWorkflowPolicy.CycleNodes(graph).Length>0||DeveloperWorkflowPolicy.Reaches(MenuId(submenu),MenuId(obj),graph))throw new ArgumentException("Submenu would create a cycle or traversal could not be verified");sub.objectReferenceValue=submenu;}
                         var icon=item.FindPropertyRelative("icon");if(icon!=null){if(a["icon_path"]!=null&&a.Value<bool?>("clear_icon")==true)throw new ArgumentException("Choose icon_path or clear_icon");if(a["icon_path"]!=null)icon.objectReferenceValue=EditorOps.Load<Texture2D>(a,"icon_path");else if(isNew||a.Value<bool?>("clear_icon")==true)icon.objectReferenceValue=null;}
                         var names=a["sub_parameters"] as JArray;
-                        if((names?.Count??0)!=axes || (names!=null&&(names.Any(x=>string.IsNullOrWhiteSpace(x.Value<string>()))||names.Values<string>().Distinct(StringComparer.Ordinal).Count()!=names.Count)))throw new ArgumentException("Control "+kind+" requires "+axes+" nonempty sub_parameters");
+                        if((names?.Count??0)!=axes || (names!=null&&names.Any(x=>string.IsNullOrWhiteSpace(x.Value<string>()))))throw new ArgumentException("Control "+kind+" requires "+axes+" nonempty sub_parameters");
+                        if(names!=null&&names.Values<string>().Distinct(StringComparer.Ordinal).Count()!=names.Count)throw new ArgumentException("Control "+kind+" requires distinct sub_parameters; duplicate axis names are not supported");
                         var subParams=item.FindPropertyRelative("subParameters");if(subParams==null||!subParams.isArray){if(axes>0)throw new InvalidOperationException("SDK axis parameters unavailable");}else{ subParams.arraySize=axes;for(int j=0;j<axes;j++)RequiredField(subParams.GetArrayElementAtIndex(j),"name").stringValue=names[j].Value<string>(); }
                         var labels=item.FindPropertyRelative("labels");if(labels!=null&&labels.isArray&&(isNew||oldKind!=kind)){labels.arraySize=axes>1?axes:0;for(int j=0;j<labels.arraySize;j++){var label=labels.GetArrayElementAtIndex(j);var labelName=label.FindPropertyRelative("name");if(labelName!=null)labelName.stringValue="";var labelIcon=label.FindPropertyRelative("icon");if(labelIcon!=null)labelIcon.objectReferenceValue=null;}}
                     }
@@ -109,17 +111,61 @@ namespace TimingPlanet.ProjectBridge
                         if(oldKind!=kind)throw new ArgumentException("Existing parameter type changes require SDK inspector review");
                         if(a["value"]!=null)
                         {
-                            float value=EditorOps.Number(a["value"]);if((kind=="Bool"&&value!=0&&value!=1)||(kind=="Int"&&(value<0||value>255||value!=Mathf.Floor(value)))||(kind=="Float"&&(value< -1||value>1)))throw new ArgumentException("Default outside legacy range; advanced representation values must be edited in SDK inspector");
-                            if(!freshParameter&&AdvancedSettings(item).Count>0&&value!=RequiredField(item,"defaultValue").floatValue)
-                                throw new ArgumentException("Advanced SDK parameter default edits require SDK inspector; omitted defaults are preserved");
-                            RequiredField(item,"defaultValue").floatValue=value;
+                            SetParameterDefault(obj,item,kind,EditorOps.Number(a["value"]),freshParameter);
                         }
                         if(a["saved"]!=null)RequiredField(item,"saved").boolValue=a.Value<bool>("saved");
                         if(a["synced"]!=null)RequiredField(item,"networkSynced").boolValue=a.Value<bool>("synced");
                     }
                 }
-                serialized.ApplyModifiedProperties();EditorOps.Dirty(obj);return ExpressionInfo(obj,list,menu);
+                serialized.ApplyModifiedProperties();EditorOps.Dirty(obj);serialized.Update();return ExpressionInfo(obj,serialized.FindProperty(menu?"controls":"parameters"),menu);
             });
+        }
+        // The on-disk token alone misses Inspector and MCP edits that have not been saved.
+        // EditorJsonUtility uses Unity's native serialized representation, including SDK
+        // fields that are not exposed in the compact inspect response. Tokens are opaque.
+        internal static string ExpressionRevision(Object asset)
+        {
+            string snapshot=EditorJsonUtility.ToJson(asset,false);
+            if(string.IsNullOrEmpty(snapshot)||snapshot.Length>16777216)throw new InvalidOperationException("Expression live snapshot unavailable or exceeds revision bound");
+            return DeveloperWorkflowPolicy.ReviewToken("expression-live-revision-v1",AssetWorkflow.Revision(AssetDatabase.GetAssetPath(asset)),snapshot);
+        }
+        internal static void RequireExpressionRevision(Object asset,string expected)
+        {
+            if(expected!=null&&expected!=ExpressionRevision(asset))throw new InvalidOperationException("Expression asset revision changed; inspect again");
+        }
+        internal static void SetControlValue(SerializedProperty item,bool isNew,string oldKind,string kind,JToken supplied)
+        {
+            var value=RequiredField(item,"value");
+            value.floatValue=DeveloperWorkflowPolicy.ControlValue(isNew,oldKind,kind,value.floatValue,supplied==null?(float?)null:EditorOps.Number(supplied));
+        }
+        internal static void SetParameterDefault(Object asset,SerializedProperty item,string kind,float value,bool freshParameter)
+        {
+            if(!DeveloperWorkflowPolicy.ValidLegacyExpressionDefault(kind,value))throw new ArgumentException("Default outside legacy range; advanced representation values must be edited in SDK inspector");
+            var current=RequiredField(item,"defaultValue");
+            if(!freshParameter&&value!=current.floatValue)
+            {
+                var actual=AdvancedSettings(item);
+                if(actual.Count>0)
+                {
+                    // Compare against a genuinely fresh parameter of this installed SDK,
+                    // not field presence or a hard-coded SDK version. Unknown complex
+                    // representations remain protected even if their labels match.
+                    var stock=ScriptableObject.CreateInstance(asset.GetType());
+                    try
+                    {
+                        var so=new SerializedObject(stock);var array=so.FindProperty("parameters");
+                        if(array==null||!array.isArray)throw new InvalidOperationException("SDK parameter array unavailable");
+                        array.arraySize=0;so.ApplyModifiedPropertiesWithoutUndo();
+                        AppendFreshParameter(stock,0);so.Update();var entry=so.FindProperty("parameters").GetArrayElementAtIndex(0);
+                        SetEnum(RequiredField(entry,"valueType"),kind);
+                        so.ApplyModifiedPropertiesWithoutUndo();so.Update();entry=so.FindProperty("parameters").GetArrayElementAtIndex(0);
+                        if(!DeveloperWorkflowPolicy.StockExpressionSettings(actual,AdvancedSettings(entry)))
+                            throw new ArgumentException("Customized or uninspected SDK parameter default edits require SDK inspector; omitted defaults are preserved");
+                    }
+                    finally{Object.DestroyImmediate(stock);}
+                }
+            }
+            current.floatValue=value;
         }
         static string EnumValue(SerializedProperty p)=>p!=null&&p.propertyType==SerializedPropertyType.Enum&&p.enumValueIndex>=0&&p.enumValueIndex<p.enumNames.Length?p.enumNames[p.enumValueIndex]:"Unknown";
         internal static void AppendFreshParameter(Object obj,int count)
@@ -210,6 +256,6 @@ namespace TimingPlanet.ProjectBridge
         }
         private static SerializedProperty RequiredField(SerializedProperty p,string name)=>p.FindPropertyRelative(name)??throw new InvalidOperationException("SDK field unavailable: "+name);
         private static void SetEnum(SerializedProperty p,string value){int idx=Array.IndexOf(p.enumNames,value);if(idx<0)throw new ArgumentException("Enum value not supported: "+value);p.enumValueIndex=idx;}
-        private static JObject ExpressionInfo(Object asset,SerializedProperty list,bool menu){var result=EditorOps.Info(asset);result["revision"]=AssetWorkflow.Revision(AssetDatabase.GetAssetPath(asset));var rows=new JArray();int bits=0;if(list.arraySize>8192)throw new InvalidOperationException("Expression asset exceeds inspection bound");for(int i=0;i<list.arraySize;i++){var p=list.GetArrayElementAtIndex(i);var e=p.FindPropertyRelative(menu?"type":"valueType");string kind=e==null||e.enumValueIndex<0||e.enumValueIndex>=e.enumNames.Length?"Unknown":e.enumNames[e.enumValueIndex];var row=new JObject{["index"]=i,["name"]=p.FindPropertyRelative("name")?.stringValue,["kind"]=kind};if(menu){row["parameter"]=p.FindPropertyRelative("parameter")?.FindPropertyRelative("name")?.stringValue;row["value"]=p.FindPropertyRelative("value")?.floatValue??0;row["submenu"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("subMenu")?.objectReferenceValue);row["icon"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("icon")?.objectReferenceValue);var axes=p.FindPropertyRelative("subParameters");row["sub_parameters"]=new JArray(axes!=null&&axes.isArray?Enumerable.Range(0,axes.arraySize).Select(j=>axes.GetArrayElementAtIndex(j).FindPropertyRelative("name")?.stringValue):Enumerable.Empty<string>());}else{bool synced=p.FindPropertyRelative("networkSynced")?.boolValue??true;row["synced"]=synced;row["saved"]=p.FindPropertyRelative("saved")?.boolValue??false;row["default"]=p.FindPropertyRelative("defaultValue")?.floatValue??0;row["advanced_settings"]=AdvancedSettings(p);if(synced)bits+=kind=="Bool"?1:8;}rows.Add(row);}result["entries"]=rows;if(!menu){result.Merge(Budget(asset,bits));result["note"]="Authored sync cost against 256-bit budget; legacy fallback assumes default widths. Build-time injection can change final cost.";}return result;}
+        private static JObject ExpressionInfo(Object asset,SerializedProperty list,bool menu){var result=EditorOps.Info(asset);result["revision"]=ExpressionRevision(asset);var rows=new JArray();int bits=0;if(list.arraySize>8192)throw new InvalidOperationException("Expression asset exceeds inspection bound");for(int i=0;i<list.arraySize;i++){var p=list.GetArrayElementAtIndex(i);var e=p.FindPropertyRelative(menu?"type":"valueType");string kind=e==null||e.enumValueIndex<0||e.enumValueIndex>=e.enumNames.Length?"Unknown":e.enumNames[e.enumValueIndex];var row=new JObject{["index"]=i,["name"]=p.FindPropertyRelative("name")?.stringValue,["kind"]=kind};if(menu){row["parameter"]=p.FindPropertyRelative("parameter")?.FindPropertyRelative("name")?.stringValue;row["value"]=p.FindPropertyRelative("value")?.floatValue??0;row["submenu"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("subMenu")?.objectReferenceValue);row["icon"]=AssetDatabase.GetAssetPath(p.FindPropertyRelative("icon")?.objectReferenceValue);var axes=p.FindPropertyRelative("subParameters");row["sub_parameters"]=new JArray(axes!=null&&axes.isArray?Enumerable.Range(0,axes.arraySize).Select(j=>axes.GetArrayElementAtIndex(j).FindPropertyRelative("name")?.stringValue):Enumerable.Empty<string>());}else{bool synced=p.FindPropertyRelative("networkSynced")?.boolValue??true;row["synced"]=synced;row["saved"]=p.FindPropertyRelative("saved")?.boolValue??false;row["default"]=p.FindPropertyRelative("defaultValue")?.floatValue??0;row["advanced_settings"]=AdvancedSettings(p);if(synced)bits+=kind=="Bool"?1:8;}rows.Add(row);}result["entries"]=rows;if(!menu){result.Merge(Budget(asset,bits));result["note"]="Authored sync cost against 256-bit budget; legacy fallback assumes default widths. Build-time injection can change final cost.";}return result;}
     }
 }

@@ -36,6 +36,35 @@ namespace TimingPlanet.ProjectBridge.Tests
         [TestCase("dispatch_returned",false,true,null)]
         public void UdonCompileNeverReplaysAcrossDomain(string state,bool sameDomain,bool expired,string expected)
             =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.RetireUdonCompile(state,sameDomain,expired));
+        [TestCase(false,"Button","Button",2f,null,2f)]
+        [TestCase(false,"Toggle","Button",0f,null,1f)]
+        [TestCase(true,"Button","Button",2f,null,1f)]
+        [TestCase(false,"Button","Button",2f,0f,0f)]
+        public void ControlValueDefaultsOnlyForNewOrChangedKind(bool fresh,string oldKind,string kind,float current,float? supplied,float expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.ControlValue(fresh,oldKind,kind,current,supplied));
+        [TestCase("Bool",0f,true)]
+        [TestCase("Bool",1f,true)]
+        [TestCase("Bool",0.5f,false)]
+        [TestCase("Int",2f,true)]
+        [TestCase("Int",255f,true)]
+        [TestCase("Int",256f,false)]
+        [TestCase("Int",1.5f,false)]
+        [TestCase("Float",-1f,true)]
+        [TestCase("Float",0.5f,true)]
+        [TestCase("Float",1.1f,false)]
+        [TestCase("Unknown",0f,false)]
+        public void ExpressionDefaultRangeRemainsConservative(string kind,float value,bool expected)
+            =>Assert.AreEqual(expected,DeveloperWorkflowPolicy.ValidLegacyExpressionDefault(kind,value));
+        [Test]
+        public void StockExpressionRepresentationRejectsCustomizedAndUninspectedFields()
+        {
+            var stock=JObject.Parse("{\"bits\":8,\"lerp\":false,\"flip\":false}");
+            Assert.IsTrue(DeveloperWorkflowPolicy.StockExpressionSettings((JObject)stock.DeepClone(),stock));
+            var customized=(JObject)stock.DeepClone();customized["bits"]=4;
+            Assert.IsFalse(DeveloperWorkflowPolicy.StockExpressionSettings(customized,stock));
+            customized=(JObject)stock.DeepClone();customized["future"]="uninspected:Generic";
+            Assert.IsFalse(DeveloperWorkflowPolicy.StockExpressionSettings(customized,customized));
+        }
         [TestCase(6574527156622024783L,"6574527156622024783")]
         [TestCase(long.MinValue,"-9223372036854775808")]
         [TestCase(long.MaxValue,"9223372036854775807")]
