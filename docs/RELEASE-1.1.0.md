@@ -18,6 +18,6 @@ Persistent lighting output observation is not a vendor completion callback or a 
 
 ## Validation
 
-The exact beta.8 implementation passed Windows/Linux source CI and the final targeted Unity native check, including zero compilation errors or warnings, unfocused-editor fresh atlas generation, unchanged atlas observation, persistent shadow output and automatic write-lock release. Cumulative qualification: 331/333 passing, zero failed, one partial (Unity 2022 bake cancellation) and one environment-blocked (local VRChat artifact absent). This stable candidate changes version metadata, documentation and packaging only. Its own package smoke is required before publication. No real multiplayer or exhaustive hardware/SDK compatibility certification is implied.
+The exact beta.8 implementation passed Windows/Linux source CI and the final targeted Unity native check, including zero compilation errors or warnings, unfocused-editor fresh atlas generation, unchanged atlas observation, persistent shadow output and automatic write-lock release. Cumulative qualification: 331/333 passing, zero failed, one partial (Unity 2022 bake cancellation) and one environment-blocked (local VRChat artifact absent). The stable package preserves the qualified beta.8 implementation with version metadata, documentation and packaging changes only. Its final native smoke check passed: zero Unity compilation errors or warnings, running server version 1.1.0, and all 43 built-in tool groups exposed. No real multiplayer or exhaustive hardware/SDK compatibility certification is implied.
 
-Unpublished until explicitly approved by the maintainer.
+Publication approved by the maintainer.

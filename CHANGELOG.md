@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-Stable release candidate promoted from native-qualified beta.8 without functional changes. Expanded world and avatar authoring, responsive recoverable editor workflows, safer prefab and Udon editing, and autonomous Light Volumes output observation. See [1.1.0 release notes](docs/RELEASE-1.1.0.md) for validation scope and remaining limitations.
+Stable release promoted from native-qualified beta.8 without functional changes; final stable package smoke passed. Expanded world and avatar authoring, responsive recoverable editor workflows, safer prefab and Udon editing, and autonomous Light Volumes output observation. See [1.1.0 release notes](docs/RELEASE-1.1.0.md) for validation scope and remaining limitations.
 
 ## 1.1.0-beta.8
 
