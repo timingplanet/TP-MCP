@@ -1,0 +1,48 @@
+name: Verify live stable VCC feed
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/index.json'
+      - '.github/workflows/verify-live-vcc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'timingplanet/TP-MCP' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify hosted stable listing and published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json,pathlib,subprocess,time,urllib.request,hashlib
+          key='com.timingplanet.projectbridge'
+          expected=json.loads(pathlib.Path('docs/index.json').read_text(encoding='utf-8'))
+          versions=expected['packages'][key]['versions']
+          version=max(versions,key=lambda v:tuple(map(int,v.split('.'))))
+          latest=versions[version]
+          for attempt in range(8):
+              try:
+                  with urllib.request.urlopen('https://timingplanet.github.io/TP-MCP/index.json',timeout=15) as response:
+                      live=json.load(response)
+                  assert live==expected,'Hosted listing differs from committed stable listing'
+                  break
+              except Exception as error:
+                  if attempt==7: raise
+                  print('Hosted listing not yet confirmed:',type(error).__name__,flush=True)
+                  time.sleep(8)
+          release=json.loads(subprocess.check_output(['gh','api','repos/timingplanet/TP-MCP/releases/tags/v'+version]))
+          assert release['draft'] is False and release['prerelease'] is False
+          asset=next(a for a in release['assets'] if a['browser_download_url'].lower()==latest['url'].lower())
+          assert asset['digest']=='sha256:'+latest['zipSHA256']
+          with urllib.request.urlopen(latest['url'],timeout=30) as response:
+              archive=response.read(128*1024*1024+1)
+          assert len(archive)==asset['size'] and hashlib.sha256(archive).hexdigest()==latest['zipSHA256']
+          print('PASS: public stable VCC feed, all '+str(len(versions))+' versions, '+version+' package and SHA-256 match.')
+          PY
